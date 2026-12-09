@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="MuseWindows.ApprovalWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Muse pide permiso">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid Padding="24,20,24,20" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="TitleText"
+                   Style="{StaticResource SubtitleTextBlockStyle}"
+                   TextWrapping="Wrap" />
+
+        <!-- El comando o la ruta, enteros: con desplazamiento, nunca recortados. -->
+        <Border Grid.Row="1"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+            <ScrollViewer x:Name="DetailScroll"
+                          Padding="14,12,14,12"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="DetailText"
+                           FontFamily="Cascadia Mono, Consolas"
+                           FontSize="14"
+                           IsTextSelectionEnabled="True"
+                           TextWrapping="Wrap" />
+            </ScrollViewer>
+        </Border>
+
+        <TextBlock x:Name="CountdownText"
+                   Grid.Row="2"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   TextWrapping="Wrap" />
+
+        <Grid Grid.Row="3" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="AlwaysButton"
+                    Content="Permitir siempre"
+                    Click="OnAlways"
+                    ToolTipService.ToolTip="No volver a preguntar por este mismo comando o archivo" />
+            <Button x:Name="DenyButton"
+                    Grid.Column="1"
+                    MinWidth="110"
+                    Content="Denegar"
+                    Click="OnDeny" />
+            <Button x:Name="AllowButton"
+                    Grid.Column="2"
+                    MinWidth="110"
+                    Content="Permitir"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Click="OnAllow" />
+        </Grid>
+    </Grid>
+</Window>

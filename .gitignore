@@ -1,0 +1,26 @@
+# Credenciales y estado del dispositivo
+*.token
+sdk-token*
+pairing.json
+identity.json
+state/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+
+# Instalador
+build/
+dist/
+
+# Sistema
+Thumbs.db

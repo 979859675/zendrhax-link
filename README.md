@@ -1,0 +1,253 @@
+# Muse para Windows
+
+App de escritorio que convierte este PC en un dispositivo de Muse. Le hablas a
+Muse como siempre y Muse trabaja en el PC: lee y escribe archivos, ejecuta
+comandos y consulta el estado del equipo. Cada acción pide tu aprobación antes
+de ejecutarse.
+
+No reemplaza a Muse: Muse sigue siendo el agente. Esta app solo le da las
+herramientas del PC.
+
+## Cómo funciona
+
+1. Se empareja una vez con la app de Muse del móvil por Bluetooth LE
+   (Ajustes › Dispositivos, con "Allow community devices" activado). Ver
+   "Emparejado" más abajo.
+2. Queda en la bandeja de Windows, conectada a tu Muse por una sesión cifrada.
+3. Cuando Muse necesita el PC, envía un comando. La app muestra el comando
+   exacto y espera a que lo permitas o lo deniegues.
+4. El resultado vuelve a Muse, que responde en el mismo chat.
+
+## Partes
+
+| Carpeta | Qué contiene | Tecnología |
+|---|---|---|
+| `engine/` | Dispositivo: emparejado, sesión con Muse, ejecución de comandos | Python, a partir del Linux Device SDK oficial |
+| `app/` | Ventana de chat (muse.ai incrustado), bandeja, aprobaciones, ajustes | C# + WinUI 3 |
+
+El motor parte del [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk)
+de Meta (Apache 2.0). Se reutiliza el emparejado, la sesión cifrada y el cliente
+de Muse. Se adaptan a Windows tres piezas:
+
+- Servidor Bluetooth: BlueZ pasa a la API GATT de Windows.
+- Ejecutor de comandos: `bash` pasa a PowerShell con el usuario actual.
+- Servicio de fondo: `systemd` y `/var/lib` pasan a app de bandeja y `%LOCALAPPDATA%`.
+
+Las aprobaciones se enganchan donde el ejemplo oficial `command_guard`
+intercepta cada comando (`Service.run_command`).
+
+## Uso del motor (prototipo)
+
+Desde `engine/`, con las dependencias de `requirements.txt` instaladas:
+
+| Comando | Qué hace |
+|---|---|
+| `python -m musewin info` | Muestra el nombre esperado, el que anuncia Windows y el estado |
+| `python -m musewin check` | Prueba 3 segundos si el adaptador puede anunciar (`STARTED` = sí) |
+| `python -m musewin token` | Pide el token SDK sin mostrarlo y lo guarda |
+| `python -m musewin -v pair` | Abre el emparejado Bluetooth durante diez minutos |
+| `python -m musewin -v run` | Conecta con Muse y atiende sus comandos, pidiendo permiso en pantalla |
+| `python -m musewin unpair` | Olvida el emparejado |
+
+El estado se guarda en `%LOCALAPPDATA%\MuseWindows\state`. Pruebas sin móvil ni
+Bluetooth: `python -m unittest discover -s engine/tests`.
+
+El SDK oficial está en `vendor/muse-gadget-sdk` sin modificar; `engine/musewin`
+sustituye lo que depende de Linux:
+
+| Archivo | Qué sustituye |
+|---|---|
+| `_bootstrap.py` | Bloqueo de archivos, carpeta de estado, certificados, cuentas de Unix |
+| `executor_win.py` | `system.run` con PowerShell (7 si está, si no 5.1); procesos y `device.health` de Windows |
+| `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
+| `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
+| `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
+| `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
+
+Permisos: cada tipo de acción (ejecutar comandos, leer archivos, guardar
+archivos, ver el estado del PC) puede estar desactivado, preguntar cada vez o
+ir sin preguntar. Por defecto todo pregunta, menos el estado del PC, que no lee
+datos. Lo que pregunta muestra el comando o la ruta exactos; sin respuesta en 2
+minutos, no se ejecuta. Aprobar el primer trozo de un archivo cubre los
+siguientes del mismo archivo durante 10 minutos. "Permitir siempre" guarda una
+regla para ese comando exacto en esa carpeta, o para leer ese archivo; guardar
+archivos no admite reglas.
+
+En `%LOCALAPPDATA%` + `MuseWindows` quedan `permissions.json`,
+`always-allow.json` y `activity.jsonl` (cada comando y cómo acabó).
+
+Con `run` pregunta un cuadro Sí/No de Windows; con `serve` pregunta la app.
+
+Estado (2026-12-09): el motor conecta y se registra con Muse, y Muse ya ha
+ejecutado comandos aprobados en este PC. Se registra con `platform: "linux"`
+(valor fijo del SDK); la guía le dice a Muse que es Windows y usa PowerShell.
+
+## La app (`app/`)
+
+WinUI 3 sin empaquetar, con el Windows App SDK incluido. Compilar y abrir:
+
+```powershell
+dotnet build app -c Debug
+app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\MuseWindows.exe
+```
+
+- Lanza el motor (`engine\.venv\Scripts\python.exe -m musewin serve`) y lo
+  reinicia si se cae. Busca `engine/` subiendo desde el `.exe`, o en la
+  variable `MUSEWIN_ENGINE_DIR`. Si la app se cierra, el motor se detiene solo.
+- Icono en la bandeja: clic para abrir, clic derecho para el menú. Cerrar la
+  ventana la deja en la bandeja; "Salir" la cierra de verdad. `--tray` arranca
+  sin abrir la ventana.
+- Ventana principal, con menú a la izquierda: **Muse** (muse.ai en WebView2,
+  sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
+  pidió Muse y qué pasó, sin nombres técnicos), **Permisos** (un interruptor
+  por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
+  confirmación) y **Configuración** (iniciar con Windows, seguir en segundo
+  plano, volver a conectar, token y vinculación, desvincular, cerrar Muse).
+- **Primeros pasos**: aparece sola en un PC sin configurar. Paso 1, guardar el
+  token SDK (se pega en una casilla oculta; el motor lo valida y lo guarda, no
+  se registra). Paso 2, la vinculación: la app no la hace (ver "Emparejado");
+  explica por qué, avisa del riesgo, abre la guía `docs/vincular.html` dentro
+  de la app y tiene "Ya lo hice, comprobar".
+- Iniciar con Windows escribe la app con `--tray` en la clave `Run` del
+  usuario; no necesita administrador.
+- Ventana de permiso: siempre encima, con el comando entero, "Denegar",
+  "Permitir" y "Permitir siempre". Cerrarla es denegar.
+
+| Archivo | Qué hace |
+|---|---|
+| `Program.cs`, `App.xaml.cs` | Arranque, una sola instancia, bandeja y ventanas de permiso |
+| `EngineClient.cs` | Proceso del motor y sus mensajes |
+| `MainWindow.xaml` | Barra de título, menú lateral y el chat |
+| `Views/` | Las páginas Primeros pasos, la guía de vinculación, Actividad, Permisos y Configuración |
+| `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con sus interruptores) |
+| `AppSettings.cs` | Inicio con Windows y segundo plano |
+| `ApprovalWindow.xaml` | La pregunta al usuario |
+| `TrayIcon.cs`, `Win32.cs` | Icono de bandeja con la API de Windows |
+| `tools/make_icon.py` | Genera `Assets/muse.ico` |
+
+## Instalador (`installer/`)
+
+    powershell -ExecutionPolicy Bypass -File installer/build.ps1
+
+Deja `dist/MuseWindows-Setup-<versión>.exe` (unos 70 MB). No descarga nada:
+publica la app con .NET incluido, copia el Python con el que se creó
+`engine/.venv` (sin pip, pruebas ni Tk), las bibliotecas que el motor usa, el
+motor y el SDK oficial, comprueba que el motor arranca con ese Python y
+compila `MuseWindows.iss` con Inno Setup 6. La versión sale de
+`app/MuseWindows.csproj`.
+
+- Se instala para el usuario actual, sin administrador, en la carpeta
+  `Programs/MuseWindows` de `%LOCALAPPDATA%`. Instalar encima actualiza.
+- Cierra la app si está abierta, crea el acceso del menú Inicio y, si se
+  marca, el del escritorio y el inicio con Windows.
+- El paquete no lleva credenciales ni datos: la vinculación, los permisos y
+  el historial siguen en la carpeta de datos. Al desinstalar se pregunta si
+  borrarlos ("No" por defecto; en silencio nunca se borran).
+- No está firmado: Windows SmartScreen avisa la primera vez.
+- Lleva la guía de vinculación (`docs/`) y los scripts de WSL (`engine/tools/wsl/`).
+- Emparejar un PC nuevo sigue siendo el paso de WSL de abajo.
+
+## Emparejado (una sola vez, desde WSL)
+
+Estado (2026-12-09): emparejado con la app de Muse de Android. `pairing.json`
+está en la carpeta de estado de Windows.
+
+El emparejado **no se puede hacer desde Windows**. La app espera un anuncio con
+el UUID del servicio y un dato de fabricante, más el nombre `MuseGadgetXXXXXX`
+en la respuesta de escaneo (`vendor/.../protocols/README.md`, Gadget setup v2).
+La API de Windows (`GattServiceProvider`) solo emite un paquete de 31 bytes,
+sin dato de fabricante ni respuesta de escaneo, y aborta si no caben el UUID de
+128 bits y el nombre. `python -m musewin pair` queda como experimento; no lo
+encuentra la app.
+
+Se hace con el SDK oficial sin modificar dentro de WSL (Ubuntu 24.04), que usa
+la misma identidad y token que el motor de Windows:
+
+1. Windows, una vez: instalar `usbipd-win` y, como administrador,
+   `usbipd bind --busid <BUSID>` del adaptador Bluetooth (`usbipd list`).
+2. `usbipd attach --wsl --busid <BUSID>` (Windows se queda sin Bluetooth).
+3. En WSL como root: `sh engine/tools/wsl/setup-bluetooth.sh` (BlueZ instalado;
+   baja el firmware RTL8852CU y lo deja donde el núcleo de WSL lo lee).
+4. En WSL como root: `sh engine/tools/wsl/pair.sh /mnt/c/Users/<usuario>/AppData/Local/MuseWindows/state`
+   y añadir el dispositivo en la app de Muse. Copia `pairing.json` a Windows.
+5. `usbipd detach --busid <BUSID>` devuelve el adaptador a Windows.
+
+La misma guía, escrita para el usuario, está en `docs/vincular.html` y se abre
+desde "Primeros pasos".
+
+## Problemas conocidos con el Bluetooth
+
+Registro de lo probado el 2026-12-09 en este PC (adaptador interno Realtek
+RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
+10.0.26300). Está aquí para no repetir pruebas que ya fallaron.
+
+**Windows no puede emitir el anuncio de vinculación**
+
+- `GattServiceProvider` solo deja elegir el UUID del servicio; el nombre es el
+  de la radio y no usa la respuesta de escaneo.
+- `BluetoothLEAdvertisementPublisher` admite el dato de fabricante, pero
+  rechaza UUID de servicio y nombre (`0x80070057`) y secciones crudas
+  (`0x80070005`), también con anuncio extendido.
+- Emitir los tres anuncios a la vez (UUID de Muse, nombre con un servicio de
+  UUID corto y dato de fabricante aparte) no sirve: el móvil no muestra el PC.
+
+**Quitarle el adaptador a Windows puede dejarlo bloqueado**
+
+| Prueba | Resultado |
+|---|---|
+| WSL + usbipd + BlueZ (SDK oficial), por la mañana | Vinculó bien |
+| Controlador WinUSB de Windows + Bumble | El chip dejó de responder a HCI nada más soltarlo el controlador de Realtek |
+| Cliente USB/IP propio contra usbipd, 1.ª captura | Chip respondió en 10 ms; volvió a Windows limpio |
+| Lo mismo, 2.ª captura 43 s después | El chip ya no respondió |
+
+- Síntoma: las órdenes HCI caducan, `BTHUSB` registra los eventos 3 y 17 y el
+  dispositivo queda con el código 43 (`CM_PROB_FAILED_POST_START`).
+- No depende del método: usbipd es la misma pieza que usa WSL. No se sabe qué
+  decide que salga bien o mal. En reposo Windows tiene el adaptador casi
+  siempre suspendido (D2) y un anuncio de Windows no lo despierta; puede
+  influir, pero no está comprobado.
+- No lo arregla: reiniciar, un apagado de 28 s con la fuente enchufada, ni un
+  reinicio del puerto USB (`IOCTL_USB_HUB_CYCLE_PORT`).
+- Lo arregla: `shutdown /s /t 0`, interruptor de la fuente en O, botón de
+  encendido 10 s, un minuto de espera y encender.
+- Con el inicio rápido, tras "Apagar" Windows restaura el controlador con el
+  error antiguo y no reintenta: hace falta "Reiniciar" o
+  `pnputil /restart-device` como administrador.
+
+**Qué quedó hecho y no se usa**
+
+- Un servidor GATT con Bumble que compone el anuncio completo y un cliente
+  HCI sobre USB/IP, probados contra un móvil simulado (`build/proto-b/`, fuera
+  del control de versiones). Servirían con un adaptador USB externo, que se
+  recupera desenchufándolo; no se ha probado con ninguno.
+- El arreglo de verdad depende de Meta: que la app de Muse acepte el anuncio de
+  Windows o permita vincular con un código.
+
+## Plan
+
+1. Emparejado Bluetooth. Hecho, desde WSL.
+2. Motor conectado a Muse con los comandos básicos (`system.run`, `file.read`,
+   `file.write`, `device.health`). Hecho.
+3. Aprobaciones: permitir, permitir siempre y denegar; registro de actividad.
+   Hecho.
+4. App WinUI 3: bandeja, ventana de aprobación, actividad, permisos con
+   interruptores y arranque con Windows. Hecho.
+5. Ventana de chat con muse.ai incrustado (WebView2). Hecho.
+6. Instalador, con Python y el motor dentro. Hecho.
+7. Primeros pasos dentro de la app: token y guía de vinculación. Hecho. La
+   vinculación en sí sigue siendo el paso de WSL.
+
+## Requisitos
+
+- Windows 11 con Bluetooth LE en rol de periférico.
+- Python 3.13 (el motor) y el SDK de .NET 10 (la app).
+- Un token SDK de <https://gadgets.muse.ai/settings/sdk-tokens>. Es una
+  credencial: no se guarda en el repositorio.
+- La app de Muse en el móvil, para emparejar.
+
+## Límites
+
+- El token SDK es para uso personal y no comercial, según los
+  [términos del Gadget SDK](https://gadgets.muse.ai/sdk-terms).
+- El SDK no tiene soporte de Meta y puede cambiar o dejar de funcionar sin aviso.
+- Muse actúa con los permisos de tu usuario de Windows.

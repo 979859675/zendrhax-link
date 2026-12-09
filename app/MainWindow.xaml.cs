@@ -1,0 +1,145 @@
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace MuseWindows;
+
+/// <summary>
+/// La ventana principal: el chat oficial de Muse y, en el menú de la izquierda,
+/// la actividad, los permisos y la configuración.
+/// </summary>
+public sealed partial class MainWindow : Window
+{
+    private readonly EngineClient _engine;
+    private bool _closeForReal;
+    private bool _setupOffered;
+
+    public MainWindow(EngineClient engine)
+    {
+        _engine = engine;
+        InitializeComponent();
+
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        AppWindow.SetIcon(Paths.Icon);
+        Win32.ResizeAndCenter(this, 1180, 820);
+        AppWindow.Closing += OnClosing;
+
+        ActivityPage.Initialize(engine);
+        PermissionsPage.Initialize(engine);
+        SettingsPage.Initialize(engine);
+        SetupPage.Initialize(engine);
+        SetupPage.ChatRequested += () => Show("chat");
+        SetupPage.GuideRequested += () => ShowGuide(true);
+        GuidePage.BackRequested += () => ShowGuide(false);
+        SettingsPage.SetupRequested += () => Show("setup");
+        engine.SetupChanged += OnSetupChanged;
+        engine.StatusChanged += ShowStatus;
+        ShowStatus();
+        Show("chat");
+    }
+
+    /// <summary>Abre una página: "chat", "setup", "activity", "permissions" o "settings".</summary>
+    public void Show(string page)
+    {
+        if (page == "setup")
+        {
+            SetupItem.Visibility = Visibility.Visible;
+        }
+        Nav.SelectedItem = page switch
+        {
+            "setup" => SetupItem,
+            "activity" => ActivityItem,
+            "permissions" => PermissionsItem,
+            "settings" => SettingsItem,
+            _ => ChatItem,
+        };
+    }
+
+    /// <summary>Cierra de verdad, al salir de la app.</summary>
+    public void CloseForReal()
+    {
+        _closeForReal = true;
+        Close();
+    }
+
+    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_closeForReal)
+        {
+            return;
+        }
+        args.Cancel = true;
+        if (AppSettings.KeepInTray)
+        {
+            sender.Hide();
+        }
+        else
+        {
+            ((App)Application.Current).Quit();
+        }
+    }
+
+    private void OnSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        var page = (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "chat";
+        Web.Visibility = ShowIf(page == "chat");
+        ActivityPage.Visibility = ShowIf(page == "activity");
+        PermissionsPage.Visibility = ShowIf(page == "permissions");
+        SettingsPage.Visibility = ShowIf(page == "settings");
+        ReloadItem.Visibility = ShowIf(page == "chat");
+        SetupPage.Visibility = ShowIf(page == "setup");
+        GuidePage.Visibility = Visibility.Collapsed;
+        // «Primeros pasos» solo ocupa sitio en el menú mientras hace falta o está abierta.
+        SetupItem.Visibility = ShowIf(page == "setup" || _engine.NeedsSetup);
+    }
+
+    /// <summary>La guía para vincular ocupa el sitio de «Primeros pasos» mientras se lee.</summary>
+    private void ShowGuide(bool shown)
+    {
+        if (shown)
+        {
+            GuidePage.Open();
+        }
+        GuidePage.Visibility = ShowIf(shown);
+        SetupPage.Visibility = ShowIf(!shown);
+    }
+
+    private void OnSetupChanged()
+    {
+        if (_engine.NeedsSetup)
+        {
+            SetupItem.Visibility = Visibility.Visible;
+            if (!_setupOffered)
+            {
+                // Un PC sin configurar empieza por aquí, no por un chat que aún no puede usarlo.
+                _setupOffered = true;
+                Show("setup");
+            }
+        }
+    }
+
+    private void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (ReferenceEquals(args.InvokedItemContainer, ReloadItem))
+        {
+            Web.Reload();
+        }
+    }
+
+    private static Visibility ShowIf(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
+
+    private void ShowStatus()
+    {
+        StatusText.Text = _engine.StatusText;
+        StatusDot.Fill = new SolidColorBrush(_engine.State switch
+        {
+            LinkState.Connected => Colors.MediumSeaGreen,
+            LinkState.Starting or LinkState.Connecting => Colors.Goldenrod,
+            _ => Colors.IndianRed,
+        });
+    }
+}

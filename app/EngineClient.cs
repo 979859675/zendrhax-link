@@ -1,0 +1,539 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Microsoft.UI.Dispatching;
+
+namespace MuseWindows;
+
+public enum LinkState
+{
+    Starting,
+    EngineMissing,
+    NotPaired,
+    Connecting,
+    Connected,
+    Disconnected,
+    Stopped,
+}
+
+/// <summary>Una pregunta del motor: Muse quiere hacer algo y el usuario decide.</summary>
+public sealed record AskRequest(string Id, string Command, string Title, string Detail, bool CanRemember, int TimeoutSeconds);
+
+public sealed class ActivityEntry
+{
+    public string Time { get; init; } = "";
+    public string Command { get; init; } = "";
+    public string Summary { get; init; } = "";
+    public string Decision { get; init; } = "";
+    public bool Ok { get; init; }
+    public string Error { get; init; } = "";
+
+    public string TimeText => DateTimeOffset.TryParse(Time, out var when) ? when.ToLocalTime().ToString("dd/MM HH:mm:ss") : Time;
+
+    public bool Allowed => Decision is "allow" or "always" or "rule" or "auto";
+
+    /// <summary>Qué pasó, como lo diría una persona.</summary>
+    public string Outcome => Decision switch
+    {
+        "deny" => "Lo denegaste",
+        "timeout" => "No respondiste a tiempo",
+        "off" => "Desactivado en Permisos",
+        _ when !Ok => "Permitido, pero falló",
+        "always" => "Permitido siempre",
+        "rule" => "Permitido (ya lo habías aceptado)",
+        "auto" => "Permitido sin preguntar",
+        _ => "Lo permitiste",
+    };
+
+    /// <summary>Icono del resultado: hecho, bloqueado o con fallo.</summary>
+    public string OutcomeGlyph => !Allowed ? "\uE711" : Ok ? "\uE73E" : "\uE7BA";
+
+    /// <summary>El tipo de acción, sin nombres técnicos.</summary>
+    public string Kind => Command switch
+    {
+        "system.run" => "Ejecutar un comando",
+        "file.read" => "Leer un archivo",
+        "file.write" => "Guardar un archivo",
+        "device.health" => "Ver el estado del PC",
+        _ => Command,
+    };
+
+    /// <summary>El comando, o la ruta del archivo sin la posición del trozo.</summary>
+    public string Detail
+    {
+        get
+        {
+            if (Command is "file.read" or "file.write")
+            {
+                var at = Summary.LastIndexOf(" @", StringComparison.Ordinal);
+                return at > 0 ? Summary[..at] : Summary;
+            }
+            return Summary;
+        }
+    }
+
+    public bool HasDetail => !string.IsNullOrEmpty(Detail);
+
+    public static ActivityEntry? Parse(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+        return new ActivityEntry
+        {
+            Time = Text(entry, "time"),
+            Command = Text(entry, "command"),
+            Summary = Text(entry, "summary"),
+            Decision = Text(entry, "decision"),
+            Ok = entry.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True,
+            Error = Text(entry, "error"),
+        };
+    }
+
+    internal static string Text(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+}
+
+/// <summary>Una regla de "permitir siempre" guardada por el motor.</summary>
+public sealed class AllowRule
+{
+    public string Command { get; init; } = "";
+    public string Text { get; init; } = "";
+    public string Cwd { get; init; } = "";
+
+    public string Title => Command == "file.read" ? "Leer este archivo" : "Ejecutar este comando";
+    public string Where => string.IsNullOrEmpty(Cwd) ? "" : "En la carpeta " + Cwd;
+    public bool HasWhere => !string.IsNullOrEmpty(Cwd);
+}
+
+/// <summary>
+/// Lanza el motor de Python (<c>python -m musewin serve</c>) y habla con él por
+/// líneas JSON. Todos sus eventos y colecciones se tocan solo en el hilo de la interfaz.
+/// </summary>
+public sealed class EngineClient
+{
+    private const int MaxActivity = 200;
+
+    private readonly DispatcherQueue _ui;
+    private readonly object _writeLock = new();
+    private Process? _process;
+    private bool _stopping;
+    private int _restartSeconds = 2;
+
+    public ObservableCollection<ActivityEntry> Activity { get; } = new();
+    public ObservableCollection<AllowRule> Rules { get; } = new();
+
+    /// <summary>El modo de cada tipo de acción: "ask", "allow" o "deny".</summary>
+    public Dictionary<string, string> Permissions { get; } = new();
+
+    public LinkState State { get; private set; } = LinkState.Starting;
+    public string? MuseName { get; private set; }
+    public string NodeId { get; private set; } = "";
+    public string Shell { get; private set; } = "";
+
+    /// <summary>True cuando el motor ya ha dicho qué falta por configurar.</summary>
+    public bool SetupKnown { get; private set; }
+    public bool HasToken { get; private set; }
+    public bool Paired { get; private set; }
+
+    /// <summary>El nombre que hay que elegir en la app de Muse del móvil al vincular.</summary>
+    public string BleName { get; private set; } = "";
+
+    /// <summary>El nombre con el que Windows anuncia de verdad este PC por Bluetooth.</summary>
+    public string AdvertisedName { get; private set; } = "";
+
+    /// <summary>Falta el token o la vinculación: hay que pasar por «Primeros pasos».</summary>
+    public bool NeedsSetup => SetupKnown && (!HasToken || !Paired);
+
+    public event Action? StatusChanged;
+    public event Action? PermissionsChanged;
+    public event Action? SetupChanged;
+
+    /// <summary>Resultado de guardar el token: si quedó guardado y, si no, el motivo.</summary>
+    public event Action<bool, string>? TokenSaved;
+    public event Action<AskRequest>? Asked;
+    public event Action<string>? AskClosed;
+
+    public EngineClient(DispatcherQueue ui)
+    {
+        _ui = ui;
+    }
+
+    public string StatusText => State switch
+    {
+        LinkState.Starting => "Iniciando…",
+        LinkState.EngineMissing => "No se encuentra el motor",
+        LinkState.NotPaired => "Sin emparejar con Muse",
+        LinkState.Connecting => "Conectando con Muse…",
+        LinkState.Connected => string.IsNullOrEmpty(MuseName) ? "Conectado a Muse" : $"Conectado a {MuseName}",
+        LinkState.Disconnected => "Sin conexión; reintentando…",
+        _ => "Motor detenido; reiniciando…",
+    };
+
+    public void Start()
+    {
+        LoadRecentActivity();
+        StartProcess();
+    }
+
+    private void StartProcess()
+    {
+        if (_stopping)
+        {
+            return;
+        }
+        var engine = Paths.FindEngine();
+        if (engine is null)
+        {
+            SetState(LinkState.EngineMissing);
+            return;
+        }
+        var start = new ProcessStartInfo(Paths.EnginePython(engine))
+        {
+            WorkingDirectory = engine,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var argument in new[] { "-m", "musewin", "-v", "serve" })
+        {
+            start.ArgumentList.Add(argument);
+        }
+        start.Environment["PYTHONUNBUFFERED"] = "1";
+        start.Environment["PYTHONIOENCODING"] = "utf-8";
+        // Que otro Python instalado en el PC no cambie de dónde carga el motor sus piezas.
+        start.Environment.Remove("PYTHONHOME");
+        start.Environment.Remove("PYTHONPATH");
+
+        Process process;
+        try
+        {
+            process = Process.Start(start) ?? throw new InvalidOperationException("no se pudo lanzar el motor");
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Paths.LogAppError(error);
+            SetState(LinkState.Stopped);
+            RestartLater();
+            return;
+        }
+        _process = process;
+        SetState(LinkState.Starting);
+        _ = Task.Run(() => ReadEvents(process));
+        _ = Task.Run(() => CopyLog(process));
+    }
+
+    private async Task ReadEvents(Process process)
+    {
+        try
+        {
+            while (await process.StandardOutput.ReadLineAsync() is { } line)
+            {
+                _ui.TryEnqueue(() => Handle(line));
+            }
+        }
+        catch (IOException)
+        {
+        }
+        await process.WaitForExitAsync();
+        _ui.TryEnqueue(() => OnExited(process));
+    }
+
+    private static async Task CopyLog(Process process)
+    {
+        try
+        {
+            await using var log = new StreamWriter(
+                new FileStream(Paths.EngineLog, FileMode.Create, FileAccess.Write, FileShare.ReadWrite));
+            while (await process.StandardError.ReadLineAsync() is { } line)
+            {
+                await log.WriteLineAsync(line);
+                await log.FlushAsync();
+            }
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private void OnExited(Process process)
+    {
+        if (!ReferenceEquals(process, _process))
+        {
+            return;
+        }
+        _process = null;
+        process.Dispose();
+        if (_stopping)
+        {
+            return;
+        }
+        SetState(LinkState.Stopped);
+        RestartLater();
+    }
+
+    private void RestartLater()
+    {
+        var wait = TimeSpan.FromSeconds(_restartSeconds);
+        _restartSeconds = Math.Min(_restartSeconds * 2, 60);
+        var timer = _ui.CreateTimer();
+        timer.Interval = wait;
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => StartProcess();
+        timer.Start();
+    }
+
+    private void Handle(string line)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(line);
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+        using (document)
+        {
+            var message = document.RootElement;
+            if (message.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+            switch (ActivityEntry.Text(message, "event"))
+            {
+                case "hello":
+                    NodeId = ActivityEntry.Text(message, "node_id");
+                    Shell = ActivityEntry.Text(message, "shell");
+                    var paired = message.TryGetProperty("paired", out var value) && value.ValueKind == JsonValueKind.True;
+                    SetState(paired ? LinkState.Connecting : LinkState.NotPaired);
+                    break;
+                case "status":
+                    MuseName = ActivityEntry.Text(message, "muse_name") is { Length: > 0 } name ? name : MuseName;
+                    SetState(ActivityEntry.Text(message, "state") switch
+                    {
+                        "connected" => LinkState.Connected,
+                        "connecting" => LinkState.Connecting,
+                        _ => LinkState.Disconnected,
+                    });
+                    if (State == LinkState.Connected)
+                    {
+                        _restartSeconds = 2;
+                    }
+                    break;
+                case "ask":
+                    Asked?.Invoke(new AskRequest(
+                        ActivityEntry.Text(message, "id"), ActivityEntry.Text(message, "command"),
+                        ActivityEntry.Text(message, "title"), ActivityEntry.Text(message, "detail"),
+                        message.TryGetProperty("can_remember", out var can) && can.ValueKind == JsonValueKind.True,
+                        message.TryGetProperty("timeout_s", out var seconds) && seconds.TryGetInt32(out var s) ? s : 120));
+                    break;
+                case "ask_closed":
+                    AskClosed?.Invoke(ActivityEntry.Text(message, "id"));
+                    break;
+                case "activity":
+                    if (message.TryGetProperty("entry", out var entry) && ActivityEntry.Parse(entry) is { } parsed)
+                    {
+                        AddActivity(parsed);
+                    }
+                    break;
+                case "setup":
+                    var known = SetupKnown;
+                    var wasPaired = Paired;
+                    SetupKnown = true;
+                    HasToken = Flag(message, "has_token");
+                    Paired = Flag(message, "paired");
+                    BleName = ActivityEntry.Text(message, "ble_name");
+                    AdvertisedName = ActivityEntry.Text(message, "advertised_name");
+                    SetupChanged?.Invoke();
+                    if (known && wasPaired != Paired)
+                    {
+                        // Recién vinculado o desvinculado: el motor empieza de cero con lo que hay ahora.
+                        Restart();
+                    }
+                    break;
+                case "token":
+                    var saved = Flag(message, "ok");
+                    TokenSaved?.Invoke(saved, ActivityEntry.Text(message, "problem"));
+                    if (saved && Paired)
+                    {
+                        Restart();
+                    }
+                    break;
+                case "permissions":
+                    Permissions.Clear();
+                    if (message.TryGetProperty("permissions", out var modes) && modes.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var mode in modes.EnumerateObject())
+                        {
+                            if (mode.Value.ValueKind == JsonValueKind.String)
+                            {
+                                Permissions[mode.Name] = mode.Value.GetString() ?? "ask";
+                            }
+                        }
+                    }
+                    PermissionsChanged?.Invoke();
+                    break;
+                case "rules":
+                    Rules.Clear();
+                    if (message.TryGetProperty("rules", out var rules) && rules.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var rule in rules.EnumerateArray())
+                        {
+                            Rules.Add(new AllowRule
+                            {
+                                Command = ActivityEntry.Text(rule, "command"),
+                                Text = ActivityEntry.Text(rule, "text"),
+                                Cwd = ActivityEntry.Text(rule, "cwd"),
+                            });
+                        }
+                    }
+                    break;
+            }
+        }
+    }
+
+    private static bool Flag(JsonElement message, string name) =>
+        message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private void SetState(LinkState state)
+    {
+        State = state;
+        StatusChanged?.Invoke();
+    }
+
+    private void AddActivity(ActivityEntry entry)
+    {
+        Activity.Insert(0, entry);
+        while (Activity.Count > MaxActivity)
+        {
+            Activity.RemoveAt(Activity.Count - 1);
+        }
+    }
+
+    private void LoadRecentActivity()
+    {
+        try
+        {
+            using var stream = new FileStream(Paths.ActivityLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var lines = new Queue<string>();
+            while (reader.ReadLine() is { } line)
+            {
+                lines.Enqueue(line);
+                if (lines.Count > MaxActivity)
+                {
+                    lines.Dequeue();
+                }
+            }
+            foreach (var line in lines)
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(line);
+                    if (ActivityEntry.Parse(document.RootElement) is { } entry)
+                    {
+                        Activity.Insert(0, entry);
+                    }
+                }
+                catch (JsonException)
+                {
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    /// <summary>decision: "allow", "always" o "deny".</summary>
+    public void Answer(string id, string decision) => Send(new { answer = id, decision });
+
+    public void ForgetRule(AllowRule rule) =>
+        Send(new { op = "forget_rule", rule = new { command = rule.Command, text = rule.Text, cwd = rule.Cwd } });
+
+    /// <summary>mode: "ask", "allow" o "deny". El motor lo guarda y responde con el estado nuevo.</summary>
+    public void SetPermission(string command, string mode) => Send(new { op = "set_permission", command, mode });
+
+    /// <summary>Guarda el token SDK en el motor. No se registra ni vuelve a salir de él.</summary>
+    public void SetToken(string token) => Send(new { op = "set_token", token });
+
+    /// <summary>Vuelve a mirar si este PC ya está vinculado (la vinculación se hace fuera de la app).</summary>
+    public void RefreshSetup() => Send(new { op = "setup_state" });
+
+    /// <summary>Olvida la vinculación de este PC. El dispositivo sigue en la lista de la app de Muse.</summary>
+    public void Unpair() => Send(new { op = "unpair" });
+
+    /// <summary>Reinicia el motor para volver a conectar ahora.</summary>
+    public void Restart()
+    {
+        var process = _process;
+        if (process is null)
+        {
+            if (State == LinkState.EngineMissing)
+            {
+                StartProcess();
+            }
+            return;
+        }
+        _restartSeconds = 1;
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+
+    private void Send(object message)
+    {
+        var process = _process;
+        if (process is null)
+        {
+            return;
+        }
+        try
+        {
+            lock (_writeLock)
+            {
+                process.StandardInput.WriteLine(JsonSerializer.Serialize(message));
+                process.StandardInput.Flush();
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or ObjectDisposedException)
+        {
+        }
+    }
+
+    /// <summary>Detiene el motor. Al cerrarse su entrada, él mismo deniega lo pendiente y sale.</summary>
+    public void Stop()
+    {
+        _stopping = true;
+        var process = _process;
+        if (process is null)
+        {
+            return;
+        }
+        Send(new { op = "stop" });
+        try
+        {
+            process.StandardInput.Close();
+            if (!process.WaitForExit(3000))
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+}

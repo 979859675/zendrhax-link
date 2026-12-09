@@ -1,0 +1,127 @@
+# Monta el instalador de Muse para Windows: la app, su motor y un Python propio,
+# todo en un solo .exe. No descarga nada: usa lo que ya hay en este PC.
+#
+#   powershell -ExecutionPolicy Bypass -File installer\build.ps1
+#
+# Resultado: dist\MuseWindows-Setup-<version>.exe
+param(
+    [switch]$SkipInstaller  # solo prepara build\stage, sin compilar el instalador
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$root = Split-Path $PSScriptRoot -Parent
+$stage = Join-Path $root 'build\stage'
+$dist = Join-Path $root 'dist'
+$venv = Join-Path $root 'engine\.venv'
+
+function Step($text) { Write-Host "== $text" }
+
+function Copy-Tree($from, $to, [string[]]$skipDirs = @(), [string[]]$skipFiles = @()) {
+    # robocopy devuelve 0-7 cuando ha ido bien.
+    $arguments = @($from, $to, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1')
+    if ($skipDirs) { $arguments += '/XD'; $arguments += $skipDirs }
+    if ($skipFiles) { $arguments += '/XF'; $arguments += $skipFiles }
+    & robocopy @arguments | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "No se pudo copiar $from (robocopy $LASTEXITCODE)" }
+    $global:LASTEXITCODE = 0
+}
+
+# --- Versión: la del proyecto de la app -------------------------------------
+[xml]$project = Get-Content (Join-Path $root 'app\MuseWindows.csproj')
+$version = @($project.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+if (-not $version) { throw 'El proyecto de la app no tiene <Version>.' }
+Step "Muse para Windows $version"
+
+# --- Python del que se copia: el que creó el entorno del motor --------------
+$home_line = Get-Content (Join-Path $venv 'pyvenv.cfg') | Where-Object { $_ -match '^home\s*=\s*(.+)$' }
+if (-not $home_line) { throw "Falta el entorno del motor en $venv (python -m venv + pip install -r requirements.txt)." }
+$python = ($home_line -replace '^home\s*=\s*', '').Trim()
+if (-not (Test-Path (Join-Path $python 'python.exe'))) { throw "No encuentro Python en $python" }
+
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Force $stage, $dist | Out-Null
+
+# --- 1. La app, con .NET incluido -------------------------------------------
+Step 'Publicando la app'
+& dotnet publish (Join-Path $root 'app') -c Release -r win-x64 --self-contained true `
+    -p:Platform=x64 -p:PublishReadyToRun=false -p:DebugType=none --nologo -v q -o $stage
+if ($LASTEXITCODE -ne 0) { throw 'Falló dotnet publish.' }
+Get-ChildItem $stage -Filter *.pdb -Recurse | Remove-Item -Force
+# Las pantallas van dentro de este archivo: sin él la app instalada no abre.
+if (-not (Test-Path (Join-Path $stage 'MuseWindows.pri')) -and -not (Test-Path (Join-Path $stage 'resources.pri'))) {
+    throw 'La app publicada no trae sus pantallas (falta MuseWindows.pri).'
+}
+
+# --- 2. Python, sin lo que el motor no usa ----------------------------------
+Step "Copiando Python desde $python"
+$py = Join-Path $stage 'python'
+New-Item -ItemType Directory -Force $py | Out-Null
+foreach ($file in 'python.exe', 'python3.dll', 'python313.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'LICENSE.txt') {
+    $source = Join-Path $python $file
+    if (Test-Path $source) { Copy-Item $source $py }
+}
+if (-not (Get-ChildItem $py -Filter 'python3*.dll')) { throw 'No se copió la DLL de Python.' }
+Copy-Tree (Join-Path $python 'DLLs') (Join-Path $py 'DLLs') -skipFiles '_tkinter.pyd', 'tcl*.dll', 'tk*.dll', '*.ico', '*.pdb', '_test*.pyd', '_ctypes_test.pyd'
+Copy-Tree (Join-Path $python 'Lib') (Join-Path $py 'Lib') `
+    -skipDirs 'site-packages', 'test', 'tkinter', 'idlelib', 'turtledemo', 'ensurepip', 'venv', 'pydoc_data', '__pycache__' `
+    -skipFiles '*.pyc'
+
+# Solo las bibliotecas que el motor usa al funcionar (ni pip ni pytest).
+$site = Join-Path $py 'Lib\site-packages'
+New-Item -ItemType Directory -Force $site | Out-Null
+$wanted = 'cryptography', 'cffi', 'pycparser', 'websockets', 'winrt', 'typing_extensions', '_cffi_backend'
+foreach ($item in Get-ChildItem (Join-Path $venv 'Lib\site-packages')) {
+    $base = ($item.Name -split '[-.]')[0]
+    if ($wanted -notcontains $base -and $item.Name -notmatch '^winrt_') { continue }
+    if ($item.PSIsContainer) { Copy-Tree $item.FullName (Join-Path $site $item.Name) -skipDirs '__pycache__' -skipFiles '*.pyc' }
+    else { Copy-Item $item.FullName $site }
+}
+
+# --- 3. El motor y el SDK oficial -------------------------------------------
+Step 'Copiando el motor'
+Copy-Tree (Join-Path $root 'engine\musewin') (Join-Path $stage 'engine\musewin') -skipDirs '__pycache__' -skipFiles '*.pyc'
+Copy-Tree (Join-Path $root 'engine\tools') (Join-Path $stage 'engine\tools') -skipDirs '__pycache__' -skipFiles '*.pyc'
+Copy-Tree (Join-Path $root 'docs') (Join-Path $stage 'docs')
+$sdk = 'vendor\muse-gadget-sdk'
+Copy-Tree (Join-Path $root "$sdk\linux\src") (Join-Path $stage "$sdk\linux\src") -skipDirs '__pycache__', '*.egg-info' -skipFiles '*.pyc'
+Get-ChildItem (Join-Path $root $sdk) -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|README)' } |
+    Copy-Item -Destination (Join-Path $stage $sdk)
+
+# --- 4. Nada privado dentro del paquete -------------------------------------
+$private = Get-ChildItem $stage -Recurse -File | Where-Object {
+    $_.Name -match '^(pairing|identity)\.json$|sdk[_-]token|\.token$|^permissions\.json$|^always-allow\.json$|^activity\.jsonl$'
+}
+if ($private) { throw "Hay datos privados en el paquete: $($private.FullName -join ', ')" }
+
+# --- 5. Comprobar que el motor arranca con el Python del paquete -------------
+Step 'Probando el motor empaquetado'
+$check = 'import sys, ssl, ctypes, musewin, musegadget, cryptography, websockets; from musewin import service_win, ble_server_win; print(sys.version.split()[0], sys.prefix)'
+$old = $env:PYTHONPATH, $env:PYTHONHOME
+$env:PYTHONPATH = $null; $env:PYTHONHOME = $null
+Push-Location (Join-Path $stage 'engine')
+try {
+    & (Join-Path $py 'python.exe') -B -c $check
+    if ($LASTEXITCODE -ne 0) { throw 'El motor empaquetado no arranca.' }
+}
+finally {
+    Pop-Location
+    $env:PYTHONPATH, $env:PYTHONHOME = $old
+}
+
+$size = (Get-ChildItem $stage -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+Step ("Paquete listo: {0:N0} MB en {1}" -f $size, $stage)
+if ($SkipInstaller) { return }
+
+# --- 6. El instalador --------------------------------------------------------
+$iscc = @(
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { throw 'Falta Inno Setup 6 (https://jrsoftware.org/isinfo.php).' }
+Step 'Compilando el instalador'
+& $iscc /Qp "/DAppVersion=$version" "/DStage=$stage" "/DOutput=$dist" (Join-Path $PSScriptRoot 'MuseWindows.iss')
+if ($LASTEXITCODE -ne 0) { throw 'Falló Inno Setup.' }
+$setup = Get-Item (Join-Path $dist "MuseWindows-Setup-$version.exe")
+Step ("Instalador: {0} ({1:N0} MB)" -f $setup.FullName, ($setup.Length / 1MB))

@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MuseWindows.Views.SetupView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="StepCard" TargetType="Border">
+            <Setter Property="Padding" Value="20,18,20,20" />
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <Style x:Key="StepBadge" TargetType="Border">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer>
+        <StackPanel MaxWidth="820" Padding="32,24,32,40" Spacing="12">
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Primeros pasos" />
+            <TextBlock x:Name="IntroText"
+                       Margin="0,0,0,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="Wrap" />
+
+            <!-- Paso 1: el token -->
+            <Border Style="{StaticResource StepCard}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="TokenBadge" Style="{StaticResource StepBadge}">
+                        <TextBlock x:Name="TokenBadgeText"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="10">
+                        <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Guarda tu token de Muse" />
+
+                        <StackPanel x:Name="TokenDonePanel" Orientation="Horizontal" Spacing="12">
+                            <TextBlock VerticalAlignment="Center" Text="Token guardado en este PC." />
+                            <HyperlinkButton Click="OnChangeToken" Content="Cambiarlo" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="TokenEditPanel" Spacing="12">
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="El token es una clave personal que permite a este PC conectarse a tu cuenta de Muse. Lo creas tú en la web de Muse y lo pegas aquí. No lo compartas con nadie."
+                                       TextWrapping="Wrap" />
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="1. Abre la página de tokens, inicia sesión y crea uno." TextWrapping="Wrap" />
+                                <Button HorizontalAlignment="Left" Click="OnOpenTokenPage" Content="Abrir la página de tokens" />
+                            </StackPanel>
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="2. Cópialo y pégalo aquí." TextWrapping="Wrap" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <PasswordBox x:Name="TokenBox"
+                                                 AutomationProperties.Name="Token de Muse"
+                                                 KeyDown="OnTokenKeyDown"
+                                                 PasswordChanged="OnTokenChanged"
+                                                 PlaceholderText="Empieza por mgst_" />
+                                    <Button x:Name="SaveTokenButton"
+                                            Grid.Column="1"
+                                            Click="OnSaveToken"
+                                            Content="Guardar"
+                                            IsEnabled="False"
+                                            Style="{StaticResource AccentButtonStyle}" />
+                                    <Button x:Name="CancelTokenButton"
+                                            Grid.Column="2"
+                                            Click="OnCancelToken"
+                                            Content="Cancelar" />
+                                </Grid>
+                            </StackPanel>
+                            <InfoBar x:Name="TokenError"
+                                     IsClosable="False"
+                                     IsOpen="False"
+                                     Severity="Error" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Paso 2: la vinculación -->
+            <Border Style="{StaticResource StepCard}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="PairBadge" Style="{StaticResource StepBadge}">
+                        <TextBlock x:Name="PairBadgeText"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="10">
+                        <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Vincula este PC con tu Muse" />
+
+                        <!-- Ya vinculado -->
+                        <StackPanel x:Name="PairDonePanel" Spacing="8">
+                            <TextBlock x:Name="PairDoneText" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="OnGoToChat" Content="Ir al chat" Style="{StaticResource AccentButtonStyle}" />
+                                <HyperlinkButton x:Name="GuideLink" Click="OnOpenGuide" Content="Cómo se vuelve a vincular" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Sin vincular: se hace fuera de la app -->
+                        <StackPanel x:Name="PairIdlePanel" Spacing="12">
+                            <TextBlock Text="Este paso todavía no se puede hacer desde esta app. La app de Muse del móvil solo reconoce una señal Bluetooth que Windows no sabe emitir, así que hay que hacerlo una vez con una herramienta aparte."
+                                       TextWrapping="Wrap" />
+                            <InfoBar Title="Es un paso avanzado"
+                                     IsClosable="False"
+                                     IsOpen="True"
+                                     Message="Hay que usar una terminal y, en algunos PC, puede dejar el Bluetooth sin funcionar hasta apagar el equipo y desenchufarlo un minuto. Si no te manejas con esto, pide ayuda a alguien que sí."
+                                     Severity="Warning" />
+                            <TextBlock x:Name="PairNeedsToken"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="Guarda antes el token del paso 1: la vinculación lo necesita."
+                                       TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="GuideButton"
+                                        Click="OnOpenGuide"
+                                        Content="Ver la guía"
+                                        Style="{StaticResource AccentButtonStyle}" />
+                                <Button x:Name="CheckButton" Click="OnCheckPairing" Content="Ya lo hice, comprobar" />
+                            </StackPanel>
+                            <InfoBar x:Name="PairProblem"
+                                     IsClosable="False"
+                                     IsOpen="False"
+                                     Severity="Informational" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <TextBlock Margin="0,8,0,0"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Text="Después de esto, Muse podrá pedir cosas a este PC y tú decides qué permites en la sección Permisos."
+                       TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

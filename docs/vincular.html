@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vincular este PC con Muse</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.55; max-width: 760px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 1.7rem; margin-bottom: 0.2em; }
+  h2 { font-size: 1.15rem; margin-top: 2em; }
+  code, pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.92em; }
+  pre { padding: 12px 14px; border-radius: 6px; overflow-x: auto; background: rgba(127, 127, 127, 0.15); }
+  .aviso { border-left: 4px solid #c27c00; padding: 10px 16px; border-radius: 4px; background: rgba(194, 124, 0, 0.12); }
+  .nota { opacity: 0.8; font-size: 0.93em; }
+  li { margin-bottom: 0.5em; }
+</style>
+</head>
+<body>
+
+<h1>Vincular este PC con Muse</h1>
+<p class="nota">Se hace una sola vez por PC. Después, Muse para Windows funciona sola.</p>
+
+<h2>Por qué no se hace desde la app</h2>
+<p>La app de Muse del móvil busca los dispositivos nuevos por Bluetooth y solo reconoce una señal
+con un formato concreto. Windows no deja a las aplicaciones emitir esa señal. Linux sí, así que la
+vinculación se hace con el Linux que Windows trae como opción (WSL), prestándole un momento el
+adaptador Bluetooth.</p>
+
+<div class="aviso">
+<p><strong>Antes de empezar, lee esto.</strong></p>
+<ul>
+  <li>Es un paso avanzado: hay que escribir órdenes en una terminal.</li>
+  <li>Mientras dura, Windows se queda sin Bluetooth: ratón, teclado, auriculares o mando Bluetooth
+      dejan de funcionar. Ten a mano un ratón y un teclado con cable.</li>
+  <li>En algunos PC el adaptador se queda bloqueado al devolverlo y el Bluetooth no vuelve. Se
+      arregla apagando el equipo, cortando la corriente (interruptor de la fuente o desenchufar;
+      en un portátil, apagar del todo) durante un minuto y volviendo a encender. Con un simple
+      reinicio puede no bastar.</li>
+  <li>Si nada de esto te resulta familiar, pide ayuda a alguien que se maneje con una terminal.</li>
+</ul>
+</div>
+
+<h2>Qué necesitas</h2>
+<ul>
+  <li>El token ya guardado en Muse para Windows (paso 1 de «Primeros pasos»).</li>
+  <li>La app de Muse en el móvil, con la sesión de tu cuenta iniciada.</li>
+  <li>WSL con Ubuntu. Si no lo tienes, en una terminal de administrador: <code>wsl --install -d Ubuntu-24.04</code>
+      (puede pedir reiniciar).</li>
+  <li><a href="https://github.com/dorssel/usbipd-win/releases">usbipd-win</a>, la herramienta que presta
+      dispositivos USB a WSL.</li>
+</ul>
+
+<h2>Pasos</h2>
+<ol>
+  <li><strong>Localiza el adaptador Bluetooth.</strong> En una terminal de Windows:
+    <pre>usbipd list</pre>
+    Apunta su <code>BUSID</code> (por ejemplo <code>1-14</code>).</li>
+
+  <li><strong>Compártelo.</strong> Solo la primera vez, en una terminal de administrador:
+    <pre>usbipd bind --busid 1-14</pre></li>
+
+  <li><strong>Préstalo a Linux.</strong> Desde este momento Windows no tiene Bluetooth:
+    <pre>usbipd attach --wsl --busid 1-14</pre></li>
+
+  <li><strong>Prepara Linux.</strong> Abre Ubuntu y entra como administrador con <code>sudo -i</code>.
+    La primera vez instala lo necesario:
+    <pre>apt update &amp;&amp; apt install -y bluez python3 python3-dbus python3-gi python3-cryptography curl ca-certificates</pre>
+    Después, cambiando <code>TU_USUARIO</code> por tu usuario de Windows:
+    <pre>cd "/mnt/c/Users/TU_USUARIO/AppData/Local/Programs/MuseWindows/engine/tools/wsl"
+sh setup-bluetooth.sh</pre>
+    <span class="nota">Ese script está preparado para adaptadores Realtek RTL8852. Con otro adaptador
+    puede hacer falta otro firmware, o ninguno; lo importante es que al final diga
+    <code>bluetooth: active</code> y muestre un controlador.</span></li>
+
+  <li><strong>Abre la vinculación.</strong> En la misma terminal de Linux:
+    <pre>sh pair.sh "/mnt/c/Users/TU_USUARIO/AppData/Local/MuseWindows/state"</pre>
+    Queda abierta diez minutos y muestra un nombre del tipo <code>MuseGadgetXXXXXX</code>.</li>
+
+  <li><strong>En el móvil:</strong> app de Muse › Ajustes › Dispositivos › Añadir dispositivo, elige ese
+    nombre y sigue los pasos. Si no aparece, activa «Allow community devices» en esa pantalla.
+    Al terminar, la terminal dice <code>Emparejado copiado</code>.</li>
+
+  <li><strong>Devuelve el Bluetooth a Windows:</strong>
+    <pre>usbipd detach --busid 1-14</pre></li>
+
+  <li><strong>Vuelve a Muse para Windows</strong> y pulsa «Ya lo hice, comprobar» en «Primeros pasos».</li>
+</ol>
+
+<h2>Problemas conocidos con el Bluetooth</h2>
+<p>Registrados al desarrollar la app (diciembre de 2026, adaptador interno Realtek RTL8852CE):</p>
+<ul>
+  <li><strong>Windows no puede emitir la señal de vinculación.</strong> Con Windows solo, el móvil no
+      llega a mostrar el PC en «Añadir dispositivo». Por eso existe esta guía.</li>
+  <li><strong>El adaptador puede quedarse bloqueado al prestarlo.</strong> Al quitárselo a Windows para
+      dárselo a Linux, a veces el chip deja de responder: el Bluetooth no vuelve y el Administrador de
+      dispositivos lo marca con el código 43. Pasó dos veces en las pruebas, y otras dos fue bien; no se
+      sabe todavía de qué depende.</li>
+  <li><strong>Un reinicio no lo arregla.</strong> Tampoco un apagado rápido con el equipo enchufado. Hizo
+      falta apagar del todo (<code>shutdown /s /t 0</code>), cortar la corriente de la fuente, mantener
+      pulsado el botón de encendido diez segundos y esperar un minuto.</li>
+  <li><strong>Tras «Apagar», Windows puede seguir mostrando el error antiguo.</strong> Con el inicio
+      rápido activado no vuelve a probar el adaptador: elige «Reiniciar» una vez y lo intentará de nuevo.</li>
+</ul>
+
+<h2>Si algo sale mal</h2>
+<ul>
+  <li><strong>El Bluetooth de Windows no vuelve</strong> (en el Administrador de dispositivos aparece con
+      el código 43): apaga el equipo, corta la corriente un minuto y enciende.</li>
+  <li><strong>El móvil no ve el dispositivo:</strong> acerca el móvil, comprueba que su Bluetooth está
+      encendido y que «Allow community devices» está activado.</li>
+  <li><strong>«Falta sdk_token»:</strong> guarda antes el token en Muse para Windows.</li>
+  <li><strong>Quieres vincular de nuevo un PC ya vinculado:</strong> añade <code>--force</code> al final de
+      la orden del paso 5.</li>
+</ul>
+
+<p class="nota">Muse para Windows es una app de la comunidad; no es un producto oficial de Meta.</p>
+
+</body>
+</html>

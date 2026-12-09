@@ -1,0 +1,133 @@
+"""Conversación entre el motor y la app de Windows, que lo lanza como proceso hijo.
+
+Una línea JSON por mensaje: el motor escribe eventos en su salida estándar y
+lee respuestas de su entrada. El registro (``logging``) va por la salida de
+errores, así que nada más escribe en la salida estándar.
+
+Del motor a la app:
+
+- ``{"event": "hello", ...}``: identidad y si está emparejado, al arrancar.
+- ``{"event": "status", "state": "connecting" | "connected" | "disconnected", "muse_name": ...}``
+- ``{"event": "ask", "id", "command", "title", "detail", "can_remember", "timeout_s"}``
+- ``{"event": "ask_closed", "id"}``: la pregunta ya no espera respuesta.
+- ``{"event": "activity", "entry": {...}}``: un comando terminado.
+- ``{"event": "rules", "rules": [...]}``: las reglas de "permitir siempre".
+- ``{"event": "permissions", "permissions": {comando: "ask" | "allow" | "deny"}}``
+- ``{"event": "setup", "has_token", "paired", "node_id", "ble_name", "advertised_name"}``:
+  qué falta para que el PC esté listo; al arrancar y cuando cambia.
+- ``{"event": "token", "ok", "problem"}``: resultado de guardar el token SDK.
+
+De la app al motor:
+
+- ``{"answer": id, "decision": "allow" | "always" | "deny"}``
+- ``{"op": "forget_rule", "rule": {...}}``
+- ``{"op": "set_permission", "command": ..., "mode": "ask" | "allow" | "deny"}``
+- ``{"op": "set_token", "token": ...}``: guarda el token SDK. Nunca se registra.
+- ``{"op": "unpair"}``: olvida el emparejado de este PC.
+- ``{"op": "setup_state"}``: pide otra vez el evento ``setup`` (tras vincular fuera de la app).
+- ``{"op": "stop"}``
+
+Si la app se cierra, la entrada se acaba: las preguntas pendientes se dan por
+denegadas y el motor se detiene.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sys
+import threading
+from typing import BinaryIO, Callable
+
+from musewin.approvals import ASK_TIMEOUT_S, Decision, Request
+
+log = logging.getLogger(__name__)
+
+_ANSWERS = {"allow": Decision.ALLOW, "always": Decision.ALLOW_ALWAYS, "deny": Decision.DENY}
+
+
+class AppLink:
+    def __init__(self, reader: BinaryIO | None = None, writer: BinaryIO | None = None,
+                 ask_timeout_s: float = ASK_TIMEOUT_S) -> None:
+        self._reader = reader if reader is not None else sys.stdin.buffer
+        self._writer = writer if writer is not None else sys.stdout.buffer
+        self._ask_timeout_s = ask_timeout_s
+        self._write_lock = threading.Lock()
+        self._lock = threading.Lock()
+        self._waiting: dict[str, tuple[threading.Event, list[Decision]]] = {}
+        self._next_id = 0
+        self._closed = False
+        self.on_op: Callable[[dict], None] | None = None
+        self.on_closed: Callable[[], None] | None = None
+
+    def start(self) -> None:
+        threading.Thread(target=self._read, name="musewin-app-link", daemon=True).start()
+
+    def send(self, message: dict) -> None:
+        """Nunca lanza: una app que ya no escucha no debe tumbar un comando en curso."""
+        try:
+            line = json.dumps(message).encode("ascii") + b"\n"
+            with self._write_lock:
+                self._writer.write(line)
+                self._writer.flush()
+        except (OSError, ValueError, TypeError) as exc:
+            log.warning("could not reach the app: %s", type(exc).__name__)
+
+    def ask(self, request: Request) -> Decision:
+        with self._lock:
+            if self._closed:
+                return Decision.DENY
+            self._next_id += 1
+            ask_id = str(self._next_id)
+            answered, slot = threading.Event(), []
+            self._waiting[ask_id] = (answered, slot)
+        self.send({
+            "event": "ask", "id": ask_id, "command": request.command, "title": request.title,
+            "detail": request.detail, "can_remember": request.rule is not None,
+            "timeout_s": int(self._ask_timeout_s),
+        })
+        in_time = answered.wait(self._ask_timeout_s)
+        with self._lock:
+            self._waiting.pop(ask_id, None)
+        if not in_time:
+            self.send({"event": "ask_closed", "id": ask_id})
+            return Decision.TIMEOUT
+        return slot[0] if slot else Decision.DENY
+
+    def _read(self) -> None:
+        try:
+            for raw in self._reader:
+                try:
+                    message = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(message, dict):
+                    self._take(message)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self._close()
+
+    def _take(self, message: dict) -> None:
+        if "answer" in message:
+            with self._lock:
+                waiting = self._waiting.get(str(message["answer"]))
+            if waiting is not None:
+                answered, slot = waiting
+                # Lo que no sea una respuesta conocida es un no.
+                slot.append(_ANSWERS.get(message.get("decision"), Decision.DENY))
+                answered.set()
+        elif self.on_op is not None:
+            try:
+                self.on_op(message)
+            except Exception:
+                log.exception("request from the app failed")
+
+    def _close(self) -> None:
+        with self._lock:
+            self._closed = True
+            waiting = list(self._waiting.values())
+        for answered, _slot in waiting:
+            answered.set()      # sin respuesta en la casilla: denegado
+        if self.on_closed is not None:
+            self.on_closed()

@@ -1,0 +1,75 @@
+"""Lo que el dueño deja hacer a Muse en este PC, por tipo de comando.
+
+Cada tipo tiene un modo, que el usuario cambia con interruptores en la app:
+
+- ``ask``: se pregunta cada vez (lo normal).
+- ``allow``: se ejecuta sin preguntar.
+- ``deny``: desactivado; Muse recibe un error que lo dice.
+
+Se guarda en ``%LOCALAPPDATA%\\MuseWindows\\permissions.json``. Un archivo
+dañado o un valor desconocido vuelven a lo normal, nunca a algo más permisivo.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+from typing import Callable
+
+ASK, ALLOW, DENY = "ask", "allow", "deny"
+
+# Los modos que admite cada tipo. El estado del PC no lee datos ni cambia nada:
+# no tiene sentido preguntar por él, solo permitirlo o no.
+MODES = {
+    "system.run": (ASK, ALLOW, DENY),
+    "file.read": (ASK, ALLOW, DENY),
+    "file.write": (ASK, ALLOW, DENY),
+    "device.health": (ALLOW, DENY),
+}
+DEFAULTS = {"system.run": ASK, "file.read": ASK, "file.write": ASK, "device.health": ALLOW}
+
+
+def default_mode(command: str) -> str:
+    """Un comando que no está en la lista (uno añadido por el dueño) se pregunta siempre."""
+    return DEFAULTS.get(command, ASK)
+
+
+class Permissions:
+    def __init__(self, path: Path, on_change: Callable[[dict], None] | None = None) -> None:
+        self.path = path
+        self._on_change = on_change
+        self._lock = threading.Lock()
+        self._modes = dict(DEFAULTS)
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = None
+        if isinstance(saved, dict):
+            for command, mode in saved.items():
+                if command in MODES and mode in MODES[command]:
+                    self._modes[command] = mode
+
+    def mode(self, command: str) -> str:
+        with self._lock:
+            return self._modes.get(command, ASK)
+
+    def as_dict(self) -> dict:
+        with self._lock:
+            return dict(self._modes)
+
+    def set(self, command: object, mode: object) -> bool:
+        """Cambia un modo y lo guarda. False si el comando o el modo no existen."""
+        if command not in MODES or mode not in MODES[command]:
+            return False
+        with self._lock:
+            self._modes[command] = mode
+            current = dict(self._modes)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            partial = self.path.with_suffix(".tmp")
+            partial.write_text(json.dumps(current, indent=1), encoding="utf-8")
+            os.replace(partial, self.path)
+        if self._on_change is not None:
+            self._on_change(current)
+        return True
