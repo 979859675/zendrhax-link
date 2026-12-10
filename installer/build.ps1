@@ -102,6 +102,8 @@ $sdk = 'vendor\muse-gadget-sdk'
 Copy-Tree (Join-Path $root "$sdk\linux\src") (Join-Path $stage "$sdk\linux\src") -skipDirs '__pycache__', '*.egg-info' -skipFiles '*.pyc'
 Get-ChildItem (Join-Path $root $sdk) -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|README)' } |
     Copy-Item -Destination (Join-Path $stage $sdk)
+# La licencia de la app y su aviso van con ella.
+Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'NOTICE') -Destination $stage
 
 # --- 4. Nada privado dentro del paquete -------------------------------------
 $private = Get-ChildItem $stage -Recurse -File | Where-Object {

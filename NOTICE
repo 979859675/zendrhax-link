@@ -1,0 +1,16 @@
+Muse para Windows
+Copyright 2026 Zendrhax
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes the Muse Gadget SDK
+(https://github.com/facebookincubator/muse-gadget-sdk),
+Copyright (c) Meta Platforms, Inc. and affiliates, licensed under the
+Apache License, Version 2.0. An unmodified copy is in vendor/muse-gadget-sdk,
+with its own LICENSE. The engine (engine/musewin) adapts parts of that SDK to
+Windows; those files are changed from, or written to replace, the Linux
+originals.
+
+"Muse" and "Meta" are trademarks of their owners. This is a community app:
+it is not made, endorsed or supported by Meta. This licence does not grant
+permission to use the name "Zendrhax" or any of those trademarks.

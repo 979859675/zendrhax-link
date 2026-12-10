@@ -685,3 +685,14 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   [términos del Gadget SDK](https://gadgets.muse.ai/sdk-terms).
 - El SDK no tiene soporte de Meta y puede cambiar o dejar de funcionar sin aviso.
 - Muse actúa con los permisos de tu usuario de Windows.
+
+## Licencia
+
+Hecho por Zendrhax. [Apache 2.0](LICENSE); ver también [NOTICE](NOTICE).
+
+- Incluye el Muse Gadget SDK de Meta (`vendor/`, sin modificar), también
+  Apache 2.0, con su propia licencia.
+- "Muse" y "Meta" son marcas de sus dueños. Esta es una app de la comunidad:
+  no la hace, respalda ni mantiene Meta.
+- La licencia cubre el código. Usar el SDK con Muse sigue sujeto a los
+  términos del token (uso personal y no comercial).
