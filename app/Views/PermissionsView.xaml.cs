@@ -19,13 +19,15 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard];
+        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, NoticeCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
         }
         RulesList.ItemsSource = engine.Rules;
         engine.Rules.CollectionChanged += (_, _) => ShowRulesHint();
+        WatchesList.ItemsSource = engine.Watches;
+        engine.Watches.CollectionChanged += (_, _) => ShowRulesHint();
         engine.PermissionsChanged += ShowModes;
         engine.StatusChanged += ShowAvailability;
         ShowModes();
@@ -61,8 +63,19 @@ public sealed partial class PermissionsView : UserControl
         OfflineBar.IsOpen = !ready;
     }
 
-    private void ShowRulesHint() =>
+    private void ShowRulesHint()
+    {
         NoRulesText.Visibility = _engine.Rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoWatchesText.Visibility = _engine.Watches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnCancelWatch(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is Watch watch)
+        {
+            _engine.CancelWatch(watch);
+        }
+    }
 
     private async void OnModeRequested(PermissionCard card, string mode)
     {

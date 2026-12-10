@@ -53,6 +53,9 @@ public static class Loc
         return local.ToString(format, Culture);
     }
 
+    /// <summary>La hora sola, con reloj de 12 horas: «6:36 p. m.» o «6:36 PM».</summary>
+    public static string Time(DateTimeOffset when) => when.ToLocalTime().ToString("h:mm tt", Culture);
+
     /// <summary>
     /// Traduce los textos fijos de una pantalla recién creada. En español no hace nada.
     /// Solo toca los textos que conoce: lo que venga de datos se queda como está.

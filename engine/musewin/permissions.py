@@ -32,10 +32,12 @@ MODES = {
     "file.read": (ASK, ALLOW, DENY),
     "file.write": (ASK, ALLOW, DENY),
     "device.health": (ALLOW, DENY),
+    # No es un comando de Muse: es que el PC le escriba cuando ocurre algo que él encargó (muse-watch).
+    "pc.notice": (ALLOW, DENY),
 }
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
-    "device.health": ALLOW,
+    "device.health": ALLOW, "pc.notice": ALLOW,
 }
 
 

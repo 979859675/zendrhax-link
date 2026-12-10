@@ -12,8 +12,10 @@ lanzó (``app_link``): ella pregunta al usuario y muestra el estado.
 from __future__ import annotations
 
 import asyncio
+import collections
 import ctypes
 import logging
+import platform
 import sys
 import time
 from dataclasses import dataclass, field
@@ -29,8 +31,8 @@ from musegadget.service import Service
 from musewin import first_setup
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
-from musewin import sessions
-from musewin.executor_win import WindowsExecutor, sessions_dir
+from musewin import sessions, watches
+from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -124,6 +126,8 @@ class WindowsService(Service):
     activity: ActivityLog | None = None
     # Recibe los cambios de estado de la conexión, para mostrarlos.
     on_status: Callable[[dict], None] | None = None
+    # La conexión con Muse que está en uso, para lo que el PC le manda por su cuenta.
+    live: object | None = None
 
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse: se pregunta primero y se anota siempre. Nunca lanza."""
@@ -164,12 +168,14 @@ class WindowsService(Service):
             return asyncio.run_coroutine_threadsafe(post_image(data, mime_type, message, chat), loop)
 
         self.executor.send_image = send_image
+        self.live = session
         # Sin app a la que avisar, no hace falta escuchar el chat.
         watcher = asyncio.ensure_future(self._watch_chat(session) if self.on_status is not None else asyncio.sleep(0))
         try:
             return await super().serve(session, vm, stop)
         finally:
             self.executor.send_image = None
+            self.live = None
             announcer.cancel()
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
@@ -252,6 +258,59 @@ def _single_instance() -> object | None:
     return handle
 
 
+async def watch_pc(service: WindowsService, watcher: watches.Watcher, allowed: Callable[[], bool],
+                   activity: ActivityLog | None, send: Callable[[dict], None] | None,
+                   poll_s: float = watches.POLL_S) -> None:
+    """Mira los encargos de ``muse-watch`` y le escribe a Muse cuando ocurre alguno.
+
+    Un aviso que no puede salir (sin conexión, o demasiados en una hora) espera
+    a la pasada siguiente. Del aviso se registra cuál fue, nunca la conexión.
+    """
+    shown: list | None = None
+    recent: collections.deque[float] = collections.deque()
+    failing = False     # para decir una vez, y no en cada pasada, que un aviso no sale
+    while True:
+        await asyncio.sleep(poll_s)
+        try:
+            waiting = await asyncio.to_thread(watcher.tick) if allowed() else []
+            listing = await asyncio.to_thread(watcher.listing)
+            if listing != shown:
+                shown = listing
+                if send is not None:
+                    send({"event": "watches", "watches": listing})
+            session = service.live
+            if session is None or not session.registered.is_set():
+                continue
+            for watch in waiting:
+                now = time.monotonic()
+                while recent and now - recent[0] > 3600:
+                    recent.popleft()
+                if len(recent) >= watches.MAX_PER_HOUR:
+                    break
+                notice = watch["notice"]
+                try:
+                    await session.send_chat(notice["text"])
+                except Exception as exc:
+                    if not failing:
+                        log.warning("pc notice %s (%s) could not be sent, will keep trying: %s",
+                                    watch["id"], watch.get("kind"), type(exc).__name__)
+                    failing = True
+                    break
+                failing = False
+                recent.append(now)
+                await asyncio.to_thread(watcher.sent, watch)
+                log.info("pc notice %s (%s) sent to the Muse", watch["id"], watch.get("kind"))
+                if activity is not None:
+                    what = notice.get("what", "")
+                    note = watch.get("note", "")
+                    activity.record("pc.notice", {"what": f"{what} - {note}" if note else what},
+                                    Decision.AUTO, {"ok": True}, int((time.monotonic() - now) * 1000))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("watching the PC failed")
+
+
 def run(app: bool = False) -> int:
     tls.client_context()
     mutex = _single_instance()
@@ -276,6 +335,10 @@ def run(app: bool = False) -> int:
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny"
+    # El PC solo le escribe a Muse por su cuenta si el dueño lo deja.
+    may_notify = lambda: permissions.mode("pc.notice") != "deny"     # noqa: E731
+    executor.may_notify = may_notify
+    watcher = watches.Watcher(watches_dir(), watches.Probes(sessions_dir()), platform.node() or "PC")
 
     async def main() -> None:
         service = WindowsService(
@@ -299,6 +362,9 @@ def run(app: bool = False) -> int:
                     if not permissions.set(message.get("command"), message.get("mode")):
                         # Que la app vuelva a mostrar lo que de verdad está guardado.
                         link.send({"event": "permissions", "permissions": permissions.as_dict()})
+                elif message.get("op") == "cancel_watch":
+                    watches.cancel(watches_dir(), message.get("id"))
+                    link.send({"event": "watches", "watches": watcher.listing()})
                 elif message.get("op") == "set_token":
                     # Solo se responde si quedó guardado: el token no vuelve a salir de aquí.
                     problem = first_setup.save_token(message.get("token"))
@@ -323,8 +389,15 @@ def run(app: bool = False) -> int:
             link.send(first_setup.state(identity))
             link.send({"event": "permissions", "permissions": permissions.as_dict()})
             link.send({"event": "rules", "rules": rules.list()})
+            link.send({"event": "watches", "watches": watcher.listing()})
             link.start()
-        await service.run()
+        activity = service.activity
+        looking = asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send))
+        try:
+            await service.run()
+        finally:
+            looking.cancel()
+            await asyncio.gather(looking, return_exceptions=True)
 
     # Las sesiones de muse-session viven lo que vive el motor: ni heredadas ni huérfanas.
     sessions.stop_all(sessions_dir())

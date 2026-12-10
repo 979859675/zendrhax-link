@@ -102,6 +102,8 @@ _HINTS = [
      "Abre un programa o una ventana"),
     (r"\bmuse-session\s+(start|send|run)\b",
      "Usa una terminal que sigue abierta en segundo plano"),
+    (r"\bmuse-watch\s+(in|at|session|process|file|battery|disk|back|away)\b",
+     "Deja al PC pendiente de algo, para que avise a Muse cuando ocurra"),
 ]
 
 _SCREEN_HINT = ("Verá todo lo que haya a la vista en ese momento, también lo privado: "
@@ -217,6 +219,8 @@ def summary(name: str, params: dict) -> str:
         return str(params.get("command", ""))[:500]
     if name in ("file.read", "file.write"):
         return f"{params.get('path', '')} @{int(params.get('offset') or 0)}"
+    if name == "pc.notice":
+        return str(params.get("what", ""))[:300]
     if name == "screen.capture":
         kind, target = _capture_kind(params), _capture_target(params)
         return {"window": f"window: {target}", "all": "all screens"}.get(kind, f"screen {target or 1}")

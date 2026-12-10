@@ -64,6 +64,7 @@ sustituye lo que depende de Linux:
 | `screen.py` | No sustituye nada: añade `screen.capture`, una foto de la pantalla que se manda a Muse como mensaje con imagen |
 | `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
 | `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
+| `watches.py` | No sustituye nada: añade `muse-watch`, encargos para que el PC le escriba a Muse cuando ocurre algo |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
@@ -181,6 +182,45 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
 - Límite conocido: con "Ejecutar comandos" sin preguntar, un comando de Muse
   corre como el dueño y también podría manejar ventanas o cambiar estos
   permisos; `screen.input` no añade ni quita nada a eso.
+
+### El PC avisa a Muse (`muse-watch`)
+
+Muse solo se entera de lo que pasa en el PC cuando ejecuta un comando. Con
+`muse-watch`, dentro de `system.run`, deja un encargo y el motor **le escribe
+en el chat cuando ocurre**, con la nota que él mismo dejó ("lee la salida y
+dime si compiló").
+
+| Encargo | Avisa cuando |
+|---|---|
+| `in 20min`, `at 17:00`, `at '2026-12-24 09:00'` | llega la hora |
+| `session <nombre>` | termina lo que corre en esa terminal de `muse-session` |
+| `process <nombre o pid>` | ese programa se cierra |
+| `file <ruta>` | aparece, cambia o se borra; en una carpeta, algo nuevo |
+| `battery <porcentaje>` | con batería y a ese nivel o menos |
+| `disk <unidad> <GB>` | queda menos espacio libre que ese |
+| `back [minutos]` | el dueño vuelve a usar el PC tras ese rato fuera |
+| `away <minutos>` | nadie ha tocado el PC en ese tiempo |
+
+- Cada encargo avisa **una vez**; con `-Repeat` sigue pendiente (`at HH:mm`
+  pasa a ser cada día). `muse-watch list` y `cancel` los gestionan.
+- El aviso es `send_chat` del SDK: un mensaje del dispositivo en el chat
+  principal, que empieza diciendo que es automático y que no lo escribió el
+  dueño. Muse responde como a cualquier mensaje, así que el dueño lo ve.
+- Los encargos son archivos JSON en `%LOCALAPPDATA%\MuseWindows\watches` y
+  **sobreviven a cerrar la app**: un recordatorio para mañana sigue ahí. Un
+  aviso que no puede salir (sin conexión) espera hasta un día.
+- **Control del dueño:** interruptor "Avisar a Muse de lo que pasa en el PC"
+  en Permisos (apagado: ni se crean ni se envían) y, debajo, la lista de lo
+  que Muse tiene encargado, con "Quitar". Cada aviso enviado queda en
+  Actividad.
+- Topes: 20 encargos, 20 avisos por hora y uno por minuto del mismo encargo.
+- `watches.py` es a la vez la herramienta (se ejecuta suelta con `python -I`,
+  solo biblioteca estándar) y el vigilante que importa el motor, que mira
+  cada 2 segundos.
+- Trampa conocida: PowerShell lee `30s` y `1d` como números; por eso las
+  unidades son `sec`, `min`, `h`, `day`.
+- Límite: con el PC apagado o suspendido no se mira nada; lo que tocaba
+  entonces se avisa al volver, diciendo que llega tarde.
 
 ### La ventana de permiso
 
@@ -412,8 +452,8 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 7. Primeros pasos dentro de la app: token y guía de vinculación. Hecho. La
    vinculación en sí sigue siendo el paso de WSL.
 8. Más capacidades para Muse: terminal persistente (`muse-session`), actuar
-   como administrador, ver la pantalla (foto o lectura como texto) y usar el
-   ratón y el teclado. Hecho.
+   como administrador, ver la pantalla (foto o lectura como texto), usar el
+   ratón y el teclado, y avisos del PC a Muse (`muse-watch`). Hecho.
 
 ## Requisitos
 

@@ -69,6 +69,27 @@ internal static class Strings
         ["Leer lo que hay en una ventana o hacer una foto de la pantalla, para ver lo que tú ves. Las fotos aparecen en el chat; la lectura, no. Solo mira: para hacer clic o escribir necesita el permiso de abajo."] =
             "Read what is in a window, or take a picture of the screen, to see what you see. Pictures show up in the chat; readings do not. It only looks: to click or type it needs the permission below.",
         ["Leer una ventana"] = "Read a window",
+        ["Aviso del PC a Muse"] = "Message from the PC to Muse",
+        ["Avisar a Muse de lo que pasa en el PC"] = "Tell Muse what happens on the PC",
+        ["Muse puede dejarle encargos al PC: que le escriba cuando termine un trabajo, llegue una hora, aparezca un archivo o vuelvas al PC. Cada aviso es un mensaje en tu chat."] =
+            "Muse can leave the PC things to watch for: message it when a job ends, a time comes, a file appears or you are back at the PC. Each one is a message in your chat.",
+        ["Lo que Muse le ha encargado al PC"] = "What Muse has asked the PC to watch for",
+        ["Cuando ocurra, el PC le escribirá a Muse en el chat. Puedes quitar cualquiera."] =
+            "When it happens, the PC will message Muse in the chat. You can remove any of them.",
+        ["Nada ahora mismo."] = "Nothing right now.",
+        ["Cada día a las {0}"] = "Every day at {0}",
+        ["El {0}"] = "On {0}",
+        ["Cuando termine lo que corre en la terminal «{0}»"] = "When what runs in the terminal “{0}” ends",
+        ["Cuando se cierre el programa «{0}»"] = "When the program “{0}” closes",
+        ["Cuando cambie «{0}»"] = "When “{0}” changes",
+        ["Cuando la batería baje al {0} %"] = "When the battery drops to {0}%",
+        ["Cuando en el disco {0} queden menos de {1} GB"] = "When drive {0} has less than {1} GB free",
+        ["Cuando vuelvas al PC"] = "When you are back at the PC",
+        ["Cuando lleves {0} minutos sin usar el PC"] = "When you have not used the PC for {0} minutes",
+        ["cada vez que pase"] = "every time it happens",
+        ["Nota de Muse: {0}"] = "Muse's note: {0}",
+        ["Deja al PC pendiente de algo, para que avise a Muse cuando ocurra"] =
+            "Leaves the PC watching for something, to tell Muse when it happens",
         ["La ventana que tenías delante"] = "The window you had in front",
         ["La ventana que tengas delante"] = "The window you have in front",
         ["Muse quiere leer lo que hay en una ventana"] = "Muse wants to read what is in a window",

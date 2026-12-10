@@ -80,6 +80,54 @@
                                      Glyph="&#xE9D9;"
                                      Header="Ver el estado del PC" />
 
+            <controls:PermissionCard x:Name="NoticeCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="pc.notice"
+                                     Description="Muse puede dejarle encargos al PC: que le escriba cuando termine un trabajo, llegue una hora, aparezca un archivo o vuelvas al PC. Cada aviso es un mensaje en tu chat."
+                                     Glyph="&#xEA8F;"
+                                     Header="Avisar a Muse de lo que pasa en el PC" />
+
+            <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Lo que Muse le ha encargado al PC" />
+            <TextBlock Margin="0,0,0,4"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="Cuando ocurra, el PC le escribirá a Muse en el chat. Puedes quitar cualquiera."
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="NoWatchesText" Text="Nada ahora mismo." />
+            <ItemsControl x:Name="WatchesList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="app:Watch">
+                        <Border Margin="0,0,0,4"
+                                Padding="16,12,12,12"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               IsTextSelectionEnabled="True"
+                                               MaxLines="4"
+                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                               Text="{x:Bind NoteText}"
+                                               TextTrimming="CharacterEllipsis"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Click="OnCancelWatch"
+                                        Content="Quitar" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
             <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Lo que ya aceptaste para siempre" />
             <TextBlock Margin="0,0,0,4"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"

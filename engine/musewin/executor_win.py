@@ -66,8 +66,14 @@ _PRELUDE = (
     "ConvertTo-Json -InputObject @($args | ForEach-Object { \"$_\" }) -Compress; "
     "try { & $env:MUSEWIN_PYTHON -I $env:MUSEWIN_SESSION_TOOL } "
     "finally { Remove-Item Env:MUSEWIN_SESSION_ARGS -ErrorAction SilentlyContinue } }\n"
+    # muse-watch: encargos para que el PC avise a Muse (ver ``watches``).
+    "function muse-watch { $env:MUSEWIN_WATCH_ARGS = "
+    "ConvertTo-Json -InputObject @($args | ForEach-Object { \"$_\" }) -Compress; "
+    "try { & $env:MUSEWIN_PYTHON -I $env:MUSEWIN_WATCH_TOOL } "
+    "finally { Remove-Item Env:MUSEWIN_WATCH_ARGS -ErrorAction SilentlyContinue } }\n"
 )
 SESSION_TOOL = Path(__file__).with_name("sessions.py")
+WATCH_TOOL = Path(__file__).with_name("watches.py")
 _SHELL_FLAGS = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]
 _PATH_HINT = r"Absolute Windows path, such as C:\Users\name\file.txt."
 # Lo que el dueño lee en la ventana de permiso, antes que el comando.
@@ -89,7 +95,9 @@ COMMAND_SPECS = {
             "stderr and exit code. The owner approves it on the PC first. Output "
             "over 96 KiB per stream is truncated. Each call is a fresh shell; "
             "`muse-session help` shows how to keep one open, run background "
-            "jobs and answer prompts."
+            "jobs and answer prompts. `muse-watch help` shows how to have this "
+            "PC message you later: when a job ends, at a time, when a file "
+            "appears or when the owner is back."
         ),
         "required": {
             "command": {"type": "string", "description": "PowerShell command line to run."},
@@ -200,6 +208,10 @@ def sessions_dir() -> Path:
     return config.state_dir().parent / "sessions"
 
 
+def watches_dir() -> Path:
+    return config.state_dir().parent / "watches"
+
+
 def current_account() -> Account:
     return Account(getpass.getuser(), 0, 0, str(Path.home()))
 
@@ -225,6 +237,8 @@ class WindowsExecutor(base.Executor):
         self.send_image = None
         # Lo pone el servicio: dice si el dueño deja ver la pantalla, para leerla tras cada acción.
         self.may_read_screen = None
+        # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
+        self.may_notify = None
 
     def specs(self, *, node_id: str = "", display_name: str = "", version: str = __version__,
               model_id: str = DEFAULT_MODEL_ID, model_name: str = DEFAULT_MODEL_NAME,
@@ -304,6 +318,9 @@ class WindowsExecutor(base.Executor):
         env["MUSEWIN_SESSIONS_DIR"] = str(sessions_dir())
         env["MUSEWIN_ENGINE_PID"] = str(os.getpid())
         env["MUSEWIN_SHELL"] = self.shell
+        env["MUSEWIN_WATCH_TOOL"] = str(WATCH_TOOL)
+        env["MUSEWIN_WATCHES_DIR"] = str(watches_dir())
+        env["MUSEWIN_WATCH"] = "off" if self.may_notify is not None and not self.may_notify() else "on"
         return {
             "env": env,
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,

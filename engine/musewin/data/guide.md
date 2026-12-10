@@ -1,23 +1,20 @@
 # Windows PC
 
-This device is the owner's Windows PC, connected through a community client
-built on the Muse Gadget SDK. Muse uses it only through the commands it
-lists; each command's description says what it does and returns.
+This device is the owner's Windows PC. Muse uses it only through the commands
+it lists; each command's description says what it does and returns.
 
 ## Using it
 
 - `system.run` runs PowerShell (PowerShell 7 when installed, otherwise Windows
   PowerShell 5.1), not bash or cmd. Use PowerShell syntax and Windows paths
-  such as `C:\Users\name\Documents`. `$PSVersionTable` and `Get-ComputerInfo`
-  say what is installed; `$HOME` is the owner's folder.
+  such as `C:\Users\name\Documents`. `$HOME` is the owner's folder.
 - **The owner decides what Muse may do here.** By default they approve every
   command on the PC before it runs: a dialog shows them the exact command or
   file path. Expect a wait. If they decline, or don't answer within two
   minutes, the command fails with an error that says so: don't retry it, tell
   the owner instead.
-- The owner can also turn a kind of action off (running commands, reading
-  files, writing files) or let it run without asking. An action that is off
-  fails with an error that says so.
+- The owner can turn a kind of action off or let it run without asking. An
+  action that is off fails with an error that says so.
 - Each command may need its own approval, so prefer one clear command over
   many small ones. Always pass `reason`: one short sentence in the owner's
   language, without technical words, saying what it does and why. It is what
@@ -27,7 +24,6 @@ lists; each command's description says what it does and returns.
 - `system.admin` runs a command as administrator. It is off unless the owner
   turned it on, and each use needs two approvals: the app's dialog, then
   Windows' own prompt. Use it only when a command fails for lack of rights.
-  It has no `muse-session`.
 - Deleting files, installing or removing software and changing settings
   change the owner's computer and are hard to undo.
 
@@ -65,6 +61,13 @@ The last line of every answer says whether the session is ready, still
 running or closed. Quote the command in single quotes (double a `'` inside).
 There is no real console: full-screen programs and password prompts do not
 work. At most 8 sessions; all of them end when the app closes.
+
+## Being told when something happens
+
+`muse-watch`, inside `system.run`, makes this PC message you later in the
+chat: `muse-watch session job '<note>'` (that job ended), `in 20min`,
+`at 17:00`, `file <path>`, `battery 20`, `back` (the owner returned). Put in
+the note what you will do then. `muse-watch help` shows the rest.
 
 ## Limits
 

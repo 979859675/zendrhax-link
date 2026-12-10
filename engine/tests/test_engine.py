@@ -11,6 +11,8 @@ import base64
 import concurrent.futures
 import hashlib
 import json
+import asyncio
+import io
 import os
 import struct
 import subprocess
@@ -36,7 +38,7 @@ from musewin.approvals import (  # noqa: E402
     ActivityLog, Approver, Decision, Request, Rules, hints, presentation, summary, trimmed,
 )
 from musewin.executor_win import WindowsExecutor  # noqa: E402
-from musewin import desktop_input, elevated, first_setup, screen, screen_text, sessions  # noqa: E402
+from musewin import desktop_input, elevated, first_setup, screen, screen_text, sessions, watches  # noqa: E402
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -197,7 +199,7 @@ class PermissionsTest(unittest.TestCase):
 
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "pc.notice": "allow"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
         permissions = Permissions(self.path)
@@ -232,7 +234,7 @@ class PermissionsTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "pc.notice": "allow"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
     def test_an_answer_cannot_claim_a_setting(self) -> None:
@@ -1065,6 +1067,7 @@ class PresentationTest(unittest.TestCase):
             "Copy-Item a.txt b.txt": "Crea, mueve o cambia archivos",
             "Start-Process notepad": "Abre un programa o una ventana",
             "muse-session send obra 'npm test'": "Usa una terminal que sigue abierta en segundo plano",
+            "muse-watch in 20m 'mira el horno'": "Deja al PC pendiente de algo, para que avise a Muse cuando ocurra",
         }
         for command, expected in cases.items():
             self.assertIn(expected, hints(command), command)
@@ -1203,6 +1206,295 @@ class SessionsTest(unittest.TestCase):
             self.shell("muse-session start limpia")
         out = self.shell("muse-session send limpia '@(Get-ChildItem Env:MUSEGADGET_*).Count'")
         self.assertEqual(out.splitlines()[0], "0")
+
+
+
+class FakeProbes(watches.Probes):
+    """Un PC de mentira para ``muse-watch``: el reloj y todo lo demás se mueven a mano."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.clock = 1_800_000_000.0
+        self.sessions: dict[str, tuple[str, str]] = {}
+        self.programs = {"notepad.exe"}
+        self.files: dict[str, list | None] = {}
+        self.power: tuple[bool, int] | None = (True, 80)
+        self.idle = 0.0
+
+    def now(self): return self.clock
+    def session(self, name): return self.sessions.get(name, ("gone", ""))
+    def running(self, target): return target.lower() in self.programs or target.lower() + ".exe" in self.programs
+    def signature(self, path): return self.files.get(path)
+    def battery(self): return self.power
+    def free_gb(self, drive): return 50.0 if drive == "C" else None
+    def idle_s(self): return self.idle
+
+
+class WatchesTest(unittest.TestCase):
+    """``muse-watch``: lo que Muse encarga y cuándo el PC le avisa."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-watches-"))
+        self.probes = FakeProbes()
+        self.watcher = watches.Watcher(self.folder, self.probes, "MiPC")
+
+    def ask(self, *args: str, allowed: bool = True) -> str:
+        out = io.StringIO()
+        self.assertEqual(watches.command(list(args), out, self.folder, self.probes, allowed), 0)
+        return out.getvalue()
+
+    def refused(self, *args: str, allowed: bool = True) -> str:
+        with self.assertRaises(watches.Problem) as caught:
+            watches.command(list(args), io.StringIO(), self.folder, self.probes, allowed)
+        return str(caught.exception)
+
+    def fired(self) -> list[str]:
+        return [watch["notice"]["what"] for watch in self.watcher.tick()]
+
+    def deliver(self) -> None:
+        for watch in self.watcher.tick():
+            self.watcher.sent(watch)
+
+    def test_a_timer_tells_muse_once_with_its_note(self) -> None:
+        self.assertIn("Watching: w1", self.ask("in", "20m", "mira  el horno"))
+        self.assertIn("mira el horno", self.ask("list"))
+        self.assertEqual(self.fired(), [])
+        self.probes.clock += 20 * 60
+        waiting = self.watcher.tick()
+        text = waiting[0]["notice"]["text"]
+        self.assertIn("Automatic message from the PC 'MiPC'; the owner did not type it.", text)
+        self.assertIn("(muse-watch w1): it is time", text)
+        self.assertIn("Your note: mira el horno", text)
+        self.assertEqual(len(self.watcher.tick()), 1)       # sigue esperando a salir, sin repetirse
+        self.watcher.sent(waiting[0])
+        self.assertEqual((self.watcher.tick(), self.watcher.listing()), ([], []))
+
+    def test_a_time_of_day_can_repeat_every_day(self) -> None:
+        self.ask("at", "7:05", "resumen del día", "-Repeat")
+        first = watches.load(self.folder)[0]["due"]
+        self.assertEqual(time.strftime("%H:%M", time.localtime(first)), "07:05")
+        self.assertGreater(first, self.probes.clock)
+        self.probes.clock = first + 3600                     # el PC estaba apagado a esa hora
+        waiting = self.watcher.tick()
+        self.assertIn("late because the PC or the app was off", waiting[0]["notice"]["what"])
+        self.assertIn("It keeps watching", waiting[0]["notice"]["text"])
+        self.watcher.sent(waiting[0])
+        again = watches.load(self.folder)[0]
+        self.assertNotIn("notice", again)
+        self.assertGreater(again["due"], first + 20 * 3600)
+        self.assertIn("-Repeat needs a time of day", self.refused("at", "2030-01-01 10:00", "x", "-Repeat"))
+        self.assertIn("in the past", self.refused("at", "2020-01-01 10:00", "x"))
+
+    def test_a_job_a_program_and_a_file(self) -> None:
+        self.probes.sessions["obra"] = ("busy", "")
+        self.ask("session", "obra", "mira si compiló")
+        self.ask("process", "notepad", "ya cerró")
+        folder = str(self.folder / "descargas")
+        os.mkdir(folder)
+        self.probes.files[folder] = ["dir", ["a.txt"]]
+        self.ask("file", folder, "llegó algo", "-Repeat")
+        self.assertEqual(self.fired(), [])
+        self.probes.sessions["obra"] = ("ready", "it failed, exit code 2")
+        self.probes.programs.clear()
+        self.probes.files[folder] = ["dir", ["a.txt", "b.pdf"]]
+        self.assertEqual(sorted(self.fired()), ["the command in session 'obra' finished: it failed, exit code 2",
+                                                "the program 'notepad' is no longer running"])
+        self.probes.clock += watches.SETTLE_S                # la carpeta dejó de cambiar
+        self.assertIn(f"new in {folder}: b.pdf", self.fired())
+        self.deliver()
+        self.assertEqual([watch["kind"] for watch in self.watcher.listing()], ["file"])
+        self.probes.clock += 120
+        self.probes.files[folder] = ["dir", ["b.pdf"]]       # solo se quitó algo: no se avisa
+        self.assertEqual(self.fired(), [])
+        self.probes.clock += 10
+        self.assertEqual(self.fired(), [])
+        self.assertIn("no session called 'nada'", self.refused("session", "nada", "x"))
+        self.assertIn("no program called 'word'", self.refused("process", "word", "x"))
+
+    def test_the_battery_and_the_owner_coming_back(self) -> None:
+        self.ask("battery", "20", "avisa que enchufe", "-Repeat")
+        self.ask("back", "saluda")
+        self.ask("away", "10", "apaga la música")
+        self.assertEqual(self.fired(), [])
+        self.probes.power = (True, 18)
+        self.probes.idle = 11 * 60
+        self.assertEqual(sorted(self.fired()), ["nobody has used the PC for 11 minutes",
+                                                "the battery is at 18% and the PC is not plugged in"])
+        self.deliver()
+        self.probes.clock += 120
+        self.assertEqual(self.fired(), [])                   # sigue baja: no se repite
+        self.probes.idle = 2
+        self.assertEqual(self.fired(), ["the owner is using the PC again after about 11 minutes away"])
+        self.deliver()
+        self.probes.power = (False, 18)                      # enchufado: vuelve a estar pendiente
+        self.watcher.tick()
+        self.probes.power = (True, 15)
+        self.assertEqual(self.fired(), ["the battery is at 15% and the PC is not plugged in"])
+        self.probes.power = None
+        self.assertIn("no battery", self.refused("battery", "20", "x"))
+        self.assertIn("no drive", self.refused("disk", "Q", "5", "x"))
+        self.assertIn("less than 5 GB", self.ask("disk", "c:", "5", "limpia"))
+
+    def test_what_muse_cannot_ask_for(self) -> None:
+        self.assertIn("muse-watch in", self.ask("help"))
+        self.assertEqual(self.ask("list"), "Nothing is being watched.\n")
+        self.assertIn("-Repeat does not apply", self.refused("in", "20m", "x", "-Repeat"))
+        self.assertIn("one note", self.refused("in", "20m"))
+        self.assertIn("write a note", self.refused("in", "20m", "  "))
+        self.assertIn("must look like", self.refused("in", "pronto", "x"))
+        self.assertIn("must look like", self.refused("in", "30", "x"))     # PowerShell se comió la letra
+        for written, seconds in (("30sec", 30), ("20 min", 1200), ("2h", 7200), ("1day", 86400), ("45S", 45)):
+            watch = watches.build("in", [written, "x"], False, self.probes)
+            self.assertEqual(watch["due"] - self.probes.clock, seconds, written)
+        self.assertIn("unknown", self.refused("cuando", "x"))
+        self.assertIn("the owner has turned off", self.refused("in", "20m", "x", allowed=False))
+        for _ in range(watches.MAX_WATCHES):
+            self.ask("in", "1h", "x")
+        self.assertIn("cancel one first", self.refused("in", "1h", "x"))
+        self.assertIn("Cancelled: w3", self.ask("cancel", "w3"))
+        self.assertIn("no 'w3'", self.refused("cancel", "w3"))
+        self.assertIn("Watching: w3", self.ask("in", "1h", "x"))      # el número libre se vuelve a usar
+        self.ask("cancel", "-All", allowed=False)                      # quitar se puede siempre
+        self.assertEqual(self.watcher.listing(), [])
+        self.assertFalse(watches.cancel(self.folder, "../permissions"))
+
+    def test_a_notice_that_could_not_go_out_for_a_day_is_dropped(self) -> None:
+        self.ask("in", "1m", "x")
+        self.probes.clock += 60
+        self.assertEqual(len(self.watcher.tick()), 1)
+        self.probes.clock += watches.KEEP_UNSENT_S + 1
+        self.assertEqual((self.watcher.tick(), self.watcher.listing()), ([], []))
+
+    def test_the_app_is_shown_each_watch(self) -> None:
+        self.ask("away", "10", "apaga la música", "-Repeat")
+        self.assertEqual(self.watcher.listing(), [{"id": "w1", "kind": "away", "target": "", "amount": 10,
+                                                   "due": None, "note": "apaga la música", "repeat": True}])
+
+
+class WatchLoopTest(unittest.TestCase):
+    """El motor manda los avisos por la conexión con Muse, y solo si el dueño lo deja."""
+
+    class Session:
+        def __init__(self) -> None:
+            self.registered = asyncio.Event()
+            self.registered.set()
+            self.said: list[str] = []
+            self.broken = False
+
+        async def send_chat(self, text: str) -> dict:
+            if self.broken:
+                raise ConnectionError("no")
+            self.said.append(text)
+            return {}
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-watchloop-"))
+        self.probes = FakeProbes()
+        self.watcher = watches.Watcher(self.folder / "watches", self.probes, "MiPC")
+        self.service = WindowsService(identity=Identity("AA:BB:CC:DD:EE:FF"), executor=WindowsExecutor())
+        self.events: list[dict] = []
+        self.entries: list[dict] = []
+        self.activity = ActivityLog(self.folder / "activity.jsonl", on_record=self.entries.append)
+        self.allowed = True
+
+    def add(self, note: str) -> None:
+        watches.command(["in", "1m", note], io.StringIO(), self.folder / "watches", self.probes)
+
+    def loop(self, seconds: float = 0.3) -> None:
+        async def main() -> None:
+            task = asyncio.ensure_future(service_win.watch_pc(
+                self.service, self.watcher, lambda: self.allowed, self.activity, self.events.append, poll_s=0.01))
+            await asyncio.sleep(seconds)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        asyncio.run(main())
+
+    def test_a_notice_reaches_muse_and_the_owner_sees_it(self) -> None:
+        self.add("mira el horno")
+        self.probes.clock += 60
+        session = self.Session()
+        self.service.live = session
+        self.loop()
+        self.assertEqual(len(session.said), 1)
+        self.assertIn("Your note: mira el horno", session.said[0])
+        self.assertEqual(self.watcher.listing(), [])
+        self.assertEqual([(entry["command"], entry["decision"], entry["ok"]) for entry in self.entries],
+                         [("pc.notice", "auto", True)])
+        self.assertIn("it is time", self.entries[0]["summary"])
+        self.assertIn("mira el horno", self.entries[0]["summary"])
+        # La app ve el encargo mientras existe y deja de verlo cuando sale.
+        self.assertEqual([len(event["watches"]) for event in self.events if event["event"] == "watches"], [1, 0])
+
+    def test_it_waits_for_a_connection_and_for_the_owner(self) -> None:
+        self.add("uno")
+        self.probes.clock += 60
+        self.loop(0.15)                                      # sin conexión: espera
+        self.assertEqual(len(self.watcher.listing()), 1)
+        session = self.Session()
+        session.broken = True
+        self.service.live = session
+        self.loop(0.15)                                      # Muse no lo aceptó: sigue esperando
+        self.assertEqual((session.said, len(self.watcher.listing()), self.entries), ([], 1, []))
+        session.broken = False
+        self.allowed = False
+        self.loop(0.15)                                      # el dueño lo tiene apagado
+        self.assertEqual(session.said, [])
+        self.allowed = True
+        self.loop()
+        self.assertEqual(len(session.said), 1)
+
+    def test_only_so_many_notices_an_hour(self) -> None:
+        for note in ("uno", "dos", "tres"):
+            self.add(note)
+        self.probes.clock += 60
+        session = self.Session()
+        self.service.live = session
+        with mock.patch.object(watches, "MAX_PER_HOUR", 2):
+            self.loop()
+        self.assertEqual(len(session.said), 2)
+        self.assertEqual(len(self.watcher.listing()), 1)
+
+
+class WatchToolTest(unittest.TestCase):
+    """``muse-watch`` tal como lo usa Muse: dentro de un ``system.run``, con PowerShell de verdad."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="musewin-watchtool-"))
+        for name in ("watches_dir", "sessions_dir"):
+            patcher = mock.patch(f"musewin.executor_win.{name}", return_value=self.root / name)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.executor = WindowsExecutor()
+
+    def shell(self, command: str) -> dict:
+        result = self.executor.run("system.run", {"command": command})
+        self.assertTrue(result["ok"], result)
+        return result["payload"]
+
+    def test_muse_leaves_lists_and_cancels_a_watch(self) -> None:
+        done = self.shell("muse-watch in 20m 'revisa el horno: ñ, \"comillas\" y ''más'' aquí'")
+        self.assertEqual(done["stderr"], "", done)
+        self.assertIn("Watching: w1", done["stdout"])
+        saved = watches.load(self.root / "watches_dir")
+        self.assertEqual(saved[0]["note"], 'revisa el horno: ñ, "comillas" y \'más\' aquí')
+        self.assertIn("revisa el horno: ñ", self.shell("muse-watch list")["stdout"])
+        self.assertIn("w2", self.shell("muse-watch at 23:59 'resumen' -Repeat")["stdout"])
+        self.assertIn("w3", self.shell("muse-watch in 30sec 'x'; muse-watch in 1day 'x'")["stdout"])
+        self.assertIn("must look like", self.shell("muse-watch in 30s 'x'")["stderr"])
+        self.assertTrue(watches.load(self.root / "watches_dir")[1]["repeat"])
+        self.assertIn("Cancelled: w1, w2, w3, w4", self.shell("muse-watch cancel -All")["stdout"])
+
+    def test_mistakes_and_the_owner_switch_are_told_to_muse(self) -> None:
+        wrong = self.shell("muse-watch session nada 'x'")
+        self.assertIn("muse-watch: there is no session called 'nada'", wrong["stderr"])
+        self.executor.may_notify = lambda: False
+        off = self.shell("muse-watch in 20m 'x'")
+        self.assertIn("the owner has turned off", off["stderr"])
+        self.assertEqual(watches.load(self.root / "watches_dir"), [])
+
+    def test_muse_is_told_it_exists(self) -> None:
+        self.assertIn("muse-watch", windows_guide())
+        self.assertIn("muse-watch help", self.executor.specs(node_id="n", display_name="PC")["system.run"]["description"])
 
 
 if __name__ == "__main__":

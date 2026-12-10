@@ -85,6 +85,7 @@ public sealed class ActivityEntry
         "file.read" => Loc.T("Leer un archivo"),
         "file.write" => Loc.T("Guardar un archivo"),
         "device.health" => Loc.T("Ver el estado del PC"),
+        "pc.notice" => Loc.T("Aviso del PC a Muse"),
         _ => Command,
     };
 
@@ -163,6 +164,46 @@ public sealed class AllowRule
     public bool HasWhere => !string.IsNullOrEmpty(Cwd);
 }
 
+/// <summary>Algo que Muse le dejó encargado al PC (muse-watch): cuando ocurra, el PC le escribe.</summary>
+public sealed class Watch
+{
+    public string Id { get; init; } = "";
+    public string Kind { get; init; } = "";
+    public string Target { get; init; } = "";
+    public double Amount { get; init; }
+
+    /// <summary>La hora a la que toca, en segundos desde 1970; 0 si no es por hora.</summary>
+    public double Due { get; init; }
+    public string Note { get; init; } = "";
+    public bool Repeat { get; init; }
+
+    private DateTimeOffset DueTime => DateTimeOffset.FromUnixTimeMilliseconds((long)(Due * 1000));
+
+    /// <summary>Cuándo avisará, sin nombres técnicos.</summary>
+    public string Title
+    {
+        get
+        {
+            var when = Kind switch
+            {
+                "in" or "at" when Repeat => Loc.T("Cada día a las {0}", Loc.Time(DueTime)),
+                "in" or "at" => Loc.T("El {0}", Loc.DayAndTime(DueTime)),
+                "session" => Loc.T("Cuando termine lo que corre en la terminal «{0}»", Target),
+                "process" => Loc.T("Cuando se cierre el programa «{0}»", Target),
+                "file" => Loc.T("Cuando cambie «{0}»", Target),
+                "battery" => Loc.T("Cuando la batería baje al {0} %", Amount),
+                "disk" => Loc.T("Cuando en el disco {0} queden menos de {1} GB", Target, Amount),
+                "back" => Loc.T("Cuando vuelvas al PC"),
+                "away" => Loc.T("Cuando lleves {0} minutos sin usar el PC", Amount),
+                _ => Kind,
+            };
+            return Repeat && Kind is not ("in" or "at") ? when + " · " + Loc.T("cada vez que pase") : when;
+        }
+    }
+
+    public string NoteText => Loc.T("Nota de Muse: {0}", Note);
+}
+
 /// <summary>
 /// Lanza el motor de Python (<c>python -m musewin serve</c>) y habla con él por
 /// líneas JSON. Todos sus eventos y colecciones se tocan solo en el hilo de la interfaz.
@@ -179,6 +220,7 @@ public sealed class EngineClient
 
     public ObservableCollection<ActivityEntry> Activity { get; } = new();
     public ObservableCollection<AllowRule> Rules { get; } = new();
+    public ObservableCollection<Watch> Watches { get; } = new();
 
     /// <summary>El modo de cada tipo de acción: "ask", "allow" o "deny".</summary>
     public Dictionary<string, string> Permissions { get; } = new();
@@ -479,9 +521,31 @@ public sealed class EngineClient
                         }
                     }
                     break;
+                case "watches":
+                    Watches.Clear();
+                    if (message.TryGetProperty("watches", out var watches) && watches.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var watch in watches.EnumerateArray())
+                        {
+                            Watches.Add(new Watch
+                            {
+                                Id = ActivityEntry.Text(watch, "id"),
+                                Kind = ActivityEntry.Text(watch, "kind"),
+                                Target = ActivityEntry.Text(watch, "target"),
+                                Amount = Number(watch, "amount"),
+                                Due = Number(watch, "due"),
+                                Note = ActivityEntry.Text(watch, "note"),
+                                Repeat = Flag(watch, "repeat"),
+                            });
+                        }
+                    }
+                    break;
             }
         }
     }
+
+    private static double Number(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : 0;
 
     private static bool Flag(JsonElement message, string name) =>
         message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
@@ -538,6 +602,9 @@ public sealed class EngineClient
 
     /// <summary>decision: "allow", "always" o "deny".</summary>
     public void Answer(string id, string decision) => Send(new { answer = id, decision });
+
+    /// <summary>Quita un encargo de Muse al PC. El motor responde con la lista nueva.</summary>
+    public void CancelWatch(Watch watch) => Send(new { op = "cancel_watch", id = watch.Id });
 
     public void ForgetRule(AllowRule rule) =>
         Send(new { op = "forget_rule", rule = new { command = rule.Command, text = rule.Text, cwd = rule.Cwd } });
