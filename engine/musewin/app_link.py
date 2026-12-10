@@ -9,7 +9,7 @@ Del motor a la app:
 - ``{"event": "hello", ...}``: identidad y si está emparejado, al arrancar.
 - ``{"event": "status", "state": "connecting" | "connected" | "disconnected", "muse_name": ...}``
 - ``{"event": "ask", "id", "command", "title", "detail", "can_remember", "timeout_s",
-  "text", "reason", "where", "hints", "action"}``
+  "text", "reason", "where", "hints", "action", "steps"}``
 - ``{"event": "ask_closed", "id"}``: la pregunta ya no espera respuesta.
 - ``{"event": "activity", "entry": {...}}``: un comando terminado.
 - ``{"event": "rules", "rules": [...]}``: las reglas de "permitir siempre".
@@ -86,7 +86,7 @@ class AppLink:
             "event": "ask", "id": ask_id, "command": request.command, "title": request.title,
             "detail": request.detail, "can_remember": request.rule is not None,
             "text": request.text, "reason": request.reason, "where": request.where,
-            "hints": list(request.hints), "action": request.action,
+            "hints": list(request.hints), "action": request.action, "steps": list(request.steps),
             "timeout_s": int(self._ask_timeout_s),
         })
         in_time = answered.wait(self._ask_timeout_s)

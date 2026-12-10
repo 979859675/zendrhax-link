@@ -34,7 +34,16 @@ public sealed record AskRequest(string Id, string Command, string Title, string 
 
     /// <summary>Al guardar un archivo: "create" u "overwrite".</summary>
     public string Action { get; init; } = "";
+
+    /// <summary>Con el ratón y el teclado: cada paso, en orden.</summary>
+    public IReadOnlyList<AskStep> Steps { get; init; } = [];
 }
+
+/// <summary>
+/// Un paso de Muse con el ratón o el teclado: qué hace ("click", "type", "key", "focus"...),
+/// en qué ventana, y el texto o las teclas.
+/// </summary>
+public sealed record AskStep(string Do, string Where, string Text, string Keys, int Amount);
 
 public sealed class ActivityEntry
 {
@@ -71,6 +80,8 @@ public sealed class ActivityEntry
         "system.run" => Loc.T("Ejecutar un comando"),
         "system.admin" => Loc.T("Ejecutar un comando como administrador"),
         "screen.capture" => Loc.T("Ver la pantalla"),
+        "screen.read" => Loc.T("Leer una ventana"),
+        "screen.input" => Loc.T("Usar el ratón y el teclado"),
         "file.read" => Loc.T("Leer un archivo"),
         "file.write" => Loc.T("Guardar un archivo"),
         "device.health" => Loc.T("Ver el estado del PC"),
@@ -97,6 +108,21 @@ public sealed class ActivityEntry
                     _ when Summary.StartsWith("window: ", StringComparison.Ordinal) => Loc.T("La ventana «{0}»", Summary[8..]),
                     _ => Summary,
                 };
+            }
+            if (Command == "screen.read")
+            {
+                return Summary.StartsWith("read window: ", StringComparison.Ordinal)
+                    ? Loc.T("La ventana «{0}»", Summary[13..])
+                    : Loc.T("La ventana que tenías delante");
+            }
+            if (Command == "screen.input")
+            {
+                // "3 steps" o "3 steps; window: Bloc de notas"
+                var count = Summary.Split(' ')[0];
+                var at = Summary.IndexOf("; window: ", StringComparison.Ordinal);
+                return at < 0
+                    ? Loc.T("Acciones: {0}", count)
+                    : Loc.T("Acciones: {0}", count) + " · " + Loc.T("La ventana «{0}»", Summary[(at + 10)..]);
             }
             return Summary;
         }
@@ -375,6 +401,14 @@ public sealed class EngineClient
                         Hints = message.TryGetProperty("hints", out var hints) && hints.ValueKind == JsonValueKind.Array
                             ? hints.EnumerateArray().Where(h => h.ValueKind == JsonValueKind.String)
                                 .Select(h => h.GetString() ?? "").ToList()
+                            : [],
+                        Steps = message.TryGetProperty("steps", out var steps) && steps.ValueKind == JsonValueKind.Array
+                            ? steps.EnumerateArray().Where(step => step.ValueKind == JsonValueKind.Object)
+                                .Select(step => new AskStep(
+                                    ActivityEntry.Text(step, "do"), ActivityEntry.Text(step, "where"),
+                                    ActivityEntry.Text(step, "text"), ActivityEntry.Text(step, "keys"),
+                                    step.TryGetProperty("amount", out var amount) && amount.TryGetInt32(out var notches) ? notches : 0))
+                                .ToList()
                             : [],
                     });
                     break;

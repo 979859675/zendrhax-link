@@ -101,6 +101,29 @@
                     </Grid>
                 </Border>
 
+                <!-- Con el ratón y el teclado: cada paso, en orden. -->
+                <StackPanel x:Name="StepsPanel" Spacing="4" Visibility="Collapsed">
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Text="Lo que va a hacer, en este orden" />
+                    <Border Padding="16,10,16,10"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6">
+                        <ItemsControl x:Name="StepsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Margin="0,2,0,2"
+                                               IsTextSelectionEnabled="True"
+                                               Text="{x:Bind}"
+                                               TextWrapping="Wrap" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                </StackPanel>
+
                 <!-- Lo que la app reconoce en el comando, dicho sin tecnicismos. -->
                 <StackPanel x:Name="HintsPanel" Spacing="4" Visibility="Collapsed">
                     <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"

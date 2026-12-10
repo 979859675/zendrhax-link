@@ -19,7 +19,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, AdminCard, ScreenCard, ReadCard, WriteCard, HealthCard];
+        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -34,11 +34,11 @@ public sealed partial class PermissionsView : UserControl
 
     /// <summary>
     /// Lo normal mientras el motor no ha dicho otra cosa: preguntar, el estado del PC
-    /// permitido y actuar como administrador apagado.
+    /// permitido, y actuar como administrador y usar el ratón y el teclado apagados.
     /// </summary>
     private string Saved(PermissionCard card) =>
         _engine.Permissions.TryGetValue(card.Command, out var mode) ? mode
-        : card.AlwaysAsks ? "deny" : card.CanAsk ? "ask" : "allow";
+        : card.AlwaysAsks || card.Command == "screen.input" ? "deny" : card.CanAsk ? "ask" : "allow";
 
     private void ShowModes()
     {
@@ -69,6 +69,7 @@ public sealed partial class PermissionsView : UserControl
         var confirmed = mode switch
         {
             "ask" when card.AlwaysAsks => await ConfirmAdministrator(),
+            "ask" when card.Command == "screen.input" && Saved(card) == "deny" => await ConfirmInput(),
             "allow" when card.CanAsk => await ConfirmWithoutAsking(card),
             _ => true,
         };
@@ -104,6 +105,29 @@ public sealed partial class PermissionsView : UserControl
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
+    /// <summary>Con el ratón y el teclado Muse actúa como el dueño en cualquier programa: se explica antes de encenderlo.</summary>
+    private async Task<bool> ConfirmInput()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Dejar que Muse use el ratón y el teclado?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "Muse podrá hacer clic y escribir en tus programas como si fueras tú: enviar un mensaje, " +
+                    "aceptar un aviso, comprar o borrar algo.\n\n" +
+                    "Te preguntará antes de cada acción y verás qué va a hacer. Mientras actúa, puedes pararlo " +
+                    "moviendo el ratón. Puedes apagarlo cuando quieras."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Activar"),
+            CloseButtonText = Loc.T("Dejarlo apagado"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
     /// <summary>Dejar de preguntar es lo único que quita protección: se confirma, con «seguir preguntando» por defecto.</summary>
     private async Task<bool> ConfirmWithoutAsking(PermissionCard card)
     {
@@ -115,6 +139,9 @@ public sealed partial class PermissionsView : UserControl
             "screen.capture" => Loc.T(
                 "Muse podrá mirar tu pantalla cuando quiera, sin avisarte antes. Verá lo que tengas a la vista " +
                 "en ese momento, también lo privado."),
+            "screen.input" => Loc.T(
+                "Muse podrá hacer clic y escribir en tus programas sin que lo veas antes, como si fueras tú. " +
+                "Podrás pararlo moviendo el ratón."),
             "file.write" => Loc.T("Muse podrá crear y cambiar cualquier archivo tuyo sin que lo veas antes."),
             _ => Loc.T("Muse podrá leer cualquier archivo tuyo sin que lo veas antes."),
         };

@@ -40,6 +40,7 @@ class Capture:
     what: str               # qué se fotografió, para el dueño y para Muse
     area: dict              # x, y, width, height en la pantalla, en píxeles reales
     scale: float            # píxeles de la imagen por cada píxel de pantalla
+    handle: int = 0         # la ventana fotografiada; 0 si fue la pantalla
 
 
 class _Rect(ctypes.Structure):
@@ -296,4 +297,4 @@ def _capture_window(user32, gdi32, wanted: str) -> Capture:
         gdi32.DeleteObject(bitmap)
         gdi32.DeleteDC(canvas)
         user32.ReleaseDC(None, screen)
-    return Capture(png, width, height, f"the window {title!r}", area, scale)
+    return Capture(png, width, height, f"the window {title!r}", area, scale, int(handle))

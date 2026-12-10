@@ -28,19 +28,24 @@ MODES = {
     "system.run": (ASK, ALLOW, DENY),
     "system.admin": (ASK, DENY),
     "screen.capture": (ASK, ALLOW, DENY),
+    "screen.input": (ASK, ALLOW, DENY),
     "file.read": (ASK, ALLOW, DENY),
     "file.write": (ASK, ALLOW, DENY),
     "device.health": (ALLOW, DENY),
 }
 DEFAULTS = {
-    "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "file.read": ASK, "file.write": ASK,
+    "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
     "device.health": ALLOW,
 }
 
 
+# Lo que se rige por el permiso de otro comando: leer la pantalla es verla.
+SAME_AS = {"screen.read": "screen.capture"}
+
+
 def default_mode(command: str) -> str:
     """Un comando que no está en la lista (uno añadido por el dueño) se pregunta siempre."""
-    return DEFAULTS.get(command, ASK)
+    return DEFAULTS.get(SAME_AS.get(command, command), ASK)
 
 
 class Permissions:
@@ -60,7 +65,7 @@ class Permissions:
 
     def mode(self, command: str) -> str:
         with self._lock:
-            return self._modes.get(command, ASK)
+            return self._modes.get(SAME_AS.get(command, command), ASK)
 
     def as_dict(self) -> dict:
         with self._lock:

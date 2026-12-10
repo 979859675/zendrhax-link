@@ -66,9 +66,57 @@ internal static class Strings
         ["Actuar como administrador"] = "Act as administrator",
         ["Para lo que Windows solo deja hacer a un administrador, como instalar programas. Muse te preguntará cada vez y después Windows te pedirá confirmación."] =
             "For what Windows only lets an administrator do, such as installing programs. Muse asks you every time, and then Windows asks you to confirm.",
-        ["Hacer una foto de tu pantalla, o de una ventana, para ver lo que tú ves. Muse no puede hacer clic ni escribir en tus programas."] =
-            "Take a picture of your screen, or of one window, to see what you see. Muse cannot click or type in your programs.",
-        ["Preguntarme antes de cada captura"] = "Ask me before each picture",
+        ["Leer lo que hay en una ventana o hacer una foto de la pantalla, para ver lo que tú ves. Las fotos aparecen en el chat; la lectura, no. Solo mira: para hacer clic o escribir necesita el permiso de abajo."] =
+            "Read what is in a window, or take a picture of the screen, to see what you see. Pictures show up in the chat; readings do not. It only looks: to click or type it needs the permission below.",
+        ["Leer una ventana"] = "Read a window",
+        ["La ventana que tenías delante"] = "The window you had in front",
+        ["La ventana que tengas delante"] = "The window you have in front",
+        ["Muse quiere leer lo que hay en una ventana"] = "Muse wants to read what is in a window",
+        ["Muse recibirá sus botones, casillas y textos, por escrito. No aparece nada en el chat."] =
+            "Muse will get its buttons, boxes and text, in writing. Nothing shows up in the chat.",
+        ["Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"] =
+            "It will see the text in that window, private text included. Passwords are not read",
+        ["Después leerá lo que quede en esa ventana, para comprobar el resultado"] =
+            "Afterwards it will read what is left in that window, to check the result",
+        ["Usar el ratón y el teclado"] = "Use the mouse and keyboard",
+        ["Hacer clic y escribir en tus programas, como lo harías tú. Para saber dónde pulsar necesita ver la pantalla. No puede tocar las ventanas de Muse ni los avisos de seguridad de Windows."] =
+            "Click and type in your programs, as you would. To know where to click it needs to see the screen. It cannot touch Muse's own windows or Windows security prompts.",
+        ["Preguntarme antes de cada acción"] = "Ask me before each action",
+        ["Recomendado. Verás qué va a pulsar y qué va a escribir antes de que lo haga."] =
+            "Recommended. You will see what it is going to click and type before it does.",
+        ["¿Dejar que Muse use el ratón y el teclado?"] = "Let Muse use the mouse and keyboard?",
+        ["Muse podrá hacer clic y escribir en tus programas como si fueras tú: enviar un mensaje, " +
+         "aceptar un aviso, comprar o borrar algo.\n\n" +
+         "Te preguntará antes de cada acción y verás qué va a hacer. Mientras actúa, puedes pararlo " +
+         "moviendo el ratón. Puedes apagarlo cuando quieras."] =
+            "Muse will be able to click and type in your programs as if it were you: send a message, " +
+            "accept a prompt, buy or delete something.\n\n" +
+            "It will ask you before each action and you will see what it is going to do. While it acts, you can " +
+            "stop it by moving the mouse. You can turn this off whenever you like.",
+        ["Muse podrá hacer clic y escribir en tus programas sin que lo veas antes, como si fueras tú. " +
+         "Podrás pararlo moviendo el ratón."] =
+            "Muse will be able to click and type in your programs without you seeing it first, as if it were you. " +
+            "You can stop it by moving the mouse.",
+        ["Muse quiere usar el ratón y el teclado"] = "Muse wants to use the mouse and keyboard",
+        ["Lo que va a hacer, en este orden"] = "What it will do, in this order",
+        ["Traer al frente la ventana «{0}»"] = "Bring the “{0}” window to the front",
+        ["Hacer clic"] = "Click",
+        ["Hacer doble clic"] = "Double-click",
+        ["Hacer clic con el botón derecho"] = "Right-click",
+        ["Mover el ratón"] = "Move the mouse",
+        ["Arrastrar con el ratón"] = "Drag with the mouse",
+        ["Desplazar hacia arriba"] = "Scroll up",
+        ["Desplazar hacia abajo"] = "Scroll down",
+        ["Escribir: {0}"] = "Type: {0}",
+        ["Pulsar {0}"] = "Press {0}",
+        ["Esperar un momento"] = "Wait a moment",
+        ["{0} en «{1}»"] = "{0} in “{1}”",
+        ["Acciones: {0}"] = "Actions: {0}",
+        ["Mientras lo hace, no toques el ratón ni el teclado. Para pararlo, mueve el ratón o mantén pulsada Esc"] =
+            "While it does this, do not touch the mouse or keyboard. To stop it, move the mouse or hold Esc",
+        ["Si la pantalla ha cambiado desde la última foto, puede pulsar en otro sitio"] =
+            "If the screen has changed since the last picture, it may click somewhere else",
+        ["Preguntarme cada vez que quiera mirar"] = "Ask me each time before it looks",
         ["Recomendado. Sabrás cada vez que Muse mira tu pantalla y qué va a ver."] =
             "Recommended. You know every time Muse looks at your screen and what it will see.",
         ["Leer archivos"] = "Read files",

@@ -23,6 +23,7 @@ from typing import Callable
 from musegadget import __version__, config, device_guide, identity as identity_module, tls
 from musegadget.executor import error
 from musegadget.link_client import acknowledgement
+from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
 from musewin import first_setup
@@ -60,12 +61,19 @@ def rules_path() -> Path:
     return config.state_dir().parent / "always-allow.json"
 
 
-CHAT_RETRY_S = 15
+CHAT_RETRY_S = 15           # si Muse no deja suscribirse al chat
+CHAT_AGAIN_S = 2            # si la suscripción se corta sola: Muse cierra las que llevan un rato calladas
+CHAT_STEADY_S = 30          # una suscripción que dura menos no cuenta como que funcionó
 MAX_NEWS_CHARS = 400
+_REPLY_EVENTS = ("delta.message_start", "delta.text_append", "delta.message_done", "message.assistant")
 
 
 class ChatNews:
     """De los eventos del chat, saca el texto de cada mensaje nuevo de Muse, una sola vez.
+
+    Una respuesta llega a trozos (``delta.text_append``) y se da por terminada
+    con ``delta.message_done`` o con la fila ``message.assistant``; el texto se
+    arma igual que en el SDK (``muse_turn``), porque no siempre viene entero al final.
 
     Al suscribirse, Muse puede repetir lo último que ya dijo: lo que llega en
     los primeros segundos se da por visto y no se avisa.
@@ -76,31 +84,33 @@ class ChatNews:
     def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
         self._now = now
         self._started = now()
-        self._seen: dict[str, None] = {}
+        self._writing: dict[str, Reply] = {}        # respuestas a medias
+        self._told: dict[str, None] = {}
 
     def take(self, event: dict) -> str | None:
-        payload = event.get("payload")
-        if not isinstance(payload, dict) or payload.get("role") == "user":
+        payload, name = event.get("payload"), event.get("event")
+        if not isinstance(payload, dict) or name not in _REPLY_EVENTS:
             return None
-        if event.get("event") not in ("message.assistant", "delta.message_done"):
-            return None
-        if payload.get("display_text_ready") is False:
-            return None     # el texto definitivo llega en otro evento
-        text = next((payload[key] for key in ("display_text", "text", "content")
-                     if isinstance(payload.get(key), str) and payload[key].strip()), None)
-        if text is None:
+        if payload.get("role") not in (None, "assistant"):
             return None
         message_id = payload.get("message_id") or event.get("message_id") or payload.get("id")
-        if not isinstance(message_id, str) or not message_id:
+        if not isinstance(message_id, str) or not 0 < len(message_id) <= 512 or message_id in self._told:
             return None
-        if message_id in self._seen:
+        try:
+            reply = _update_reply(self._writing.pop(message_id, Reply(message_id)), name, payload)
+        except ValueError:      # una respuesta desmesurada: no es para un aviso
             return None
-        self._seen[message_id] = None
-        if len(self._seen) > 512:
-            del self._seen[next(iter(self._seen))]
+        text = " ".join(reply.text.split())
+        if not reply.done or not text:
+            self._writing[message_id] = reply
+            while len(self._writing) > 32:
+                del self._writing[next(iter(self._writing))]
+            return None
+        self._told[message_id] = None
+        if len(self._told) > 512:
+            del self._told[next(iter(self._told))]
         if self._now() - self._started < self.QUIET_S:
             return None
-        text = " ".join(text.split())
         return text if len(text) <= MAX_NEWS_CHARS else text[:MAX_NEWS_CHARS - 1] + "…"
 
 
@@ -119,6 +129,11 @@ class WindowsService(Service):
         """Un comando de Muse: se pregunta primero y se anota siempre. Nunca lanza."""
         started = time.monotonic()
         decision = Decision.DENY
+        objection = getattr(self.executor, "objection", None)
+        problem = objection(name, params) if objection is not None else None
+        if problem:      # una petición mal hecha no llega a preguntarse ni se anota como negada
+            log.info("%s not run: the request is not valid", name)
+            return error(problem)
         try:
             if self.approver is not None:
                 decision = self.approver.check(name, params)
@@ -172,26 +187,50 @@ class WindowsService(Service):
     async def _watch_chat(self, session) -> None:
         """Avisa a la app de cada mensaje nuevo de Muse, para que pueda notificarlo.
 
-        Solo escucha: no manda nada. Si Muse no deja suscribirse, se reintenta
-        más tarde sin molestar a la conexión.
+        Solo escucha: no manda nada. Muse corta la suscripción de vez en cuando;
+        se vuelve a abrir enseguida. Si no deja suscribirse, se reintenta cada
+        vez más tarde, sin molestar a la conexión. En el registro quedan los
+        nombres de los eventos, nunca lo que dicen.
         """
         await session.registered.wait()
-        wait = CHAT_RETRY_S
+        refused, cut_short = CHAT_RETRY_S, CHAT_AGAIN_S
         while True:
-            news = ChatNews()
+            news, opened, shapes, count = ChatNews(), asyncio.Event(), set(), 0
+            listening = asyncio.ensure_future(opened.wait())
+            listening.add_done_callback(
+                lambda done: None if done.cancelled() else log.info("chat messages: listening"))
+            started = time.monotonic()
             try:
-                opened = asyncio.Event()
                 async for event in session.subscribe_chat(opened=opened):
-                    wait = CHAT_RETRY_S
+                    count += 1
+                    name = str(event.get("event"))[:60]
+                    if name not in shapes and len(shapes) < 40:
+                        shapes.add(name)
+                        payload = event.get("payload")
+                        fields = sorted(str(key)[:30] for key in payload)[:24] if isinstance(payload, dict) else []
+                        log.info("chat messages: first %r event, fields %s", name, fields)
                     text = news.take(event)
                     if text and self.on_status is not None:
+                        log.info("chat messages: Muse wrote %d characters; the app is told", len(text))
                         self.on_status({"event": "muse_message", "text": text})
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.info("chat messages: %s; trying again in %ds", type(exc).__name__, wait)
+                log.info("chat messages: %s", type(exc).__name__)
+            finally:
+                listening.cancel()
+            lasted = time.monotonic() - started
+            if not opened.is_set():
+                wait, refused = refused, min(refused * 2, 300)
+                log.info("chat messages: could not subscribe; trying again in %ds", wait)
+            elif lasted >= CHAT_STEADY_S:
+                wait, refused, cut_short = CHAT_AGAIN_S, CHAT_RETRY_S, CHAT_AGAIN_S
+                log.info("chat messages: the subscription ended after %ds and %d events; subscribing again",
+                         lasted, count)
+            else:
+                wait, cut_short = cut_short, min(cut_short * 2, 60)
+                log.info("chat messages: the subscription ended after %ds; subscribing again in %ds", lasted, wait)
             await asyncio.sleep(wait)
-            wait = min(wait * 2, 300)
 
     def _status(self, state: str, muse_name: str | None = None) -> None:
         if self.on_status is not None:
@@ -234,6 +273,9 @@ def run(app: bool = False) -> int:
     permissions = Permissions(
         permissions_path(),
         on_change=(lambda current: send({"event": "permissions", "permissions": current})) if send else None)
+
+    # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
+    executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny"
 
     async def main() -> None:
         service = WindowsService(

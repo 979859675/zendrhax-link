@@ -15,6 +15,11 @@ Hereda del ``Executor`` del SDK y cambia solo lo que depende de Linux:
 - ``screen.capture`` hace una foto de la pantalla o de una ventana (ver
   ``screen``) y se la manda a Muse como mensaje con imagen. Tampoco existe en
   el SDK.
+- ``screen.read`` lee lo que hay en una ventana como texto (ver
+  ``screen_text``): va dentro del resultado y no llena el chat de fotos.
+- ``screen.input`` mueve el ratón y el teclado del dueño (ver
+  ``desktop_input``), señalando sobre lo último que Muse leyó o vio. Ninguno
+  de los dos existe en el SDK.
 """
 
 from __future__ import annotations
@@ -34,7 +39,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
-from musewin import elevated, screen
+from musewin import desktop_input, elevated, screen, screen_text
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -47,6 +52,7 @@ log = logging.getLogger(__name__)
 # El límite de la línea de comandos de Windows es 32767 caracteres.
 MAX_COMMAND_CHARS = 30000
 SEND_IMAGE_WAIT_S = 8      # lo que screen.capture espera el acuse de Muse antes de responder
+READ_AFTER_INPUT_S = 0.4   # lo que se deja a un programa reaccionar antes de leer cómo quedó
 # Salida en UTF-8 y sin barras de progreso, que en la salida redirigida son ruido.
 _ENCODING = (
     "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
@@ -106,12 +112,13 @@ COMMAND_SPECS = {
     },
     "screen.capture": {
         "description": (
-            "Take a picture of the owner's screen, or of one window, so you can "
-            "see what is on it. The owner approves it first. The picture does "
-            "not come in this result: it arrives right after as an image "
-            "message from this device, with your note. The result gives the "
-            "picture's size, the screen area it covers and the titles of the "
-            "open windows."
+            "Take a picture of the owner's screen, or of one window. The owner "
+            "sees every picture in their chat, so prefer screen.read and take "
+            "a picture only when reading is not enough (images, video, a "
+            "program that does not describe its window). The picture does not "
+            "come in this result: it arrives right after as an image message "
+            "from this device, with your note. The result gives the picture's "
+            "size, the screen area it covers and the titles of the open windows."
         ),
         "required": {},
         "optional": {
@@ -119,6 +126,55 @@ COMMAND_SPECS = {
             "window": {"type": "string", "description": "Part of a window's title: capture only that window."},
             "note": {"type": "string", "description": "What you want to look for in the picture. It comes back with it, so you can continue from there."},
             "session_id": {"type": "string", "description": "The side chat you are in, if any, so the picture arrives there. Omit it for the main chat."},
+            "reason": _REASON,
+        },
+    },
+    "screen.read": {
+        "description": (
+            "Read what is in a window as text: its buttons, fields, links and "
+            "text, each with a number and its position. This is how to look at "
+            "the owner's screen: it comes inside this result and nothing shows "
+            "in their chat. The numbers are the `element` values for "
+            "screen.input. Passwords are never read. Some programs (games, "
+            "video, a few old ones) do not describe their window: only then "
+            "use screen.capture."
+        ),
+        "required": {},
+        "optional": {
+            "window": {"type": "string", "description": (
+                "Part of a window's title. Default: the window in front (not the Muse app). "
+                "The result lists the open windows.")},
+            "find": {"type": "string", "description": "List only the elements with this in their name or text."},
+            "reason": _REASON,
+        },
+    },
+    "screen.input": {
+        "description": (
+            "Use the owner's mouse and keyboard: click, type and press keys in "
+            "their programs, as they would. Off unless the owner turned it on; "
+            "they approve it first. Look first with screen.read and point with "
+            "`element`, a number from that reading. x and y also work: pixels "
+            "from the top-left corner of the window you last read, or of your "
+            "last screen.capture picture. The result includes a new reading of "
+            "the window in front, so you see what happened without a picture. "
+            "The owner stops you by moving the mouse; then ask them before "
+            "going on. You cannot touch the Muse app's own windows, Windows "
+            "security prompts or programs running as administrator. Never type "
+            "passwords, codes or payment details: ask the owner to do that part."
+        ),
+        "required": {
+            "steps": {"type": "array", "description": (
+                "Up to 20 steps, done in order. Each is an object with `do`: "
+                "click, double_click, right_click or move (with element, or x "
+                "and y); drag (the same, plus to_element or to_x and to_y); "
+                "scroll (the same, plus amount in wheel notches, negative is "
+                "up); type (text; a line break presses Enter); key (keys such "
+                "as enter, tab, esc, ctrl+s, alt+f4, win); wait (seconds, up "
+                "to 5)."
+            )},
+        },
+        "optional": {
+            "window": {"type": "string", "description": "Part of a window's title: bring that window to the front first."},
             "reason": _REASON,
         },
     },
@@ -167,6 +223,8 @@ class WindowsExecutor(base.Executor):
         # Recibe los bytes, el tipo, el texto que la acompaña y el chat (o None),
         # y devuelve un ``concurrent.futures.Future`` con el acuse de Muse.
         self.send_image = None
+        # Lo pone el servicio: dice si el dueño deja ver la pantalla, para leerla tras cada acción.
+        self.may_read_screen = None
 
     def specs(self, *, node_id: str = "", display_name: str = "", version: str = __version__,
               model_id: str = DEFAULT_MODEL_ID, model_name: str = DEFAULT_MODEL_NAME,
@@ -212,7 +270,29 @@ class WindowsExecutor(base.Executor):
             except Exception as exc:
                 log.exception("screen.capture failed")
                 return error(f"{type(exc).__name__}: {exc}")
+        if command == "screen.read":
+            try:
+                return self.screen_read(params)
+            except Exception as exc:
+                log.exception("screen.read failed")
+                return error(f"{type(exc).__name__}: {exc}")
+        if command == "screen.input":
+            try:
+                return self.screen_input(params)
+            except Exception as exc:
+                log.exception("screen.input failed")
+                return error(f"{type(exc).__name__}: {exc}")
         return super().run(command, params, timeout_ms)
+
+    def objection(self, command: str, params: dict) -> str | None:
+        """Lo que está mal en una petición, para decírselo a Muse sin molestar antes al dueño."""
+        if command == "screen.input":
+            try:
+                desktop_input.parse(params.get("steps"))
+                desktop_input.window_of(params)
+            except desktop_input.InputError as exc:
+                return str(exc)
+        return None
 
     def _child_options(self) -> dict:
         # El proceso hijo hereda el entorno del usuario, sin las credenciales del motor.
@@ -296,6 +376,7 @@ class WindowsExecutor(base.Executor):
             shot = screen.capture(monitor, window.strip() if window else None)
         except screen.CaptureError as exc:
             return error(str(exc))
+        desktop_input.remember(shot)        # las próximas coordenadas de Muse son de esta foto
         note = params.get("note")
         note = " ".join(note.split())[:500] if isinstance(note, str) else ""
         message = (f"Screenshot of {shot.what} on the owner's Windows PC, taken at "
@@ -322,6 +403,53 @@ class WindowsExecutor(base.Executor):
                      if sent else
                      "The picture is on its way: it arrives as an image message from this device once this command ends."),
         })
+
+    def screen_input(self, params: dict) -> dict:
+        """Clics y teclas en los programas del dueño, con las coordenadas de la última foto."""
+        try:
+            steps = desktop_input.parse(params.get("steps"))
+            done = desktop_input.perform(steps, desktop_input.window_of(params), self._desktop())
+        except desktop_input.Stopped as exc:
+            log.info("screen.input: stopped by the owner")
+            return error(f"{exc}. Do not go on by yourself: ask the owner what they want.")
+        except desktop_input.InputError as exc:
+            return error(str(exc))
+        log.info("screen.input: %d steps done", done["done"])
+        if self.may_read_screen is None or not self.may_read_screen():
+            return ok({**done, "note": "The owner does not let you see the screen here, so ask them how it went."})
+        time.sleep(READ_AFTER_INPUT_S)
+        try:
+            reading = self._read_window(None)
+        except screen_text.ReadError as exc:
+            return ok({**done, "note": f"The window could not be read afterwards ({exc}); "
+                                       "use screen.read or screen.capture to check."})
+        desktop_input.remember_reading(reading)
+        return ok({**done, "screen": screen_text.render(reading, limit=150),
+                   "note": "`screen` is the window in front after your steps, read again: "
+                           "its numbers replace the earlier ones."})
+
+    def screen_read(self, params: dict) -> dict:
+        """Lo que hay en una ventana, como texto: va en el resultado y no sale en el chat."""
+        window, find = params.get("window"), params.get("find")
+        if window is not None and (not isinstance(window, str) or not window.strip()):
+            return error("window must be part of a window's title")
+        if find is not None and (not isinstance(find, str) or not find.strip()):
+            return error("find must be part of an element's name or text")
+        try:
+            reading = self._read_window(window.strip() if window else None)
+        except screen_text.ReadError as exc:
+            return error(str(exc))
+        desktop_input.remember_reading(reading)
+        log.info("screen.read: %d elements", len(reading.elements))
+        return ok({"window": reading.title, "elements": len(reading.elements),
+                   "text": screen_text.render(reading, find.strip() if find else None),
+                   "windows": screen.window_titles()})
+
+    def _desktop(self):
+        return None     # el de verdad; las pruebas ponen otro
+
+    def _read_window(self, window: str | None):
+        return screen_text.read(window)
 
     def _elevate(self, command: str, cwd: str, timeout_s: float) -> dict:
         return elevated.run(command, cwd, timeout_s, self.shell)

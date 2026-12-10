@@ -62,6 +62,8 @@ sustituye lo que depende de Linux:
 | `elevated.py` | No sustituye nada: añade `system.admin`, un comando como administrador con el aviso de Windows por medio |
 | `sessions.py` | No sustituye nada: añade `muse-session`, terminales que siguen abiertas entre comandos |
 | `screen.py` | No sustituye nada: añade `screen.capture`, una foto de la pantalla que se manda a Muse como mensaje con imagen |
+| `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
+| `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
@@ -124,7 +126,61 @@ ventana, por una parte de su título) y el motor se la manda.
   foto es distinta: no hay "no volver a preguntarme" por petición, solo el
   interruptor general.
 - El aviso de Windows (UAC) y la pantalla de bloqueo no salen en la foto.
-- Muse solo mira: no puede hacer clic ni escribir en las ventanas.
+- Con esto Muse solo mira; para actuar está `screen.input`.
+- Cada foto aparece en el chat del dueño y no hay forma de ocultarla: el
+  protocolo solo acepta imágenes como mensajes. Por eso lo normal es que Muse
+  lea la ventana (`screen.read`) y deje la foto para cuando leer no basta.
+
+### Leer una ventana (`screen.read`)
+
+Lo que hay en una ventana, **por escrito y dentro del resultado del comando**:
+no sale nada en el chat. Es la forma normal de mirar la pantalla.
+
+- Windows deja preguntar a cada programa qué tiene a la vista (UI Automation):
+  botones, casillas, enlaces y textos, con su nombre, su estado y su posición.
+  `screen_text.py` lanza `data/read_window.ps1` con el Windows PowerShell 5.1
+  que trae el sistema y las clases de .NET: sin dependencias nuevas.
+- A Muse le llega una lista numerada, una línea por elemento:
+  `2 Button "Guardar" (260,257)`. El número sirve como `element` en
+  `screen.input`; `find` busca en ventanas largas. Se leen hasta 1500
+  elementos y se escriben 250 por respuesta.
+- Sin `window` se lee la ventana que el dueño tiene delante, **sin contar las
+  de esta app**: quien habla con Muse desde aquí quiere la de detrás.
+- **Las contraseñas no se leen** (ni Windows las entrega ni el script las pide).
+- Se rige por el permiso "Ver la pantalla": leer una ventana es verla. La
+  ventana de permiso dice qué ventana y avisa de que verá sus textos.
+- Límite conocido: no todos los programas describen su ventana. Vídeo, juegos
+  y algunas apps (por ejemplo una de Flutter mostrando vídeo) devuelven cero
+  elementos; a Muse se le dice que ahí use la foto. Una lectura tarda entre
+  medio segundo y segundo y medio.
+
+### Usar el ratón y el teclado (`screen.input`)
+
+Muse manda una lista corta de pasos (clic, doble clic, clic derecho, mover,
+arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
+`SendInput`, como si los hiciera el dueño. Sin dependencias: `ctypes`.
+
+- **Apagado de fábrica.** Encenderlo pide confirmación; después pregunta antes
+  de cada acción, y esa pregunta se puede quitar como en los demás permisos.
+- Muse señala con `element`, el número de un elemento de su última lectura
+  (`screen.read`), o con píxeles de **lo último que vio**: esa lectura o una
+  foto. Sin nada reciente (5 minutos) no hay clics. Si lo que vio era una
+  ventana, se trae al frente y se comprueba que nada la tapa en ese punto.
+- **Ventanas que Muse no puede tocar:** las de esta app (ahí es donde el dueño
+  le da o le quita permiso: no puede pulsar su propio "Permitir"), los avisos
+  de seguridad de Windows y los programas que corren como administrador.
+- **El dueño manda:** si mueve el ratón o mantiene pulsada Esc, se deja lo que
+  quedaba y a Muse se le dice que pregunte antes de seguir.
+- La ventana de permiso cuenta los pasos en orden y sin coordenadas ("Hacer
+  clic en «Bloc de notas»", "Escribir: …", "Pulsar Ctrl+S"); los datos exactos
+  están en "Ver los detalles".
+- Una petición mal formada se le devuelve a Muse sin molestar al dueño.
+- El resultado trae **una lectura nueva de la ventana que quedó delante**
+  (si el dueño deja ver la pantalla), así que Muse comprueba qué pasó sin
+  pedir otra foto. La ventana de permiso lo avisa.
+- Límite conocido: con "Ejecutar comandos" sin preguntar, un comando de Muse
+  corre como el dueño y también podría manejar ventanas o cambiar estos
+  permisos; `screen.input` no añade ni quita nada a eso.
 
 ### La ventana de permiso
 
@@ -196,8 +252,11 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\MuseWindows.exe
   cargar.
 - Notificaciones: cuando Muse escribe y su chat no está delante, sale un aviso
   de Windows (se apaga en Configuración). El motor se entera escuchando el chat
-  (`subscribe_chat` del SDK), sin mandar nada. Son notificaciones modernas
-  (`Toasts.cs`): con "No molestar" quedan en el centro de notificaciones.
+  (`subscribe_chat` del SDK), sin mandar nada, y arma cada respuesta a partir
+  de sus trozos igual que el SDK. En `engine.log` quedan las líneas
+  `chat messages: …` (nombres de eventos, nunca su contenido). Son
+  notificaciones modernas (`Toasts.cs`): con "No molestar" quedan en el centro
+  de notificaciones.
 - Idioma: español e inglés, a elegir en Configuración (por defecto, el de
   Windows). Cambiarlo reinicia la app. Las horas van en formato de 12 horas y
   las fechas en el orden del idioma.
@@ -205,7 +264,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\MuseWindows.exe
   sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
   pidió Muse y qué pasó, sin nombres técnicos), **Permisos** (un interruptor
   por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
-  confirmación; "Actuar como administrador" viene apagado) y **Configuración** (iniciar con Windows, seguir en segundo
+  confirmación; "Actuar como administrador" y "Usar el ratón y el teclado" vienen apagados) y **Configuración** (iniciar con Windows, seguir en segundo
   plano, avisos de mensajes, idioma, volver a conectar, token y vinculación, desvincular, cerrar Muse).
 - **Primeros pasos**: aparece sola en un PC sin configurar. Paso 1, guardar el
   token SDK (se pega en una casilla oculta; el motor lo valida y lo guarda, no
@@ -353,8 +412,8 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 7. Primeros pasos dentro de la app: token y guía de vinculación. Hecho. La
    vinculación en sí sigue siendo el paso de WSL.
 8. Más capacidades para Muse: terminal persistente (`muse-session`), actuar
-   como administrador y ver la pantalla. Hecho. Pendiente: que pueda hacer clic
-   y escribir en las ventanas.
+   como administrador, ver la pantalla (foto o lectura como texto) y usar el
+   ratón y el teclado. Hecho.
 
 ## Requisitos
 

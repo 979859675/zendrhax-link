@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from musewin import permissions as modes
+from musewin import desktop_input, permissions as modes
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -68,6 +68,7 @@ class Request:
     where: str = ""                 # la carpeta en la que se ejecuta
     hints: tuple[str, ...] = ()     # qué puede hacer el comando, deducido aquí al leerlo
     action: str = ""                # al guardar un archivo: "create" u "overwrite"
+    steps: tuple[dict, ...] = ()    # con el ratón y el teclado: cada paso, para contárselo al dueño
 
 
 Ask = Callable[[Request], Decision]
@@ -107,6 +108,14 @@ _SCREEN_HINT = ("Verá todo lo que haya a la vista en ese momento, también lo p
                 "mensajes, correos o contraseñas que estén en pantalla")
 
 
+_READ_HINT = "Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"
+_INPUT_READ_HINT = "Después leerá lo que quede en esa ventana, para comprobar el resultado"
+_INPUT_HINTS = (
+    "Mientras lo hace, no toques el ratón ni el teclado. Para pararlo, mueve el ratón o mantén pulsada Esc",
+    "Si la pantalla ha cambiado desde la última foto, puede pulsar en otro sitio",
+)
+
+
 def hints(command: str) -> tuple[str, ...]:
     """Qué puede hacer un comando de PowerShell, en frases para el dueño."""
     return tuple(text for pattern, text in _HINTS if re.search(pattern, command, re.IGNORECASE))
@@ -129,7 +138,22 @@ def presentation(name: str, params: dict) -> dict:
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
         return {"text": _capture_target(params), "reason": reason, "action": _capture_kind(params),
                 "hints": (_SCREEN_HINT,)}
+    if name == "screen.read":
+        reason = params.get("reason")
+        reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        return {"text": _read_target(params), "reason": reason, "action": "read", "hints": (_READ_HINT,)}
+    if name == "screen.input":
+        reason = params.get("reason")
+        reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        return {"text": json.dumps(params.get("steps"), ensure_ascii=False, indent=1), "reason": reason,
+                "steps": tuple(desktop_input.plan(params)), "hints": _INPUT_HINTS}
     return {"text": json.dumps(params, ensure_ascii=False, indent=1)}
+
+
+def _read_target(params: dict) -> str:
+    """La ventana que se va a leer, o "" si es la que el dueño tiene delante."""
+    window = params.get("window")
+    return window.strip() if isinstance(window, str) else ""
 
 
 def _capture_kind(params: dict) -> str:
@@ -161,6 +185,14 @@ def describe(name: str, params: dict) -> tuple[str, str]:
                 else "todas tus pantallas" if kind == "all"
                 else f"tu pantalla {target}" if target else "tu pantalla")
         return "Muse quiere hacer una foto de lo que hay en pantalla:", f"Verá {what}."
+    if name == "screen.read":
+        target = _read_target(params)
+        what = f"la ventana cuyo título contiene «{target}»" if target else "la ventana que tengas delante"
+        return "Muse quiere leer lo que hay en una ventana:", f"Leerá el texto de {what}."
+    if name == "screen.input":
+        return ("Muse quiere usar el ratón y el teclado en tu PC:",
+                json.dumps({key: params[key] for key in ("window", "steps") if key in params},
+                           ensure_ascii=False, indent=1))
     if name == "file.read":
         return "Muse quiere leer este archivo de tu PC:", str(params.get("path", ""))
     if name == "file.write":
@@ -188,6 +220,13 @@ def summary(name: str, params: dict) -> str:
     if name == "screen.capture":
         kind, target = _capture_kind(params), _capture_target(params)
         return {"window": f"window: {target}", "all": "all screens"}.get(kind, f"screen {target or 1}")
+    if name == "screen.read":
+        target = _read_target(params)
+        return f"read window: {target[:200]}" if target else "read front window"
+    if name == "screen.input":
+        steps, window = params.get("steps"), params.get("window")
+        count = len(steps) if isinstance(steps, list) else 0
+        return f"{count} steps" + (f"; window: {window.strip()[:200]}" if isinstance(window, str) and window.strip() else "")
     return ""
 
 
@@ -300,8 +339,12 @@ class Approver:
         if rule is not None and self._rules.allows(rule):
             return Decision.RULE
         title, detail = describe(name, params)
+        shown = presentation(name, params)
+        sees = self._permissions.mode("screen.capture") if self._permissions is not None else modes.ASK
+        if name == "screen.input" and sees != modes.DENY:
+            shown["hints"] = (*shown["hints"], _INPUT_READ_HINT)
         with self._asking:
-            decision = self._ask(Request(name, title, detail, rule, **presentation(name, params)))
+            decision = self._ask(Request(name, title, detail, rule, **shown))
         if decision is Decision.ALLOW_ALWAYS:
             if rule is None:
                 decision = Decision.ALLOW

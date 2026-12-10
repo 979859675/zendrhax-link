@@ -39,11 +39,20 @@
             <controls:PermissionCard x:Name="ScreenCard"
                                      Margin="0,8,0,0"
                                      AskDescription="Recomendado. Sabrás cada vez que Muse mira tu pantalla y qué va a ver."
-                                     AskHeader="Preguntarme antes de cada captura"
+                                     AskHeader="Preguntarme cada vez que quiera mirar"
                                      Command="screen.capture"
-                                     Description="Hacer una foto de tu pantalla, o de una ventana, para ver lo que tú ves. Muse no puede hacer clic ni escribir en tus programas."
+                                     Description="Leer lo que hay en una ventana o hacer una foto de la pantalla, para ver lo que tú ves. Las fotos aparecen en el chat; la lectura, no. Solo mira: para hacer clic o escribir necesita el permiso de abajo."
                                      Glyph="&#xE7F4;"
                                      Header="Ver la pantalla" />
+
+            <controls:PermissionCard x:Name="InputCard"
+                                     Margin="0,8,0,0"
+                                     AskDescription="Recomendado. Verás qué va a pulsar y qué va a escribir antes de que lo haga."
+                                     AskHeader="Preguntarme antes de cada acción"
+                                     Command="screen.input"
+                                     Description="Hacer clic y escribir en tus programas, como lo harías tú. Para saber dónde pulsar necesita ver la pantalla. No puede tocar las ventanas de Muse ni los avisos de seguridad de Windows."
+                                     Glyph="&#xE962;"
+                                     Header="Usar el ratón y el teclado" />
 
             <controls:PermissionCard x:Name="ReadCard"
                                      Margin="0,8,0,0"

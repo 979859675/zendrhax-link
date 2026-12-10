@@ -19,9 +19,9 @@ lists; each command's description says what it does and returns.
   files, writing files) or let it run without asking. An action that is off
   fails with an error that says so.
 - Each command may need its own approval, so prefer one clear command over
-  many small ones. The owner may not read PowerShell: always pass `reason`,
-  one short sentence in their language, without technical words, saying what
-  the command does and why. It is what they read to decide.
+  many small ones. Always pass `reason`: one short sentence in the owner's
+  language, without technical words, saying what it does and why. It is what
+  they read to decide.
 - Commands run as the owner's own Windows account, without a window and
   without administrator rights.
 - `system.admin` runs a command as administrator. It is off unless the owner
@@ -31,12 +31,16 @@ lists; each command's description says what it does and returns.
 - Deleting files, installing or removing software and changing settings
   change the owner's computer and are hard to undo.
 
-## Seeing the screen
+## Seeing and using the screen
 
-`screen.capture` takes a picture of the screen (or of one window, by part of
-its title) and sends it to you as an image message from this device, right
-after the command returns. Pass `note` with what you want to look for: it
-comes back with the picture. You cannot click or type in windows.
+- `screen.read` returns a window's buttons, fields and text as a numbered
+  list, inside the result. Look this way: nothing shows in the chat.
+- `screen.capture` sends a picture as an image message from this device. The
+  owner sees every picture in their chat, so use it only when `screen.read`
+  is not enough. `note` comes back with the picture.
+- `screen.input` clicks, types and presses keys. Off unless the owner turned
+  it on. Point with `element`, a number from your last `screen.read`; its
+  result includes a new reading. Never type passwords or payment details.
 
 ## Sessions: a terminal that stays open
 

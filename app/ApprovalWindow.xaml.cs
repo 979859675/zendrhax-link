@@ -89,13 +89,16 @@ public sealed partial class ApprovalWindow : Window
     {
         var isCommand = request.Command is "system.run" or "system.admin";
         var isFile = request.Command is "file.read" or "file.write";
-        var isScreen = request.Command == "screen.capture";
+        var isScreen = request.Command is "screen.capture" or "screen.read";
+        var isInput = request.Command == "screen.input";
         var admin = request.Command == "system.admin";
         (TitleText.Text, KindIcon.Glyph) = request.Command switch
         {
             "system.run" => (Loc.T("Muse quiere ejecutar un comando en tu PC"), "\uE756"),
             "system.admin" => (Loc.T("Muse quiere hacer un cambio como administrador"), "\uE7EF"),
             "screen.capture" => (Loc.T("Muse quiere ver tu pantalla"), "\uE7F4"),
+            "screen.read" => (Loc.T("Muse quiere leer lo que hay en una ventana"), "\uE7F4"),
+            "screen.input" => (Loc.T("Muse quiere usar el ratón y el teclado"), "\uE962"),
             "file.read" => (Loc.T("Muse quiere leer un archivo tuyo"), "\uE8E5"),
             "file.write" when request.Action == "overwrite" => (Loc.T("Muse quiere reemplazar un archivo tuyo"), "\uE70F"),
             "file.write" => (Loc.T("Muse quiere crear un archivo en tu PC"), "\uE70F"),
@@ -104,7 +107,7 @@ public sealed partial class ApprovalWindow : Window
         AdminBar.IsOpen = admin;
 
         // Para qué: la palabra de Muse. Sin ella, lo exacto se enseña abierto.
-        ReasonCard.Visibility = ShowIf(isCommand || isScreen);
+        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput);
         var explained = request.Reason.Length > 0;
         ReasonCaption.Visibility = ShowIf(explained);
         ReasonText.Text = explained ? request.Reason : Loc.T("Muse no ha explicado para qué lo quiere.");
@@ -122,7 +125,16 @@ public sealed partial class ApprovalWindow : Window
             FileFolderText.Text = folder.Length > 0 ? Loc.T("En {0}", folder) : "";
             FileFolderText.Visibility = ShowIf(folder.Length > 0);
         }
-        if (isScreen)
+        if (request.Command == "screen.read")
+        {
+            FileCard.Visibility = Visibility.Visible;
+            FileIcon.Glyph = "\uE7F4";
+            FileNameText.Text = request.Text.Length > 0
+                ? Loc.T("La ventana «{0}»", request.Text)
+                : Loc.T("La ventana que tengas delante");
+            FileFolderText.Text = Loc.T("Muse recibirá sus botones, casillas y textos, por escrito. No aparece nada en el chat.");
+        }
+        else if (isScreen)
         {
             // La misma tarjeta dice qué se va a ver: una pantalla, todas o una sola ventana.
             FileCard.Visibility = Visibility.Visible;
@@ -136,6 +148,10 @@ public sealed partial class ApprovalWindow : Window
             };
             FileFolderText.Text = Loc.T("Muse recibirá una imagen de lo que se vea en ese momento.");
         }
+
+        var steps = request.Steps.Select((step, at) => $"{at + 1}. {Describe(step)}").ToList();
+        StepsList.ItemsSource = steps;
+        StepsPanel.Visibility = ShowIf(steps.Count > 0);
 
         var hints = request.Hints.Select(Loc.T).ToList();
         if (request.Action == "overwrite")
@@ -151,12 +167,33 @@ public sealed partial class ApprovalWindow : Window
         // Un archivo ya se ve entero arriba; lo demás guarda aquí su texto exacto.
         DetailExpander.Visibility = ShowIf(!isFile && !isScreen);
         DetailExpander.Header = Loc.T(isCommand ? "Ver el comando exacto" : "Ver los detalles");
-        DetailExpander.IsExpanded = !isCommand || !explained;
+        DetailExpander.IsExpanded = isInput ? steps.Count == 0 : !isCommand || !explained;
         DetailText.Text = isCommand ? request.Text : request.Detail;
 
         _height = 400 + (admin ? 90 : 0) + (isScreen ? 20 : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)
-                  + (isCommand && !explained ? 80 : 0) + (request.CanRemember ? 30 : 0);
+                  + (isCommand && !explained ? 80 : 0) + (request.CanRemember ? 30 : 0)
+                  + (steps.Count > 0 ? 20 + 26 * Math.Min(steps.Count, 8) : 0) + (isInput ? 40 : 0);
     }
+
+    /// <summary>Un paso con el ratón o el teclado, contado para quien no es técnico.</summary>
+    private static string Describe(AskStep step) => step.Do switch
+    {
+        "focus" => Loc.T("Traer al frente la ventana «{0}»", step.Where),
+        "click" => In(Loc.T("Hacer clic"), step),
+        "double_click" => In(Loc.T("Hacer doble clic"), step),
+        "right_click" => In(Loc.T("Hacer clic con el botón derecho"), step),
+        "move" => In(Loc.T("Mover el ratón"), step),
+        "drag" => In(Loc.T("Arrastrar con el ratón"), step),
+        "scroll" when step.Amount < 0 => In(Loc.T("Desplazar hacia arriba"), step),
+        "scroll" => In(Loc.T("Desplazar hacia abajo"), step),
+        "type" => Loc.T("Escribir: {0}", step.Text.Replace("\n", " ↵ ")),
+        "key" => Loc.T("Pulsar {0}", step.Keys),
+        "wait" => Loc.T("Esperar un momento"),
+        _ => step.Do,
+    };
+
+    private static string In(string action, AskStep step) =>
+        step.Where.Length > 0 ? Loc.T("{0} en «{1}»", action, step.Where) : action;
 
     private static Visibility ShowIf(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
 

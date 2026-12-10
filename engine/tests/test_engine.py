@@ -36,8 +36,10 @@ from musewin.approvals import (  # noqa: E402
     ActivityLog, Approver, Decision, Request, Rules, hints, presentation, summary, trimmed,
 )
 from musewin.executor_win import WindowsExecutor  # noqa: E402
-from musewin import elevated, first_setup, screen, sessions  # noqa: E402
+from musewin import desktop_input, elevated, first_setup, screen, screen_text, sessions  # noqa: E402
+from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
+from musewin import service_win  # noqa: E402
 from musewin.service_win import ChatNews, WindowsService, windows_guide  # noqa: E402
 
 from musegadget import config, muse_api  # noqa: E402
@@ -136,7 +138,7 @@ class ExecutorTest(unittest.TestCase):
 
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
-        self.assertEqual(sorted(specs), ["device.health", "file.read", "file.write", "screen.capture", "system.admin", "system.run"])
+        self.assertEqual(sorted(specs), ["device.health", "file.read", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 
@@ -195,7 +197,7 @@ class PermissionsTest(unittest.TestCase):
 
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "file.read": "ask", "file.write": "ask", "device.health": "allow"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
         permissions = Permissions(self.path)
@@ -230,7 +232,7 @@ class PermissionsTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "file.read": "ask", "file.write": "allow", "device.health": "allow"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
     def test_an_answer_cannot_claim_a_setting(self) -> None:
@@ -633,6 +635,308 @@ class ScreenTest(unittest.TestCase):
         self.assertIn("screen.capture", windows_guide())
 
 
+class FakeDesktop:
+    """Un escritorio que apunta lo que se le pide, en lugar de mover nada."""
+
+    pause = 0
+    pace = 0
+    NOTEPAD = WindowInfo(7, 70, "notas.txt - Notepad", "notepad.exe")
+
+    def __init__(self) -> None:
+        self.did: list[tuple] = []
+        self.position = (5, 5)
+        self.under = self.front = self.NOTEPAD
+        self.escape = False
+        self.owner_moves_after_click = False
+
+    def cursor(self): return self.position
+    def minimized(self, handle): return False
+    def rect(self, handle): return (300, 200, 1100, 800)
+    def family(self, handle): return [8]
+    def escape_held(self): return self.escape
+    def exists(self, handle): return handle == 7
+    def find(self, title): return 7 if title.lower() in self.NOTEPAD.title.lower() else 0
+    def origin(self, handle): return (300, 200)
+    def at(self, x, y): return self.under
+    def foreground(self): return self.front
+    def info(self, handle): return self.NOTEPAD
+    def activate(self, handle): self.did.append(("activate", handle))
+    def wheel(self, notches): self.did.append(("wheel", notches))
+    def key(self, code, down): self.did.append(("key", code, down))
+    def char(self, char): self.did.append(("char", char))
+
+    def move(self, x, y):
+        self.position = (x, y)
+        self.did.append(("move", x, y))
+
+    def button(self, which, down):
+        self.did.append((which, down))
+        if self.owner_moves_after_click and not down:
+            self.position = (900, 900)
+
+
+class InputTest(unittest.TestCase):
+    """``screen.input``: el ratón y el teclado, con las coordenadas de la última foto."""
+
+    def setUp(self) -> None:
+        self.desktop = FakeDesktop()
+        self.executor = WindowsExecutor()
+        self.executor._desktop = lambda: self.desktop
+        self.see()
+        self.addCleanup(desktop_input.forget)
+
+    @staticmethod
+    def see(handle: int = 0, scale: float = 0.5) -> None:
+        area = {"x": 0, "y": 0, "width": 1920, "height": 1080}
+        desktop_input.remember(screen.Capture(b"", 960, 540, "the screen", area, scale, handle))
+
+    def run_steps(self, *steps: dict, **params) -> dict:
+        return self.executor.run("screen.input", {"steps": list(steps), **params})
+
+    def test_a_click_lands_where_muse_saw_it(self) -> None:
+        result = self.run_steps({"do": "click", "x": 100, "y": 50})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.desktop.did, [("move", 200, 100), ("left", True), ("left", False)])
+        self.assertEqual(result["payload"]["done"], 1)
+
+    def test_every_kind_of_step(self) -> None:
+        result = self.run_steps(
+            {"do": "double_click", "x": 10, "y": 10}, {"do": "right_click", "x": 10, "y": 10},
+            {"do": "scroll", "x": 10, "y": 10, "amount": -3}, {"do": "type", "text": "añ\n"},
+            {"do": "key", "keys": "Ctrl+Shift+S"}, {"do": "wait", "seconds": 1},
+            {"do": "drag", "x": 0, "y": 0, "to_x": 50, "to_y": 0})
+        self.assertTrue(result["ok"], result)
+        did = self.desktop.did
+        self.assertEqual(did.count(("left", True)), 3)          # el doble clic y el arrastre
+        self.assertEqual(did.count(("right", True)), 1)
+        self.assertIn(("wheel", -3), did)
+        typed = did.index(("char", "a"))
+        self.assertEqual(did[typed:typed + 4], [("char", "a"), ("char", "ñ"), ("key", 0x0D, True), ("key", 0x0D, False)])
+        self.assertEqual(did[typed + 4:typed + 10], [("key", 0x11, True), ("key", 0x10, True), ("key", 0x53, True),
+                                                      ("key", 0x53, False), ("key", 0x10, False), ("key", 0x11, False)])
+        self.assertEqual(did[-2:], [("move", 100, 0), ("left", False)])
+
+    def test_a_window_picture_follows_its_window(self) -> None:
+        self.see(handle=7, scale=1.0)
+        result = self.run_steps({"do": "click", "x": 40, "y": 30})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.desktop.did[:2], [("activate", 7), ("move", 340, 230)])
+        self.desktop.did.clear()
+        self.desktop.under = WindowInfo(9, 90, "Otra", "other.exe")
+        self.assertIn("covers that spot", self.run_steps({"do": "click", "x": 40, "y": 30})["error"])
+        self.assertNotIn(("left", True), self.desktop.did)
+
+    def test_muse_cannot_touch_the_app_that_asks_for_permission(self) -> None:
+        self.desktop.under = self.desktop.front = WindowInfo(3, 30, "Muse pide permiso", "musewindows.exe")
+        self.assertIn("own window", self.run_steps({"do": "click", "x": 1, "y": 1})["error"])
+        self.assertIn("own window", self.run_steps({"do": "key", "keys": "enter"})["error"])
+        self.assertIn("own window", self.run_steps({"do": "type", "text": "x"})["error"])
+        self.desktop.front = WindowInfo(4, 40, "Seguridad", "credentialuibroker.exe")
+        self.assertIn("security prompt", self.run_steps({"do": "type", "text": "x"})["error"])
+        self.desktop.under = WindowInfo(5, 50, "Administrador", "taskmgr.exe", elevated=True)
+        self.assertIn("administrator", self.run_steps({"do": "click", "x": 1, "y": 1})["error"])
+        self.assertEqual([step for step in self.desktop.did if step[0] != "move"], [])
+
+    def test_the_owner_stops_it_by_moving_the_mouse(self) -> None:
+        self.desktop.owner_moves_after_click = True
+        result = self.run_steps({"do": "click", "x": 1, "y": 1}, {"do": "type", "text": "no"})
+        self.assertIn("moved the mouse", result["error"])
+        self.assertIn("ask the owner", result["error"])
+        self.assertNotIn(("char", "n"), self.desktop.did)
+        self.desktop.owner_moves_after_click, self.desktop.escape = False, True
+        self.assertIn("holding Esc", self.run_steps({"do": "type", "text": "no"})["error"])
+
+    def test_without_a_recent_picture_there_is_nowhere_to_click(self) -> None:
+        desktop_input.forget()
+        self.assertIn("look first with screen.read", self.run_steps({"do": "click", "x": 1, "y": 1})["error"])
+        self.assertTrue(self.run_steps({"do": "key", "keys": "esc"})["ok"])     # una tecla no necesita foto
+        self.see()
+        with mock.patch.object(desktop_input, "MAX_VIEW_AGE_S", -1):
+            self.assertIn("5 minutes old", self.run_steps({"do": "click", "x": 1, "y": 1})["error"])
+        self.assertIn("outside what you last saw", self.run_steps({"do": "click", "x": 960, "y": 1})["error"])
+        self.assertIn("were done", self.run_steps({"do": "click", "x": 1, "y": 1},
+                                                  {"do": "click", "x": 5000, "y": 1})["error"])
+
+    def test_a_named_window_comes_to_the_front_first(self) -> None:
+        self.assertTrue(self.run_steps({"do": "type", "text": "x"}, window="notepad")["ok"])
+        self.assertEqual(self.desktop.did, [("activate", 7), ("char", "x")])
+        self.assertIn("no open window", self.run_steps({"do": "type", "text": "x"}, window="zzz")["error"])
+
+    def test_a_request_that_makes_no_sense_is_explained(self) -> None:
+        for steps, expected in [
+            (None, "steps is required"), ([{"do": "jump"}], "do must be one of"),
+            ([{"do": "click", "x": "1", "y": 2}], "x as a whole number"), ([{"do": "click", "x": True, "y": 2}], "x as a whole number"),
+            ([{"do": "click", "element": 0}], "element must be"), ([{"do": "drag", "element": 1}], "to_x"),
+            ([{"do": "type", "text": ""}], "text is required"), ([{"do": "type", "text": "a\x1bb"}], "control characters"),
+            ([{"do": "key", "keys": "ctrl+zap"}], "unknown key"), ([{"do": "key", "keys": "s+ctrl"}], "first"),
+            ([{"do": "wait", "seconds": 60}], "seconds"), ([{"do": "scroll", "x": 1, "y": 1, "amount": 0}], "amount"),
+            ([{"do": "wait", "seconds": 1}] * 21, "at most 20"),
+        ]:
+            self.assertIn(expected, self.executor.objection("screen.input", {"steps": steps}), steps)
+        self.assertIn("window must be", self.executor.objection("screen.input", {"steps": [{"do": "wait", "seconds": 1}], "window": 3}))
+        self.assertIsNone(self.executor.objection("screen.input", {"steps": [{"do": "key", "keys": "alt+f4"}]}))
+        self.assertIsNone(self.executor.objection("system.run", {}))
+
+    def test_it_is_off_until_the_owner_turns_it_on(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-input-"))
+        permissions = Permissions(folder / "permissions.json")
+        self.assertEqual(permissions.mode("screen.input"), "deny")
+        asker = Asker()
+        approver = Approver(asker, Rules(folder / "rules.json"), permissions)
+        self.assertIs(approver.check("screen.input", {"steps": []}), Decision.OFF)
+        self.assertTrue(permissions.set("screen.input", "ask"))
+        params = {"steps": [{"do": "click", "x": 2, "y": 2}, {"do": "type", "text": "hola"},
+                            {"do": "key", "keys": "ctrl+s"}], "window": "Notepad", "reason": "guardar  la nota"}
+        self.assertIs(approver.check("screen.input", params), Decision.ALLOW)
+        request = asker.requests[0]
+        self.assertIsNone(request.rule)
+        self.assertEqual(request.reason, "guardar la nota")
+        self.assertEqual(list(request.steps), [
+            {"do": "focus", "where": "Notepad"}, {"do": "click", "where": "Notepad"},
+            {"do": "type", "text": "hola"}, {"do": "key", "keys": "Ctrl+S"}])
+        self.assertEqual(len(request.hints), 3)     # los dos de siempre y que después leerá la ventana
+        self.assertEqual(summary("screen.input", params), "3 steps; window: Notepad")
+        permissions.set("screen.capture", "deny")
+        approver.check("screen.input", params)
+        self.assertEqual(len(asker.requests[1].hints), 2)
+
+    def test_a_bad_request_never_reaches_the_owner(self) -> None:
+        asker = Asker()
+        service = WindowsService(identity=IDENTITY, executor=self.executor, display_name="PC",
+                                 approver=Approver(asker))
+        self.assertIn("do must be", service.run_command("screen.input", {"steps": [{"do": "nope"}]})["error"])
+        self.assertEqual(asker.requests, [])
+
+    def test_muse_is_told_how_to_use_it(self) -> None:
+        spec = self.executor.specs(node_id="n", display_name="PC")["screen.input"]
+        self.assertIn("screen.read", spec["description"])
+        self.assertIn("passwords", spec["description"])
+        self.assertEqual(spec["required"]["steps"]["type"], "array")
+        self.assertIn("screen.input", windows_guide())
+
+
+class ReadTest(unittest.TestCase):
+    """``screen.read``: una ventana como texto, y clics por el número de un elemento."""
+
+    OUTPUT = ("Button\t310\t210\t80\t30\t\tGuardar\t\n"
+              "Edit\t310\t260\t400\t200\tf\tTexto\thola  mundo\n"
+              "CheckBox\t310\t480\t20\t20\tcd\tRecordar\t\n"
+              "Edit\t310\t520\t200\t24\tp\tClave\t\n"
+              "linea rara\n"
+              "#\tcut\t40\n")
+
+    def setUp(self) -> None:
+        self.desktop = FakeDesktop()
+        self.executor = WindowsExecutor()
+        self.executor._desktop = lambda: self.desktop
+        self.asked: list[list[int]] = []
+        self.addCleanup(desktop_input.forget)
+
+    def reading(self, window: str | None = None, output: str | None = None):
+        def run(handles):
+            self.asked.append(handles)
+            return self.OUTPUT if output is None else output
+        return screen_text.read(window, self.desktop, run)
+
+    def test_a_window_becomes_numbered_lines(self) -> None:
+        reading = self.reading()
+        self.assertEqual((reading.handle, reading.title, reading.cut), (7, "notas.txt - Notepad", True))
+        self.assertEqual(reading.area, {"x": 300, "y": 200, "width": 800, "height": 600})
+        self.assertEqual(self.asked, [[7, 8], [7, 8]])      # con sus menús; y otra vez, por si estaba despertando
+        lines = screen_text.render(reading).splitlines()
+        self.assertIn('Window "notas.txt - Notepad", 800x600. 4 elements', lines[0])
+        self.assertEqual(lines[1:5], ['1 Button "Guardar" (50,25)', '2 Edit "Texto" = "hola  mundo" [focused] (210,160)',
+                                      '3 CheckBox "Recordar" [checked, disabled] (20,290)',
+                                      '4 Edit "Clave" [password] (110,332)'])
+        self.assertIn("more than was read", lines[-1])
+
+    def test_the_window_in_front_is_never_the_muse_app(self) -> None:
+        mine = WindowInfo(handle=5, pid=1, title="Muse", process="musewindows.exe")
+        other = WindowInfo(handle=7, pid=2, title="notas.txt - Notepad", process="notepad.exe")
+        self.desktop.foreground = lambda: mine
+        self.desktop.open_windows = lambda: [5, 6, 7]
+        self.desktop.minimized = lambda handle: handle == 6
+        self.desktop.info = lambda handle: mine if handle == 5 else other
+        self.assertEqual(self.reading().handle, 7)
+        self.desktop.open_windows = lambda: [5]
+        with self.assertRaises(screen_text.ReadError):
+            self.reading()
+
+    def test_muse_can_search_a_long_window(self) -> None:
+        reading = self.reading()
+        found = screen_text.render(reading, find="MUNDO").splitlines()
+        self.assertEqual(found[1], '2 Edit "Texto" = "hola  mundo" [focused] (210,160)')
+        self.assertEqual(len([line for line in found if line[0].isdigit()]), 1)
+        self.assertIn("No element has", screen_text.render(reading, find="zzz"))
+        self.assertIn("1 more not listed", screen_text.render(reading, find="e", limit=2))
+        empty = screen_text.render(self.reading(output="#\twhole\t3\n"))
+        self.assertIn("Use screen.capture", empty)
+
+    def test_problems_are_told_to_muse(self) -> None:
+        self.executor._read_window = lambda window: self.reading(window)
+        self.assertIn("no open window", self.executor.run("screen.read", {"window": "zzz"})["error"])
+        self.assertIn("window must be", self.executor.run("screen.read", {"window": 3})["error"])
+        self.assertIn("find must be", self.executor.run("screen.read", {"find": " "})["error"])
+
+    def test_a_click_goes_to_the_element_muse_named(self) -> None:
+        self.executor._read_window = lambda window: self.reading(window)
+        result = self.executor.run("screen.read", {"find": "guardar"})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual((result["payload"]["window"], result["payload"]["elements"]), ("notas.txt - Notepad", 4))
+        self.assertIn('1 Button "Guardar"', result["payload"]["text"])
+        params = {"steps": [{"do": "click", "element": 1}, {"do": "click", "x": 20, "y": 290}]}
+        self.assertEqual(desktop_input.plan(params, self.desktop), [
+            {"do": "click", "where": "Guardar"}, {"do": "click", "where": "notas.txt - Notepad"}])
+        done = self.executor.run("screen.input", params)
+        self.assertTrue(done["ok"], done)
+        # La ventana se trae al frente y el clic cae en el centro del botón: su esquina más (50, 25).
+        self.assertEqual(self.desktop.did[:4], [("activate", 7), ("move", 350, 225), ("left", True), ("left", False)])
+        self.assertIn(("move", 320, 490), self.desktop.did)
+        self.assertIn("no element 9", self.executor.run("screen.input", {"steps": [{"do": "click", "element": 9}]})["error"])
+
+    def test_after_acting_muse_gets_a_new_reading_instead_of_a_picture(self) -> None:
+        self.executor._read_window = lambda window: self.reading(window)
+        self.executor.run("screen.read", {})
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            blind = self.executor.run("screen.input", {"steps": [{"do": "key", "keys": "tab"}]})["payload"]
+            self.assertNotIn("screen", blind)
+            self.assertIn("does not let you see", blind["note"])
+            self.executor.may_read_screen = lambda: True
+            seen = self.executor.run("screen.input", {"steps": [{"do": "key", "keys": "tab"}]})["payload"]
+            self.assertIn('1 Button "Guardar"', seen["screen"])
+            self.assertIn("replace the earlier ones", seen["note"])
+
+            def fails(window):
+                raise screen_text.ReadError("nope")
+            self.executor._read_window = fails
+            self.assertIn("could not be read", self.executor.run(
+                "screen.input", {"steps": [{"do": "key", "keys": "tab"}]})["payload"]["note"])
+
+    def test_reading_follows_the_permission_to_see_the_screen(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-read-"))
+        permissions = Permissions(folder / "permissions.json")
+        asker = Asker()
+        approver = Approver(asker, Rules(folder / "rules.json"), permissions)
+        self.assertIs(approver.check("screen.read", {"window": "Notepad", "reason": "ver la nota"}), Decision.ALLOW)
+        request = asker.requests[0]
+        self.assertEqual((request.action, request.text, request.reason), ("read", "Notepad", "ver la nota"))
+        self.assertIsNone(request.rule)
+        permissions.set("screen.capture", "allow")
+        self.assertIs(approver.check("screen.read", {}), Decision.AUTO)
+        permissions.set("screen.capture", "deny")
+        self.assertIs(approver.check("screen.read", {}), Decision.OFF)
+        self.assertNotIn("screen.read", permissions.as_dict())
+        self.assertFalse(permissions.set("screen.read", "allow"))
+        self.assertEqual(summary("screen.read", {"window": " Notepad "}), "read window: Notepad")
+        self.assertEqual(summary("screen.read", {}), "read front window")
+
+    def test_muse_is_told_to_read_before_taking_pictures(self) -> None:
+        specs = self.executor.specs(node_id="n", display_name="PC")
+        self.assertIn("nothing shows in their chat", specs["screen.read"]["description"])
+        self.assertIn("prefer screen.read", specs["screen.capture"]["description"])
+        self.assertIn("screen.read", windows_guide())
+
+
 class ChatNewsTest(unittest.TestCase):
     """Lo que la app notifica: cada mensaje nuevo de Muse, una vez."""
 
@@ -666,10 +970,73 @@ class ChatNewsTest(unittest.TestCase):
         self.assertIsNone(news.take(self.event("message.assistant", "old", display_text="Ayer")))
         self.assertEqual(news.take(self.event("message.assistant", "new", display_text="Hoy")), "Hoy")
 
+    def test_a_reply_that_only_came_in_pieces_is_told_whole(self) -> None:
+        self.assertIsNone(self.news.take(self.event("delta.message_start", "r1")))
+        self.assertIsNone(self.news.take(self.event("delta.text_append", "r1", text="Son las ")))
+        self.assertIsNone(self.news.take(self.event("delta.text_append", "r1", text="cuatro.")))
+        self.assertEqual(self.news.take(self.event("delta.message_done", "r1")), "Son las cuatro.")
+        self.assertIsNone(self.news.take(self.event("message.assistant", "r1", display_text="Son las cuatro.")))
+
+    def test_a_reply_marked_as_from_muse_counts(self) -> None:
+        self.assertEqual(
+            self.news.take(self.event("message.assistant", "r1", role="assistant", content="Hecho.")), "Hecho.")
+
     def test_long_messages_are_cut(self) -> None:
         text = self.news.take(self.event("message.assistant", "r1", display_text="a" * 1000))
         self.assertEqual(len(text), 400)
         self.assertTrue(text.endswith("…"))
+
+
+class ChatWatchTest(unittest.TestCase):
+    """La escucha del chat aguanta que Muse la corte."""
+
+    class Session:
+        def __init__(self, refuse_first: bool = False) -> None:
+            self.registered = asyncio.Event()
+            self.registered.set()
+            self.subscriptions = 0
+            self.refuse_first = refuse_first
+
+        async def subscribe_chat(self, session_id=None, *, opened=None):
+            self.subscriptions += 1
+            if self.refuse_first and self.subscriptions == 1:
+                raise ConnectionError("no")
+            opened.set()
+            if self.subscriptions == 1:
+                return      # Muse la corta sin decir nada
+            yield {"type": "event", "event": "delta.text_append", "payload": {"message_id": "r1", "text": "Hola"}}
+            yield {"type": "event", "event": "delta.message_done", "payload": {"message_id": "r1"}}
+            await asyncio.sleep(3600)
+
+    def watch(self, session) -> list[dict]:
+        told: list[dict] = []
+        service = WindowsService(identity=IDENTITY, executor=RecordingExecutor(), display_name="PC",
+                                 on_status=told.append)
+
+        async def until_told() -> None:
+            watcher = asyncio.ensure_future(service._watch_chat(session))
+            for _ in range(200):
+                if told:
+                    break
+                await asyncio.sleep(0.01)
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+
+        with mock.patch.object(service_win, "CHAT_AGAIN_S", 0.01), \
+                mock.patch.object(service_win, "CHAT_RETRY_S", 0.01), \
+                mock.patch.object(ChatNews, "QUIET_S", 0):
+            asyncio.run(until_told())
+        return told
+
+    def test_it_subscribes_again_when_muse_cuts_it(self) -> None:
+        session = self.Session()
+        self.assertEqual(self.watch(session), [{"event": "muse_message", "text": "Hola"}])
+        self.assertEqual(session.subscriptions, 2)
+
+    def test_it_tries_again_when_muse_refuses(self) -> None:
+        session = self.Session(refuse_first=True)
+        self.watch(session)
+        self.assertGreaterEqual(session.subscriptions, 2)
 
 
 class PresentationTest(unittest.TestCase):
