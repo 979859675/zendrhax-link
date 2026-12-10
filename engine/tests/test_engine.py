@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import concurrent.futures
+import dataclasses
 import hashlib
 import json
 import asyncio
@@ -202,7 +203,8 @@ class PermissionsTest(unittest.TestCase):
 
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny",
+            "chat.approve.admin": "deny"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
         permissions = Permissions(self.path)
@@ -237,7 +239,8 @@ class PermissionsTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny",
+            "chat.approve.admin": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
     def test_an_answer_cannot_claim_a_setting(self) -> None:
@@ -980,6 +983,47 @@ class ReadTest(unittest.TestCase):
             before = len(sent)
             self.assertIn("screen", self.executor.run("screen.input", steps)["payload"])
             self.assertEqual(len(sent), before)
+
+    def test_a_view_too_old_to_click_on_comes_back_fresh_with_the_refusal(self) -> None:
+        self.executor._read_window = lambda window: self.reading(window)
+        self.executor.run("screen.read", {})
+        click = {"steps": [{"do": "click", "element": 1}]}
+        old = time.monotonic() - desktop_input.MAX_VIEW_AGE_S - 1
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            desktop_input._view = dataclasses.replace(desktop_input._view, taken=old)
+            blind = self.executor.run("screen.input", click)             # sin permiso de ver la pantalla
+            self.assertFalse(blind["ok"])
+            self.assertIn("Ask the owner", blind["error"])
+            self.executor.may_read_screen = lambda: True
+            refused = self.executor.run("screen.input", click)
+            self.assertFalse(refused["ok"])
+            self.assertIn("None of your steps were done", refused["error"])
+            self.assertIn('1 Button "Guardar"', refused["error"])       # la lectura de ahora, en el propio aviso
+            self.assertNotIn(("left", True), self.desktop.did)           # no se pulsó nada
+            self.assertTrue(self.executor.run("screen.input", click)["ok"])     # y repetir el paso ya funciona
+            self.assertIn(("left", True), self.desktop.did)
+
+            # Una ventana que no se deja leer: la foto, si el dueño deja verla sin preguntar.
+            sent: list[str] = []
+
+            def send_image(data, mime_type, message, chat):
+                sent.append(message)
+                done = concurrent.futures.Future()
+                done.set_result({})
+                return done
+
+            self.executor._read_window = lambda window: self.reading(window, output="#\twhole\t3\n")
+            self.executor.send_image = send_image
+            self.executor._capture = lambda monitor, window: screen.Capture(
+                png=b"png", width=400, height=300, scale=0.5, what="the window Zapeo",
+                area={"x": 300, "y": 200, "width": 800, "height": 600})
+            desktop_input._view = dataclasses.replace(desktop_input._view, taken=old)
+            self.assertIn("Use screen.capture", self.executor.run("screen.input", click)["error"])
+            self.executor.may_send_screen = lambda: True
+            desktop_input._view = dataclasses.replace(desktop_input._view, taken=old)
+            refused = self.executor.run("screen.input", {"steps": [{"do": "click", "x": 10, "y": 10}]})
+            self.assertIn("A picture of the window as it is now was sent", refused["error"])
+            self.assertIn("too old to click on", sent[0])
 
     def test_reading_follows_the_permission_to_see_the_screen(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="musewin-read-"))
@@ -1901,8 +1945,9 @@ class ChatApprovalTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.link, self.on, self.now = FakeAppLink(), [True], [5000.0]
-        self.chat = ChatApprovals(self.link, lambda: self.on[0], self.NODE,
-                                  now=lambda: self.now[0], wall_ms=lambda: 1_000_000, retry_wait_s=0)
+        self.admin = [False]
+        self.chat = ChatApprovals(self.link, lambda: self.on[0], self.NODE, now=lambda: self.now[0],
+                                  wall_ms=lambda: 1_000_000, retry_wait_s=0, admin=lambda: self.admin[0])
         self.chat.recent = lambda: []
         self.request = Request("screen.input", "Muse quiere usar el ratón y el teclado en tu PC:", "{}")
         self.other = Request("system.run", "Muse quiere ejecutar este comando en tu PC:", "Get-Date", text="Get-Date")
@@ -1990,6 +2035,23 @@ class ChatApprovalTest(unittest.TestCase):
         self.chat.recent = None                                 # sin conexión no se puede leer el chat
         self.assertIs(self.chat.ask(self.request), Decision.TIMEOUT)
         self.assertEqual(len(self.link.window), 3)              # la ventana de siempre
+
+    def test_administrator_goes_to_the_chat_only_with_its_own_switch(self) -> None:
+        elevated = Request("system.admin", "Muse quiere hacer un cambio como administrador:", "whoami", text="whoami")
+        self.admin[0] = True
+        self.on[0] = False                                      # sin el interruptor del chat, el otro no hace nada
+        self.assertIs(self.chat.ask(elevated), Decision.TIMEOUT)
+        self.on[0] = True
+        self.assertIs(self.chat.ask(elevated), Decision.ASKED_CHAT)
+        self.assertEqual(len(self.link.window), 1)
+        self.chat.take(muse_event(1_000_200))
+        self.chat.take(chat_event("sí", 1_000_300))
+        self.assertIs(self.chat.ask(elevated), Decision.ALLOW_CHAT)
+        self.assertIs(self.chat.ask(elevated), Decision.ASKED_CHAT)     # una vez: el siguiente se vuelve a pedir
+        self.admin[0] = False                                   # apagado otra vez: la ventana, aunque hubiera un sí
+        self.chat.take(muse_event(1_000_400))
+        self.chat.take(chat_event("sí", 1_000_500))
+        self.assertIs(self.chat.ask(elevated), Decision.TIMEOUT)
 
     def test_an_answer_that_did_not_arrive_live_is_found_in_the_recent_chat(self) -> None:
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)

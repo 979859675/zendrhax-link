@@ -92,9 +92,17 @@
                                      Margin="0,8,0,0"
                                      CanAsk="False"
                                      Command="chat.approve"
-                                     Description="Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. No vale para actuar como administrador."
+                                     Description="Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. Para actuar como administrador hace falta además el interruptor de abajo."
                                      Glyph="&#xE8BD;"
                                      Header="Responder a los permisos desde el chat" />
+
+            <controls:PermissionCard x:Name="ChatAdminCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="chat.approve.admin"
+                                     Description="Tu «sí» en el chat vale también para lo que Muse pida como administrador. Solo funciona con el interruptor de arriba y «Actuar como administrador» encendidos."
+                                     Glyph="&#xEA18;"
+                                     Header="Aprobar también administrador desde el chat" />
 
             <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Terminales que Muse tiene abiertas" />
             <TextBlock Margin="0,0,0,4"

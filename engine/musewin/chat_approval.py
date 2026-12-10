@@ -59,7 +59,7 @@ UNSEEN_MS = 120_000     # sin haber visto nada del chat, lo anterior a esto no p
 MAX_QUESTIONS = 8
 MAX_ANSWER_CHARS = 24
 # Como administrador se responde en el PC: el aviso de Windows solo se acepta allí.
-NEVER = frozenset({"system.admin"})
+ADMIN = frozenset({"system.admin"})        # solo por el chat si el dueño lo encendió aparte
 
 _YES = frozenset({"si", "yes", "permitir", "allow"})
 _NO = frozenset({"no", "denegar", "deny"})
@@ -151,8 +151,8 @@ class ChatApprovals:
     def __init__(self, link, enabled: Callable[[], bool], node_id: str,
                  now: Callable[[], float] = time.monotonic,
                  wall_ms: Callable[[], int] = lambda: int(time.time() * 1000),
-                 retry_wait_s: float = RETRY_WAIT_S) -> None:
-        self._link, self._enabled, self._node_id = link, enabled, node_id
+                 retry_wait_s: float = RETRY_WAIT_S, admin: Callable[[], bool] = lambda: False) -> None:
+        self._link, self._enabled, self._node_id, self._admin = link, enabled, node_id, admin
         self._now, self._wall_ms, self._retry_wait_s = now, wall_ms, retry_wait_s
         self._lock = threading.Lock()
         self._questions: dict[str, _Question] = {}
@@ -204,7 +204,7 @@ class ChatApprovals:
             log.exception("chat approval: could not read a chat event")
 
     def ask(self, request: Request) -> Decision:
-        if request.command in NEVER or not self._enabled():
+        if not self._enabled() or (request.command in ADMIN and not self._admin()):
             return self._link.ask(request)
         key = key_of(request)
         with self._lock:

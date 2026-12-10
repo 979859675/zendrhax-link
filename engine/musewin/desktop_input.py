@@ -59,6 +59,10 @@ class InputError(Exception):
     """No se hizo; el mensaje se le cuenta a Muse."""
 
 
+class Stale(InputError):
+    """Lo último que Muse vio es demasiado viejo para pulsar sobre ello. No se hizo nada."""
+
+
 class Stopped(InputError):
     """El dueño cogió el ratón o el teclado: no se sigue."""
 
@@ -311,8 +315,8 @@ def _perform(steps: list[Step], window: str | None, desktop: "Desktop") -> dict:
             raise InputError("look first with screen.read (or screen.capture): elements and pixels refer "
                              "to what you last saw")
         if time.monotonic() - view.taken > MAX_VIEW_AGE_S:
-            raise InputError("what you last saw is over 5 minutes old and the screen may have changed; "
-                             "use screen.read again")
+            raise Stale("what you last saw is over 5 minutes old and the screen may have changed; "
+                        "use screen.read again")
     target = 0
     if window:
         target = desktop.find(window)

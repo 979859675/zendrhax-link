@@ -192,6 +192,11 @@ vez de la lectura, sin que Muse la pida: un viaje menos por cada paso. Solo
 con "Ver la pantalla" encendido y sin preguntar; si pregunta cada vez, Muse
 tiene que pedir la foto con `screen.capture` como antes.
 
+Si lo último que Muse vio tiene más de 5 minutos, los clics se rechazan (la
+pantalla puede haber cambiado) y no se hace nada; el propio rechazo trae la
+lectura de ahora, o manda la foto si la ventana no se deja leer, para que
+Muse repita los pasos sin tener que pedir antes la pantalla.
+
 ### Leer y buscar en archivos (`file.text`, `file.glob`, `file.grep`)
 
 `file.read` del SDK entrega bytes en base64, 64 KiB por llamada y desde una
@@ -323,8 +328,10 @@ el «sí» o «no» del dueño vale como el botón.
 - **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
   hablara tras la negativa, según la hora del servidor. Si el dueño escribe
   otra cosa, lo pendiente se olvida y Muse tiene que volver a pedirlo.
-- **Límites.** No vale para `system.admin` ni guarda "no volver a
-  preguntarme". Lo pendiente caduca a los 15 minutos y un «sí» sin usar, a
+- **Límites.** No guarda "no volver a preguntarme", y para `system.admin`
+  hace falta además un segundo interruptor, "Aprobar también administrador
+  desde el chat" (`chat.approve.admin`, apagado de fábrica): donde Windows
+  eleva sin avisar, ese «sí» es lo único que queda entre Muse y el sistema. Lo pendiente caduca a los 15 minutos y un «sí» sin usar, a
   los 10. En Actividad queda como "Lo permitiste desde el chat".
 - **Qué se aprueba.** El dueño lee lo que Muse le cuenta, no el comando. El
   «sí» vale para lo que el motor tenía pendiente, exacto, pero el motor no

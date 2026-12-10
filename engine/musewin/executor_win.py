@@ -54,6 +54,7 @@ MAX_COMMAND_CHARS = 30000
 SEND_IMAGE_WAIT_S = 8      # lo que screen.capture espera el acuse de Muse antes de responder
 READ_AFTER_INPUT_S = 0.4   # lo que se deja a un programa reaccionar antes de leer cómo quedó
 UNREADABLE = 3             # con menos elementos que esto, la ventana no se describe: hace falta una foto
+STALE_SHOWN = 80           # elementos de la lectura nueva que caben en el aviso de pantalla antigua
 PICTURE_AFTER_WAIT_S = 3   # lo que screen.input espera el acuse de la foto que manda por su cuenta
 # Salida en UTF-8 y sin barras de progreso, que en la salida redirigida son ruido.
 _ENCODING = (
@@ -525,7 +526,7 @@ class WindowsExecutor(base.Executor):
             sending.add_done_callback(_log_late_image)
             return False
 
-    def _picture_after(self, title: str, params: dict) -> dict | None:
+    def _picture_after(self, title: str, params: dict, why: str = "right after your screen.input steps") -> dict | None:
         """La ventana que no se deja leer, en foto y sin que Muse la pida: un viaje menos por cada paso.
 
         Solo si el dueño deja a Muse ver la pantalla sin preguntar; None si no se mandó nada.
@@ -541,7 +542,7 @@ class WindowsExecutor(base.Executor):
                 shot = self._capture(None, None)        # la ventana no se dejó: la pantalla entera
             desktop_input.remember(shot)                # las próximas coordenadas de Muse son de esta foto
             message = (f"Screenshot of {shot.what} on the owner's Windows PC, taken at {time.strftime('%H:%M:%S')} "
-                       "right after your screen.input steps. That window cannot be read as text, so the PC sent "
+                       f"{why}. That window cannot be read as text, so the PC sent "
                        "this by itself: you did not need to ask for it.")
             sent = self._send_shot(shot, message, params.get("session_id"), PICTURE_AFTER_WAIT_S)
         except Exception as exc:
@@ -556,11 +557,40 @@ class WindowsExecutor(base.Executor):
                         + " to you as an image message from this device. Do not call screen.capture for it. "
                           "x and y in your next steps are pixels of that picture."}
 
+    def _fresh_view(self, params: dict) -> str:
+        """Lo que Muse vio ya es viejo y no se hizo nada: la vista de ahora, para que repita los pasos sin pedirla."""
+        nothing = "None of your steps were done: what you last saw was over 5 minutes old and the screen may have changed. "
+        if self.may_read_screen is None or not self.may_read_screen():
+            return nothing + "Ask the owner how the screen looks now."
+        window = params.get("window")
+        window = window.strip() if isinstance(window, str) and window.strip() else None
+        try:
+            reading = self._read_window(window)
+        except screen_text.ReadError as exc:
+            reading, problem = None, str(exc)
+        if reading is not None:
+            desktop_input.remember_reading(reading)
+            if len(reading.elements) >= UNREADABLE:
+                return (nothing + "Here is the window read again just now. Its numbers replace the earlier ones: "
+                        "send your steps again using them.\n" + screen_text.render(reading, limit=STALE_SHOWN))
+        picture = self._picture_after(reading.title if reading is not None else "", params,
+                                      "because what you last saw was too old to click on")
+        if picture is not None:
+            return (nothing + "A picture of the window as it is now "
+                    + ("was sent" if picture["picture"]["sent"] else "is on its way")
+                    + " to you as an image message from this device: send your steps again with x and y from that picture.")
+        if reading is None:
+            return nothing + f"The window could not be read now ({problem}); use screen.read or screen.capture, then send your steps again."
+        return nothing + "Use screen.capture to see it now, then send your steps again."
+
     def screen_input(self, params: dict) -> dict:
         """Clics y teclas en los programas del dueño, con las coordenadas de la última foto."""
         try:
             steps = desktop_input.parse(params.get("steps"))
             done = desktop_input.perform(steps, desktop_input.window_of(params), self._desktop())
+        except desktop_input.Stale:
+            log.info("screen.input: what Muse last saw was too old; nothing done, a fresh view goes back")
+            return error(self._fresh_view(params))
         except desktop_input.Stopped as exc:
             log.info("screen.input: stopped by the owner")
             return error(f"{exc}. Do not go on by yourself: ask the owner what they want.")

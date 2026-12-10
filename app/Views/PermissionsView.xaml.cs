@@ -19,7 +19,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, NoticeCard, ChatCard];
+        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, NoticeCard, ChatCard, ChatAdminCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -42,7 +42,8 @@ public sealed partial class PermissionsView : UserControl
     /// </summary>
     private string Saved(PermissionCard card) =>
         _engine.Permissions.TryGetValue(card.Command, out var mode) ? mode
-        : card.AlwaysAsks || card.Command == "screen.input" ? "deny" : card.CanAsk ? "ask" : "allow";
+        : card.AlwaysAsks || card.Command is "screen.input" or "chat.approve" or "chat.approve.admin" ? "deny"
+        : card.CanAsk ? "ask" : "allow";
 
     private void ShowModes()
     {
@@ -103,6 +104,7 @@ public sealed partial class PermissionsView : UserControl
             "ask" when card.AlwaysAsks => await ConfirmAdministrator(),
             "ask" when card.Command == "screen.input" && Saved(card) == "deny" => await ConfirmInput(),
             "allow" when card.Command == "chat.approve" => await ConfirmChat(),
+            "allow" when card.Command == "chat.approve.admin" => await ConfirmChatAdministrator(),
             "allow" when card.CanAsk => await ConfirmWithoutAsking(card),
             _ => true,
         };
@@ -152,7 +154,31 @@ public sealed partial class PermissionsView : UserControl
                     "Si tu siguiente mensaje es «sí» o «no», valdrá como pulsar el botón.\n\n" +
                     "Aprobarás lo que Muse te cuente, con sus palabras: la app no puede comprobar que lo describa " +
                     "bien, así que es menos seguro que responder en el PC. Lo que se ejecute queda en Actividad. " +
-                    "No vale para actuar como administrador. Puedes apagarlo cuando quieras."),
+                    "Para actuar como administrador hay un interruptor aparte. Puedes apagarlo cuando quieras."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Activar"),
+            CloseButtonText = Loc.T("Dejarlo apagado"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    /// <summary>Un «sí» en el chat a un cambio como administrador: lo más abierto que se puede dejar esto.</summary>
+    private async Task<bool> ConfirmChatAdministrator()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Aprobar también administrador desde el chat?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "Como administrador, un comando puede cambiar cualquier cosa de este PC. Con esto encendido, " +
+                    "tu «sí» en el chat bastará para que se ejecute, sin la ventana de Muse en el PC.\n\n" +
+                    "Aprobarás lo que Muse te cuente, no el comando exacto. Si Windows está configurado para " +
+                    "pedir confirmación, su aviso seguirá saliendo en el PC; si no lo está, tu «sí» será lo único " +
+                    "que haya por medio. El comando que se ejecute queda en Actividad. Puedes apagarlo cuando quieras."),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Loc.T("Activar"),

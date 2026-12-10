@@ -49,19 +49,33 @@ internal static class Strings
         ["Lo permitiste desde el chat"] = "You allowed it from the chat",
         ["Espera tu respuesta en el chat"] = "Waiting for your answer in the chat",
         ["Responder a los permisos desde el chat"] = "Answer permission requests from the chat",
-        ["Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. No vale para actuar como administrador."] =
-            "Muse asks you for permissions in the chat, instead of in a window on the PC, and you answer \u201Cyes\u201D or \u201Cno\u201D from wherever you are. It does not apply to acting as administrator.",
+        ["Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. Para actuar como administrador hace falta además el interruptor de abajo."] =
+            "Muse asks you for permissions in the chat, instead of in a window on the PC, and you answer \u201Cyes\u201D or \u201Cno\u201D from wherever you are. Acting as administrator also needs the switch below.",
+        ["Aprobar también administrador desde el chat"] = "Also approve administrator from the chat",
+        ["Tu «sí» en el chat vale también para lo que Muse pida como administrador. Solo funciona con el interruptor de arriba y «Actuar como administrador» encendidos."] =
+            "Your \u201Cyes\u201D in the chat also counts for what Muse asks to do as administrator. It only works with the switch above and \u201CAct as administrator\u201D turned on.",
+        ["¿Aprobar también administrador desde el chat?"] = "Also approve administrator from the chat?",
+        ["Como administrador, un comando puede cambiar cualquier cosa de este PC. Con esto encendido, " +
+         "tu «sí» en el chat bastará para que se ejecute, sin la ventana de Muse en el PC.\n\n" +
+         "Aprobarás lo que Muse te cuente, no el comando exacto. Si Windows está configurado para " +
+         "pedir confirmación, su aviso seguirá saliendo en el PC; si no lo está, tu «sí» será lo único " +
+         "que haya por medio. El comando que se ejecute queda en Actividad. Puedes apagarlo cuando quieras."] =
+            "As administrator, a command can change anything on this PC. With this on, your \u201Cyes\u201D in the chat " +
+            "is enough for it to run, without Muse's window on the PC.\n\n" +
+            "You will be approving what Muse tells you, not the exact command. If Windows is set to ask for " +
+            "confirmation, its prompt will still appear on the PC; if it is not, your \u201Cyes\u201D is the only thing " +
+            "in between. The command that runs is recorded in Activity. You can turn it off whenever you like.",
         ["¿Responder a los permisos desde el chat?"] = "Answer permission requests from the chat?",
         ["Cuando Muse necesite un permiso te lo pedirá él en el chat, al momento, y no saldrá la ventana del PC. " +
          "Si tu siguiente mensaje es «sí» o «no», valdrá como pulsar el botón.\n\n" +
          "Aprobarás lo que Muse te cuente, con sus palabras: la app no puede comprobar que lo describa " +
          "bien, así que es menos seguro que responder en el PC. Lo que se ejecute queda en Actividad. " +
-         "No vale para actuar como administrador. Puedes apagarlo cuando quieras."] =
+         "Para actuar como administrador hay un interruptor aparte. Puedes apagarlo cuando quieras."] =
             "When Muse needs a permission it will ask you in the chat, right away, and the window on the PC will not appear. " +
             "If your next message is \u201Cyes\u201D or \u201Cno\u201D, it counts as pressing the button.\n\n" +
             "You will be approving what Muse tells you, in its own words: the app cannot check that it describes " +
             "it well, so this is less safe than answering at the PC. What runs is recorded in Activity. " +
-            "It does not apply to acting as administrator. You can turn it off whenever you want.",
+            "Acting as administrator has its own switch. You can turn it off whenever you want.",
         ["Terminal «{0}»"] = "Terminal \u201C{0}\u201D",
         ["Trabajo en segundo plano «{0}»"] = "Background job \u201C{0}\u201D",
         ["Sesión «{0}»"] = "Session \u201C{0}\u201D",

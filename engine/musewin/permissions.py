@@ -36,10 +36,14 @@ MODES = {
     "pc.notice": (ALLOW, DENY),
     # Tampoco: es que el dueño pueda responder a los permisos desde el chat cuando no está en el PC.
     "chat.approve": (ALLOW, DENY),
+    # Y que eso valga también para system.admin. Aparte, porque un «sí» en el chat a lo que Muse
+    # cuenta es entonces lo único que hay entre él y el sistema entero donde Windows no avisa.
+    "chat.approve.admin": (ALLOW, DENY),
 }
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
     "device.health": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
+    "chat.approve.admin": DENY,
 }
 
 

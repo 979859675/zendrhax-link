@@ -43,6 +43,10 @@ MODEL_ID = "windows-pc"
 MODEL_NAME = "Windows PC"
 GUIDE_FILE = Path(__file__).with_name("data") / "guide.md"
 
+# Lo que se añade a la negativa cuando el permiso que hay que pedir en el chat es para system.admin.
+_ADMIN_IN_CHAT = (" This one runs as administrator: say so in your question, in those words, and that it can "
+                  "change anything on the PC.")
+
 _REFUSALS = {
     Decision.DENY: "the owner declined this command on the PC; do not retry it, ask them first",
     Decision.DENY_CHAT: "the owner answered no to this command from the chat; do not retry it, ask them first",
@@ -154,7 +158,8 @@ class WindowsService(Service):
                 result = self.executor.run(name, params, timeout_ms)
             else:
                 log.info("%s not run: %s", name, decision.value)
-                result = error(_REFUSALS[decision])
+                result = error(_REFUSALS[decision] + (_ADMIN_IN_CHAT if (
+                    name == "system.admin" and decision is Decision.ASKED_CHAT) else ""))
         except Exception as exc:
             log.exception("%s failed", name)
             result = error(f"internal error ({type(exc).__name__})")
@@ -380,7 +385,8 @@ def run(app: bool = False) -> int:
     probes = watches.Probes(sessions_dir())
     watcher = watches.Watcher(watches_dir(), probes, platform.node() or "PC")
     # Con la app, el dueño puede responder a los permisos desde el chat cuando no está en el PC.
-    chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id) if link else None
+    chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id,
+                         admin=lambda: permissions.mode("chat.approve.admin") == "allow") if link else None
 
     async def main() -> None:
         service = WindowsService(
