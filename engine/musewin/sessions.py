@@ -23,14 +23,23 @@ la entrada solo viaja la orden de ejecutarlo. Así la entrada queda libre para
 contestar a lo que el comando pregunte, y el aviso de "terminado" lo imprime
 PowerShell al acabar, no una línea en cola que el comando podría tragarse.
 
+Una sesión abierta con ``-Tty`` es una terminal de verdad: su PowerShell vive
+en una pseudoconsola (``terminal.py``), así que funcionan los programas de
+pantalla completa, las teclas y las preguntas que se leen de la consola. Ahí
+no hay "comando terminado": Muse escribe, pulsa teclas y mira la pantalla.
+El anfitrión guarda la pantalla en ``screen.json`` y en ``output.log`` las
+líneas que ya salieron por arriba.
+
 Este archivo solo usa la biblioteca estándar: se ejecuta suelto, con
 ``python -I``, sin importar el resto del motor.
 """
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import ctypes
+import importlib.util
 import json
 import os
 import queue
@@ -73,6 +82,9 @@ _BOOT = (
     "[Console]::Out.WriteLine(\"##muse-done:${__muse_n}:${__muse_ok}:${LASTEXITCODE}##\") }\n"
 )
 _SHELL_ARGS = "-NoLogo -NoProfile -Command -"
+# El PowerShell de una terminal: interactivo, y con UTF-8 para lo que escriban los programas.
+_TTY_ARGS = ("-NoLogo -NoProfile -NoExit -Command \"[Console]::InputEncoding = [Console]::OutputEncoding = "
+             "[System.Text.UTF8Encoding]::new($false); $OutputEncoding = [Console]::OutputEncoding\"")
 _EXIT_AFTER = "; exit $(if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($__muse_ok) { 0 } else { 1 })"
 
 USAGE = """\
@@ -96,6 +108,34 @@ muse-session: PowerShell sessions that stay open between commands.
 -Wait is 15 seconds by default and 580 at most; the system.run that carries it
 needs a timeout at least that long. The last line always says whether the
 session is ready, still running or closed.
+
+A real terminal, for full-screen programs (editors, menus, installers that
+use the arrow keys) and for programs that read from the console:
+
+  muse-session start <name> -Tty [-Cols 120] [-Rows 30] [-Cwd <folder>]
+  muse-session send <name> '<text>' [-NoEnter] [-Wait <seconds>] [-Until '<text>']
+      Type <text> and press Enter. Prints the lines that scrolled off the top
+      since the last read, then the screen as it is now.
+  muse-session keys <name> <key> [<key> ...]
+      Press keys: enter tab esc space backspace delete up down left right home
+      end pageup pagedown f1..f12 shift+tab ctrl+c (ctrl+ any letter) alt+x.
+      A word that is not a key is typed as it is: keys vim esc ':wq' enter
+  muse-session read <name> [-Wait <seconds>] [-Until '<text>']
+      The screen now. -Until waits until that text is on the screen.
+  muse-session resize <name> [-Cols <n>] [-Rows <n>]
+
+The screen is text without colors. Text that is highlighted (reverse video or a
+background color: the selected item of a menu, a status bar) is listed under
+the screen. There is no mouse: use the keys. The owner can watch the terminal,
+and type in it, from the app.
+
+-Until looks at the whole screen, the line you typed included: wait for text
+that is not in your own command.
+
+A terminal has no "command finished": answers come back when the screen has
+been still for a moment, or when -Until appears. What you type is kept in the
+owner's activity log, so never type their passwords: when a program asks for
+one, tell the owner.
 """
 
 
@@ -198,10 +238,110 @@ def _kill_tree(pid: object) -> None:
 
 # --- El anfitrión: un proceso por sesión ---------------------------------------------
 
+def _terminal():
+    """``terminal.py``, que está junto a este archivo (con ``python -I`` no se puede importar sin más)."""
+    name = "musewin_terminal"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name("terminal.py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            del sys.modules[name]
+            raise
+    return sys.modules[name]
+
+
+def _host_tty(directory: Path, meta: dict, env: dict) -> int:
+    """El anfitrión de una terminal: mantiene la pseudoconsola y publica su pantalla."""
+    terminal = _terminal()
+    cols, rows = meta["tty"]
+    shell = meta.get("shell") or env.get("MUSEWIN_SHELL") or "powershell.exe"
+    lock = threading.Lock()
+    gone: list[str] = []                    # líneas que salieron por arriba y aún no están en el registro
+    screen = terminal.Screen(cols, rows, gone.append)
+    env = dict(env)
+    env.pop("NO_COLOR", None)       # en una consola de verdad el resalte dice qué está elegido
+    try:
+        pty = terminal.Pty(f'"{shell}" {_TTY_ARGS}', meta.get("cwd") or None, env, cols, rows)
+    except OSError as exc:
+        _update_meta(directory, state="closed", exit_code=-1, problem=str(exc), ended=time.time())
+        return 1
+    dirty = threading.Event()
+
+    def pump() -> None:
+        decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        while data := pty.read():
+            with lock:
+                answer = screen.feed(decoder.decode(data))
+            dirty.set()
+            if answer:
+                pty.write(answer.encode("utf-8"))
+
+    written, sequence = 0, 0
+
+    def publish() -> None:
+        nonlocal written, sequence
+        with lock:
+            lines, gone[:] = list(gone), []
+            sequence += 1
+            picture = {"seq": sequence, "cols": screen.cols, "rows": screen.rows, "lines": screen.lines(),
+                       "cursor": [screen.row + 1, screen.col + 1], "alt": screen.alt,
+                       "shown": screen.cursor_shown, "title": screen.title,
+                       "marks": [list(mark) for mark in screen.highlights()]}
+        if lines and written <= LOG_LIMIT:
+            data = ("\n".join(lines) + "\n").encode("utf-8")
+            written += len(data)
+            with open(directory / "output.log", "ab") as log:
+                log.write(data)
+        _write_json(directory / "screen.json", picture)
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    publish()
+    _update_meta(directory, state="running", pid=os.getpid(), child_pid=pty.pid)
+    engine_pid = env.get("MUSEWIN_ENGINE_PID", "")
+    engine = _open_process(int(engine_pid)) if engine_pid.isdigit() else None
+    position, stopped, code = 0, False, None
+    while (code := pty.exit_code()) is None:
+        position, messages = _new_inputs(directory, position)
+        for message in messages:
+            if message.get("stop"):
+                stopped = True
+            elif isinstance(message.get("type"), str):
+                pty.write(message["type"].encode("utf-8"))
+            elif isinstance(message.get("resize"), list) and len(message["resize"]) == 2:
+                new_cols, new_rows = message["resize"]
+                with lock:
+                    screen.resize(new_cols, new_rows)
+                pty.resize(new_cols, new_rows)
+                _update_meta(directory, tty=[new_cols, new_rows])
+                dirty.set()
+        if engine and not _handle_alive(engine):
+            stopped = True
+        if stopped:
+            _kill_tree(pty.pid)
+            break
+        if dirty.is_set():
+            dirty.clear()
+            publish()
+        time.sleep(POLL_S)
+    time.sleep(0.3)                         # lo último que pintó antes de irse
+    pty.close()
+    reader.join(5)
+    publish()
+    _update_meta(directory, state="closed", exit_code=-1 if code is None else code, stopped=stopped,
+                 ended=time.time())
+    return 0
+
+
 def host(directory: Path) -> int:
     meta = _read_json(directory / "meta.json") or {}
     env = dict(os.environ)
     env["MUSEWIN_SESSION_DIR"] = str(directory)
+    if meta.get("tty"):
+        return _host_tty(directory, meta, env)
     shell = meta.get("shell") or env.get("MUSEWIN_SHELL") or "powershell.exe"
     # La consola oculta de la sesión nace con la página de códigos antigua, y
     # PowerShell fija con ella cómo lee su entrada: se cambia a UTF-8 antes de
@@ -276,14 +416,21 @@ def host(directory: Path) -> int:
 
 
 def _new_inputs(directory: Path, position: int) -> tuple[int, list[dict]]:
-    """Las líneas completas de ``input.jsonl`` desde ``position``."""
+    """Las líneas completas de ``input.jsonl`` desde ``position``.
+
+    Lo leído se borra del archivo (se pisa con espacios): lo que se teclea en una
+    sesión, que puede ser una clave, no se queda escrito en el disco.
+    """
     try:
-        with open(directory / "input.jsonl", "rb") as file:
+        with open(directory / "input.jsonl", "r+b") as file:
             file.seek(position)
             data = file.read()
+            end = data.rfind(b"\n") + 1
+            if end:
+                file.seek(position)
+                file.write(b" " * (end - 1) + b"\n")
     except OSError:
         return position, []
-    end = data.rfind(b"\n") + 1
     messages = []
     for line in data[:end].splitlines():
         with contextlib.suppress(ValueError):
@@ -315,6 +462,9 @@ class State:
         if state != "running":
             self.kind = "closed" if state == "closed" else "starting"
             return
+        if self.meta.get("tty"):
+            self.kind = "tty"               # una terminal: ni lista ni ocupada, se mira su pantalla
+            return
         if self.pending is not None:
             self.result = _find_marker(directory, self.pending)
         # Un trabajo (run) no vuelve a estar listo: tras su comando, se cierra.
@@ -332,6 +482,9 @@ class State:
                 "closed" if code is None else f"closed, exit code {code}")
             problem = self.meta.get("problem")
             return f"[muse-session {self.name}: {how}{f' ({problem})' if problem else ''}]"
+        if self.kind == "tty":
+            return (f"[muse-session {self.name}: terminal open. Type: muse-session send {self.name} '<text>'. "
+                    f"Keys: muse-session keys {self.name} enter]")
         if self.kind == "busy":
             return (f"[muse-session {self.name}: still running. "
                     f"More output: muse-session read {self.name} -Wait 60]")
@@ -385,19 +538,38 @@ def _take(directory: Path, *, everything: bool = False, tail: int | None = None)
     return text, size - end
 
 
-def _wait(directory: Path, seconds: float, *, quiet: bool = False) -> State:
-    """Espera a que la sesión deje de estar ocupada. ``quiet``: o a que calle un momento."""
+def _stamp(directory: Path) -> tuple[int, int]:
+    """Cambia cuando la sesión escribe algo o su pantalla se mueve."""
+    try:
+        moved = (directory / "screen.json").stat().st_mtime_ns
+    except OSError:
+        moved = 0
+    return _log_size(directory), moved
+
+
+def _on_screen(directory: Path) -> str:
+    return "\n".join((_read_json(directory / "screen.json") or {}).get("lines") or [])
+
+
+def _wait(directory: Path, seconds: float, *, quiet: bool = False, until: str | None = None) -> State:
+    """Espera a que la sesión deje de estar ocupada. ``quiet``: o a que calle un momento.
+
+    ``until`` (terminales): hasta que ese texto esté en la pantalla.
+    """
     deadline = time.monotonic() + seconds
-    size, changed = _log_size(directory), time.monotonic()
+    size, changed = _stamp(directory), time.monotonic()
     while True:
         state = State(directory)
         if state.kind in ("closed", "ready") and not (quiet and state.kind == "ready"):
             return state
         now = time.monotonic()
-        current = _log_size(directory)
+        current = _stamp(directory)
         if current != size:
             size, changed = current, now
-        if quiet and now - changed >= QUIET_S:
+        if until:
+            if until in _on_screen(directory):
+                return state
+        elif quiet and now - changed >= QUIET_S:
             return state
         if now >= deadline:
             return state
@@ -447,7 +619,8 @@ def _stop(state: State) -> None:
     _forget(state.directory)
 
 
-def _open(root: Path, name: str | None, cwd: str | None, prefix: str) -> Path:
+def _open(root: Path, name: str | None, cwd: str | None, prefix: str,
+          tty: tuple[int, int] | None = None) -> Path:
     sessions = _sessions(root)
     if name is None:
         taken = {state.name for state in sessions}
@@ -472,7 +645,7 @@ def _open(root: Path, name: str | None, cwd: str | None, prefix: str) -> Path:
     directory.mkdir()
     _write_json(directory / "meta.json", {
         "state": "starting", "cwd": folder, "created": time.time(),
-        "shell": os.environ.get("MUSEWIN_SHELL") or "",
+        "shell": os.environ.get("MUSEWIN_SHELL") or "", "tty": list(tty) if tty else None,
     })
     subprocess.Popen(
         [sys.executable, "-I", os.path.abspath(__file__), "host", str(directory)],
@@ -512,19 +685,58 @@ def _submit(directory: Path, text: str, *, raw: bool = False, then_exit: bool = 
         return True
 
 
+def _type(directory: Path, text: str) -> None:
+    """Teclea ``text`` en una terminal, tal cual."""
+    with _locked(directory):
+        state = State(directory)
+        if not state.open:
+            raise Problem(f"session {state.name} is closed")
+        _ask_host(directory, {"type": text})
+
+
 def _report(directory: Path, state: State, out, **take) -> None:
     text, left = _take(directory, **take)
     if text:
         out.write(text if text.endswith("\n") else text + "\n")
     if left:
         out.write(f"[{left} more bytes of output waiting: muse-session read {state.name}]\n")
+    if state.meta.get("tty"):
+        picture = _read_json(directory / "screen.json") or {}
+        lines = [str(line) for line in picture.get("lines") or []]
+        while lines and not lines[-1]:
+            lines.pop()
+        row, column = (picture.get("cursor") or [1, 1])[:2]
+        what = ", a full-screen program" if picture.get("alt") else ""
+        out.write(f"--- screen ({picture.get('cols')}x{picture.get('rows')}{what}; cursor at line {row}, "
+                  f"column {column}) ---\n")
+        out.write("\n".join(lines) + "\n" if lines else "")
+        out.write("--- end of screen ---\n")
+        marks = [mark for mark in picture.get("marks") or [] if isinstance(mark, list) and len(mark) == 3]
+        if marks:
+            out.write("highlighted: " + "; ".join(f"line {mark[0]} \"{mark[2]}\"" for mark in marks) + "\n")
     out.write(state.line() + "\n")
 
 
+def _size(options: dict, now: tuple[int, int] | None = None) -> tuple[int, int]:
+    terminal = _terminal()
+    now = now or (terminal.DEFAULT_COLS, terminal.DEFAULT_ROWS)
+    size = []
+    for name, default, low, high in (("cols", now[0], terminal.MIN_COLS, terminal.MAX_COLS),
+                                     ("rows", now[1], terminal.MIN_ROWS, terminal.MAX_ROWS)):
+        try:
+            value = int(options.get(name, default))
+        except ValueError:
+            value = -1
+        if not low <= value <= high:
+            raise Problem(f"-{name.capitalize()} takes a number from {low} to {high}")
+        size.append(value)
+    return size[0], size[1]
+
+
 def _parse(args: list[str]) -> tuple[list[str], dict]:
-    """Separa las opciones (-Wait 30, -Cwd x, -Name x, -Tail n, -Raw, -All) del resto."""
-    valued = {"wait", "cwd", "name", "tail"}
-    flags = {"raw", "all"}
+    """Separa las opciones (-Wait 30, -Cwd x, -Name x, -Tail n, -Raw, -All, -Tty…) del resto."""
+    valued = {"wait", "cwd", "name", "tail", "cols", "rows", "until"}
+    flags = {"raw", "all", "tty", "noenter"}
     words, options = [], {}
     index = 0
     while index < len(args):
@@ -568,15 +780,50 @@ def command(args: list[str], out) -> int:
     root = _root()
 
     if verb == "start":
-        directory = _open(root, rest[0] if rest else options.get("name"), options.get("cwd"), "session")
+        name = rest[0] if rest else options.get("name")
+        if options.get("tty"):
+            size = _size(options)
+            directory = _open(root, name, options.get("cwd"), "terminal", tty=size)
+            meta = _read_json(directory / "meta.json") or {}
+            out.write(f"Terminal {directory.name} is open in {meta.get('cwd')} ({size[0]}x{size[1]}).\n")
+            _report(directory, _wait(directory, 6, quiet=True), out)
+            return 0
+        directory = _open(root, name, options.get("cwd"), "session")
         meta = _read_json(directory / "meta.json") or {}
         out.write(f"Session {directory.name} is open in {meta.get('cwd')}.\n")
         out.write(f"Run commands in it with: muse-session send {directory.name} '<command>'\n")
         return 0
 
+    if verb == "resize":
+        if not rest:
+            raise Problem("resize needs a terminal: muse-session resize <name> -Cols 160 -Rows 40")
+        state = _existing(root, rest[0])
+        if state.kind != "tty":
+            raise Problem(f"{state.name} is not an open terminal")
+        size = _size(options, tuple(state.meta["tty"]))
+        with _locked(state.directory):
+            _ask_host(state.directory, {"resize": list(size)})
+        out.write(f"Terminal {state.name} is now {size[0]}x{size[1]}.\n")
+        _report(state.directory, _wait(state.directory, 6, quiet=True), out)
+        return 0
+
+    if verb == "keys":
+        if len(rest) < 2:
+            raise Problem("keys needs a terminal and at least one key: muse-session keys <name> enter")
+        state = _existing(root, rest[0])
+        if not state.meta.get("tty"):
+            raise Problem(f"{state.name} is not a terminal; open one with: muse-session start <name> -Tty")
+        terminal = _terminal()
+        _type(state.directory, "".join(terminal.key(word) or word for word in rest[1:]))
+        after = _wait(state.directory, _seconds(options, DEFAULT_WAIT_S), quiet=True, until=options.get("until"))
+        _report(state.directory, after, out)
+        return 0
+
     if verb == "run":
         if not rest:
             raise Problem("run needs a command: muse-session run '<command>'")
+        if options.get("tty"):
+            raise Problem("run has no terminal; open one with: muse-session start <name> -Tty")
         directory = _open(root, options.get("name"), options.get("cwd"), "job")
         _submit(directory, " ".join(rest), then_exit=True)
         out.write(f"Started {directory.name}.\n")
@@ -587,6 +834,13 @@ def command(args: list[str], out) -> int:
         if len(rest) < 2:
             raise Problem("send needs a session and a text: muse-session send <name> '<text>'")
         state = _existing(root, rest[0])
+        if state.meta.get("tty"):
+            text = " ".join(rest[1:]).replace("\r\n", "\r").replace("\n", "\r")
+            _type(state.directory, text if options.get("noenter") else text + "\r")
+            after = _wait(state.directory, _seconds(options, DEFAULT_WAIT_S), quiet=True,
+                          until=options.get("until"))
+            _report(state.directory, after, out)
+            return 0
         as_command = _submit(state.directory, " ".join(rest[1:]), raw=bool(options.get("raw")))
         after = _wait(state.directory, _seconds(options, DEFAULT_WAIT_S), quiet=not as_command)
         if not as_command:
@@ -598,7 +852,10 @@ def command(args: list[str], out) -> int:
         if not rest:
             raise Problem("read needs a session: muse-session read <name>")
         state = _existing(root, rest[0])
-        if state.kind == "busy" and "wait" in options:
+        if state.kind == "tty" and ("wait" in options or "until" in options):
+            state = _wait(state.directory, _seconds(options, DEFAULT_WAIT_S), quiet=True,
+                          until=options.get("until"))
+        elif state.kind == "busy" and "wait" in options:
             state = _wait(state.directory, _seconds(options, 0))
         tail = None
         if "tail" in options:
@@ -615,7 +872,8 @@ def command(args: list[str], out) -> int:
             out.write("No sessions. Open one with: muse-session start\n")
         for state in sessions:
             last = ((state.pending or {}).get("text") or "").replace("\r", " ").replace("\n", " ")[:70]
-            out.write(f"{state.name}  {state.kind}  {_age(state.meta.get('created'))}  "
+            kind = "terminal" if state.kind == "tty" else state.kind
+            out.write(f"{state.name}  {kind}  {_age(state.meta.get('created'))}  "
                       f"{state.meta.get('cwd', '')}{'  | ' + last if last else ''}\n")
         return 0
 
@@ -629,6 +887,83 @@ def command(args: list[str], out) -> int:
         return 0
 
     raise Problem(f"unknown action {verb!r}; see muse-session help")
+
+
+# --- Para la app: que el dueño vea y use lo que Muse tiene abierto ------------------
+
+VIEW_LINES = 200
+
+
+def listing(root: Path) -> list[dict]:
+    """Las sesiones abiertas, para enseñárselas al dueño."""
+    try:
+        found = _sessions(root)
+    except OSError:
+        return []
+    shown = []
+    for state in found:
+        if not state.open:
+            continue
+        pending = state.pending or {}
+        shown.append({
+            "name": state.name,
+            "kind": "terminal" if state.meta.get("tty") else "job" if pending.get("exit") else "session",
+            "busy": state.kind == "busy",
+            "cwd": state.meta.get("cwd") or "",
+            "created": state.meta.get("created") or 0,
+            "last": str(pending.get("text") or "").replace("\r", " ").replace("\n", " ")[:120],
+        })
+    return shown
+
+
+def view(root: Path, name: object) -> dict | None:
+    """Lo que se ve en una sesión: la pantalla de una terminal, o el final de la salida de las demás."""
+    if not isinstance(name, str) or not _NAME.match(name) or not (root / name / "meta.json").is_file():
+        return None
+    directory = root / name
+    state = State(directory)
+    seen = {"name": name, "open": state.open, "terminal": bool(state.meta.get("tty")), "status": state.line()}
+    if seen["terminal"]:
+        picture = _read_json(directory / "screen.json") or {}
+        seen.update(lines=[str(line) for line in picture.get("lines") or []],
+                    cursor=(picture.get("cursor") or [1, 1])[:2], cols=picture.get("cols"),
+                    rows=picture.get("rows"), seq=picture.get("seq") or 0)
+        return seen
+    size = _log_size(directory)
+    try:
+        with open(directory / "output.log", "rb") as log:
+            log.seek(max(0, size - PRINT_LIMIT))
+            data = log.read()
+    except OSError:
+        data = b""
+    text = _MARKER.sub(b"", data).decode("utf-8", errors="replace")
+    seen.update(lines=text.splitlines()[-VIEW_LINES:], seq=size)
+    return seen
+
+
+def type_into(root: Path, name: object, text: object, enter: bool = True) -> bool:
+    """El dueño escribe en una sesión desde la app. No queda en ningún registro."""
+    if not isinstance(text, str) or not isinstance(name, str) or not _NAME.match(name):
+        return False
+    directory = root / name
+    if not (directory / "meta.json").is_file():
+        return False
+    state = State(directory)
+    if not state.open or len(text) > 8192:
+        return False
+    with _locked(directory):
+        if state.meta.get("tty"):
+            _ask_host(directory, {"type": text.replace("\r\n", "\r").replace("\n", "\r") + ("\r" if enter else "")})
+        else:
+            _ask_host(directory, {"raw": text})      # la entrada de lo que esté en marcha; el Enter va solo
+    return True
+
+
+def stop(root: Path, name: object) -> bool:
+    if not isinstance(name, str) or not _NAME.match(name) or not (root / name / "meta.json").is_file():
+        return False
+    _stop(State(root / name))
+    return True
 
 
 def stop_all(root: Path) -> None:

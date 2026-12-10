@@ -61,6 +61,7 @@ sustituye lo que depende de Linux:
 | `executor_win.py` | `system.run` con PowerShell (7 si está, si no 5.1); procesos y `device.health` de Windows |
 | `elevated.py` | No sustituye nada: añade `system.admin`, un comando como administrador con el aviso de Windows por medio |
 | `sessions.py` | No sustituye nada: añade `muse-session`, terminales que siguen abiertas entre comandos |
+| `terminal.py` | No sustituye nada: la consola de verdad de `muse-session -Tty` (ConPTY y una pantalla virtual) |
 | `screen.py` | No sustituye nada: añade `screen.capture`, una foto de la pantalla que se manda a Muse como mensaje con imagen |
 | `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
 | `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
@@ -314,10 +315,55 @@ de aprobación y el mismo registro de actividad.
   queda libre para las respuestas y la orden sabe cuándo acabó y con qué código.
 - Las sesiones viven lo que vive el motor: se cierran al salir de la app, al
   reiniciar el motor y si el motor muere. Ocho abiertas como mucho.
-- No hay consola de verdad: los programas de pantalla completa y las preguntas
-  de contraseña no funcionan.
+- Estas sesiones hablan con PowerShell por tuberías, sin consola: para un
+  programa de pantalla completa o que lee teclas está la terminal de abajo.
 - Muse lo aprende de la guía del dispositivo (`data/guide.md`) y de la
   descripción de `system.run`.
+
+#### Una terminal de verdad (`-Tty`)
+
+Un editor, un menú con flechas, un paginador o un programa que lee una clave
+necesitan una consola. `muse-session start <nombre> -Tty` abre el PowerShell
+dentro de una pseudoconsola de Windows (ConPTY, Windows 10 1809 o posterior):
+
+| Orden | Qué hace |
+|---|---|
+| `muse-session start <nombre> -Tty [-Cols 120] [-Rows 30] [-Cwd carpeta]` | Abre la terminal |
+| `muse-session send <nombre> '<texto>' [-NoEnter] [-Wait s] [-Until '<texto>']` | Teclea el texto y pulsa Enter |
+| `muse-session keys <nombre> <tecla> [<tecla> ...]` | Pulsa teclas: `enter`, `esc`, `tab`, flechas, `f1`…`f12`, `ctrl+c`, `alt+x`… Lo que no es una tecla se teclea tal cual: `keys vim esc ':wq' enter` |
+| `muse-session read <nombre> [-Wait s] [-Until '<texto>']` | La pantalla ahora |
+| `muse-session resize <nombre> [-Cols n] [-Rows n]` | Cambia el tamaño de una terminal abierta |
+
+- `terminal.py` tiene las dos piezas, solo con la biblioteca estándar: `Pty`
+  (ConPTY con `ctypes`) y `Screen`, que interpreta las secuencias de terminal
+  y mantiene qué hay en cada celda: cursor, borrados, zona de desplazamiento,
+  pantalla alternativa de los programas de pantalla completa, caracteres
+  anchos. Contesta a las preguntas habituales del programa (posición del
+  cursor, tipo de terminal).
+- Cada respuesta trae las líneas que salieron por arriba desde la última
+  lectura (el historial, en `output.log`) y después la pantalla tal como está,
+  con la posición del cursor.
+- Aquí no hay "comando terminado": la respuesta llega cuando la pantalla lleva
+  un momento quieta (1,5 s) o cuando aparece el texto de `-Until`.
+- El anfitrión se crea en su propio grupo de procesos, que ignora Ctrl+C y lo
+  hereda a sus hijos; `Pty` lo vuelve a activar para que `ctrl+c` pare lo que
+  haya dentro.
+- **Resaltado, no colores:** la pantalla es texto. De los colores solo se
+  guarda qué texto está resaltado (vídeo inverso o color de fondo), que es
+  como un menú marca la opción elegida; va debajo de la pantalla como
+  `highlighted: line 3 "Guardar"`. No hay ratón: se maneja con teclas.
+- **El dueño la ve desde la app:** Permisos › "Terminales que Muse tiene
+  abiertas" lista las sesiones (el motor manda el evento `sessions` cuando
+  cambian) con "Ver" y "Cerrar". "Ver" abre `TerminalWindow`: la misma
+  pantalla que lee Muse, refrescada cada 0,7 s (`session_screen`), una caja
+  para escribir (`session_type`), "Parar (Ctrl+C)" y cerrar (`session_stop`).
+- **Claves:** una petición de contraseña se ve y se puede contestar, pero lo
+  que Muse teclea queda en el registro de actividad; la ayuda le dice que no
+  teclee las contraseñas del dueño y que le avise. El dueño la escribe en la
+  ventana de la terminal con "Ocultar lo que escribo": eso no pasa por Muse
+  ni queda en Actividad.
+- Lo tecleado viaja al anfitrión por `input.jsonl`; el anfitrión lo pisa con
+  espacios en cuanto lo lee, para que no quede escrito en el disco.
 
 Estado (2026-12-09): el motor conecta y se registra con Muse, y Muse ya ha
 ejecutado comandos aprobados en este PC. Se registra con `platform: "linux"`
@@ -503,7 +549,8 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 6. Instalador, con Python y el motor dentro. Hecho.
 7. Primeros pasos dentro de la app: token y guía de vinculación. Hecho. La
    vinculación en sí sigue siendo el paso de WSL.
-8. Más capacidades para Muse: terminal persistente (`muse-session`), actuar
+8. Más capacidades para Muse: terminal persistente y terminal de verdad
+   (`muse-session`, `-Tty`), actuar
    como administrador, ver la pantalla (foto o lectura como texto), usar el
    ratón y el teclado, avisos del PC a Muse (`muse-watch`) y leer y buscar en
    archivos (`file.text`, `file.glob`, `file.grep`) y cambiar un trozo de uno

@@ -172,6 +172,40 @@ public sealed class AllowRule
     public bool HasWhere => !string.IsNullOrEmpty(Cwd);
 }
 
+/// <summary>Una terminal o sesión que Muse tiene abierta en el PC (muse-session).</summary>
+public sealed class MuseSession
+{
+    public string Name { get; init; } = "";
+
+    /// <summary>"terminal", "session" o "job".</summary>
+    public string Kind { get; init; } = "";
+    public bool Busy { get; init; }
+    public string Cwd { get; init; } = "";
+    public string Last { get; init; } = "";
+
+    public bool IsTerminal => Kind == "terminal";
+
+    public string Title => Kind switch
+    {
+        "terminal" => Loc.T("Terminal «{0}»", Name),
+        "job" => Loc.T("Trabajo en segundo plano «{0}»", Name),
+        _ => Loc.T("Sesión «{0}»", Name),
+    };
+
+    public string Subtitle
+    {
+        get
+        {
+            var where = Cwd.Length > 0 ? Loc.T("En {0}", Cwd) : "";
+            var what = Last.Length == 0 ? "" : Busy ? Loc.T("Ejecutando: {0}", Last) : Loc.T("Lo último: {0}", Last);
+            return where.Length > 0 && what.Length > 0 ? where + " · " + what : where + what;
+        }
+    }
+}
+
+/// <summary>Lo que se ve ahora en una sesión de Muse.</summary>
+public sealed record SessionScreen(string Name, bool Gone, bool Open, bool Terminal, IReadOnlyList<string> Lines, long Seq);
+
 /// <summary>Algo que Muse le dejó encargado al PC (muse-watch): cuando ocurra, el PC le escribe.</summary>
 public sealed class Watch
 {
@@ -229,6 +263,10 @@ public sealed class EngineClient
     public ObservableCollection<ActivityEntry> Activity { get; } = new();
     public ObservableCollection<AllowRule> Rules { get; } = new();
     public ObservableCollection<Watch> Watches { get; } = new();
+    public ObservableCollection<MuseSession> Sessions { get; } = new();
+
+    /// <summary>La respuesta a <see cref="RequestSessionScreen"/>.</summary>
+    public event Action<SessionScreen>? SessionScreenArrived;
 
     /// <summary>El modo de cada tipo de acción: "ask", "allow" o "deny".</summary>
     public Dictionary<string, string> Permissions { get; } = new();
@@ -529,6 +567,31 @@ public sealed class EngineClient
                         }
                     }
                     break;
+                case "sessions":
+                    Sessions.Clear();
+                    if (message.TryGetProperty("sessions", out var sessions) && sessions.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var session in sessions.EnumerateArray())
+                        {
+                            Sessions.Add(new MuseSession
+                            {
+                                Name = ActivityEntry.Text(session, "name"),
+                                Kind = ActivityEntry.Text(session, "kind"),
+                                Busy = Flag(session, "busy"),
+                                Cwd = ActivityEntry.Text(session, "cwd"),
+                                Last = ActivityEntry.Text(session, "last"),
+                            });
+                        }
+                    }
+                    break;
+                case "session_screen":
+                    var lines = message.TryGetProperty("lines", out var rows) && rows.ValueKind == JsonValueKind.Array
+                        ? rows.EnumerateArray().Select(row => row.ValueKind == JsonValueKind.String ? row.GetString() ?? "" : "").ToList()
+                        : new List<string>();
+                    SessionScreenArrived?.Invoke(new SessionScreen(
+                        ActivityEntry.Text(message, "name"), Flag(message, "gone"), Flag(message, "open"),
+                        Flag(message, "terminal"), lines, (long)Number(message, "seq")));
+                    break;
                 case "watches":
                     Watches.Clear();
                     if (message.TryGetProperty("watches", out var watches) && watches.ValueKind == JsonValueKind.Array)
@@ -613,6 +676,13 @@ public sealed class EngineClient
 
     /// <summary>Quita un encargo de Muse al PC. El motor responde con la lista nueva.</summary>
     public void CancelWatch(Watch watch) => Send(new { op = "cancel_watch", id = watch.Id });
+
+    public void RequestSessionScreen(string name) => Send(new { op = "session_screen", name });
+
+    /// <summary>El dueño escribe en una sesión de Muse. El motor no lo guarda en ningún registro.</summary>
+    public void TypeInSession(string name, string text, bool enter) => Send(new { op = "session_type", name, text, enter });
+
+    public void StopSession(string name) => Send(new { op = "session_stop", name });
 
     public void ForgetRule(AllowRule rule) =>
         Send(new { op = "forget_rule", rule = new { command = rule.Command, text = rule.Text, cwd = rule.Cwd } });

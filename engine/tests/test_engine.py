@@ -38,7 +38,8 @@ from musewin.approvals import (  # noqa: E402
     ActivityLog, Approver, Decision, Request, Rules, hints, presentation, summary, trimmed,
 )
 from musewin.executor_win import WindowsExecutor  # noqa: E402
-from musewin import desktop_input, elevated, first_setup, screen, screen_text, sessions, text_files, watches  # noqa: E402
+from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
+                     text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -1788,6 +1789,170 @@ class EditTest(unittest.TestCase):
         self.assertIs(approver.check("file.edit", params), Decision.AUTO)
         self.assertEqual(summary("file.edit", params), str(self.code))
         self.assertIn("file.edit", windows_guide())
+
+
+class TerminalScreenTest(unittest.TestCase):
+    """La pantalla virtual: lo que un programa pinta con secuencias de terminal."""
+
+    def shown(self, screen: terminal.Screen) -> list[str]:
+        lines = screen.lines()
+        while lines and not lines[-1]:
+            lines.pop()
+        return lines
+
+    def test_text_wraps_and_scrolls_into_the_history(self) -> None:
+        history: list[str] = []
+        screen = terminal.Screen(10, 3, history.append)
+        screen.feed("uno\r\ndos\r\ntres\r\ncuatro y más")
+        self.assertEqual((history, self.shown(screen)), (["uno", "dos"], ["tres", "cuatro y m", "ás"]))
+        self.assertEqual((screen.row, screen.col), (2, 2))
+        screen.feed("\x1b[2J\x1b[Hñ€日本")            # borrar y volver arriba; los anchos ocupan dos celdas
+        self.assertEqual((self.shown(screen), screen.col, len(history)), (["ñ€日本"], 6, 2))
+
+    def test_highlighted_text_and_resizing(self) -> None:
+        screen = terminal.Screen(30, 5)
+        screen.feed("Menú\r\n  Abrir\r\n\x1b[7m  Guardar \x1b[0m\r\n  Salir\x1b[5;1H\x1b[44m\x1b[K estado: ok\x1b[0m")
+        self.assertEqual(screen.lines()[2], "  Guardar")
+        self.assertEqual(screen.highlights(), [(3, 3, "Guardar"), (5, 2, "estado: ok")])
+        history: list[str] = []
+        screen.on_scroll = history.append
+        screen.resize(20, 3)                            # lo que no cabe por arriba pasa al historial
+        self.assertEqual((screen.lines(), history), (["  Guardar", "  Salir", " estado: ok"], ["Menú", "  Abrir"]))
+        screen.resize(40, 6)
+        self.assertEqual((len(screen.lines()), screen.cols, screen.row), (6, 40, 2))
+        blue = terminal.Screen(10, 2)                   # una pantalla entera con fondo no es un resalte
+        blue.feed("\x1b[44m\x1b[2Jtodo azul")
+        self.assertEqual(blue.highlights(), [])
+
+    def test_the_cursor_moves_and_erases(self) -> None:
+        screen = terminal.Screen(20, 5)
+        screen.feed("abcdef\x1b[3D\x1b[K")            # tres a la izquierda y borrar hasta el final
+        screen.feed("\x1b[3;5Hxy\x1b[1Gz\x1b[2;1Hlinea dos\x1b[4D\x1b[2P\x1b[1@_")
+        self.assertEqual(self.shown(screen), ["abc", "linea_os", "z   xy"])
+        screen.feed("\x1b[1;1H\x1b[1L")               # insertar una línea arriba
+        self.assertEqual(self.shown(screen), ["", "abc", "linea_os", "z   xy"])
+        screen.feed("\x1b[2;1H\x1b[2M\x1b[32;1mverde\x1b[0m")     # borrar dos líneas; los colores no pintan
+        self.assertEqual(self.shown(screen), ["", "verdey"])
+        self.assertEqual(screen.feed("\x1b[6n\x1b[c"), "\x1b[2;6R\x1b[?1;2c")   # contesta dónde está el cursor
+
+    def test_a_full_screen_program_has_its_own_screen(self) -> None:
+        history: list[str] = []
+        screen = terminal.Screen(12, 4, history.append)
+        screen.feed("PS> editor\r\n")
+        screen.feed("\x1b[?1049h\x1b[H~ archivo\x1b[4;1H-- INSERT --\x1b]0;editor\x07\x1b[?25l")
+        self.assertEqual((screen.alt, screen.title, screen.cursor_shown), (True, "editor", False))
+        self.assertEqual(self.shown(screen), ["~ archivo", "", "", "-- INSERT --"])
+        screen.feed("\x1b[2;3r\x1b[2;1Ha\r\nb\r\nc\r\nd")       # una zona que se desplaza sola
+        self.assertEqual(self.shown(screen), ["~ archivo", "c", "d", "-- INSERT --"])
+        screen.feed("\x1b[?1049l\x1b[?25h")
+        self.assertEqual((screen.alt, self.shown(screen), history), (False, ["PS> editor"], []))
+        self.assertEqual((screen.row, screen.col), (1, 0))
+
+    def test_keys_have_names(self) -> None:
+        self.assertEqual([terminal.key(name) for name in ("Enter", "up", "ctrl+c", "CTRL+D", "alt+x", "f5", "esc")],
+                         ["\r", "\x1b[A", "\x03", "\x04", "\x1bx", "\x1b[15~", "\x1b"])
+        self.assertEqual([terminal.key(word) for word in (":wq", "hola", "ctrl+", "ctrl+cc")], [None] * 4)
+
+
+class TerminalSessionTest(unittest.TestCase):
+    """``muse-session start -Tty``: una consola de verdad, con PowerShell de verdad."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="musewin-tty-"))
+        patcher = mock.patch("musewin.executor_win.sessions_dir", return_value=self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(sessions.stop_all, self.root)
+        self.executor = WindowsExecutor()
+
+    def shell(self, command: str, fine: bool = True) -> str:
+        result = self.executor.run("system.run", {"command": command, "timeout_ms": 60000})
+        self.assertTrue(result["ok"], result)
+        payload = result["payload"]
+        if fine:
+            self.assertEqual(payload["stderr"], "", payload)
+        return payload["stdout"] + payload["stderr"]
+
+    def screen(self, text: str) -> list[str]:
+        lines = text.splitlines()
+        start = next(at for at, line in enumerate(lines) if line.startswith("--- screen ("))
+        return lines[start + 1:lines.index("--- end of screen ---")]
+
+    def test_typing_keys_and_the_screen(self) -> None:
+        folder = tempfile.mkdtemp(prefix="musewin-tty-cwd-")
+        opened = self.shell(f"muse-session start t -Tty -Cols 70 -Rows 12 -Cwd '{folder}'")
+        self.assertIn(f"Terminal t is open in {folder} (70x12).", opened)
+        self.assertIn("[muse-session t: terminal open.", opened.splitlines()[-1])
+        self.shell("muse-session send t 'function prompt { \"PS> \" }; cls'")
+        said = self.shell("muse-session send t '$n = 41; \"vale ñ € $($n + 1)\"'")
+        self.assertEqual(self.screen(said)[-2:], ["vale ñ € 42", "PS>"])
+        # Una pregunta que se lee de la consola, y una clave: se ve la pregunta, no lo tecleado.
+        asked = self.shell("muse-session send t '$c = Read-Host -AsSecureString clave' -Until clave:")
+        self.assertEqual(self.screen(asked)[-1], "clave:")
+        self.assertEqual(self.screen(self.shell("muse-session send t secreta"))[-2:], ["clave: *******", "PS>"])
+        # Teclas: flecha arriba recupera el comando anterior; ctrl+c lo descarta.
+        self.shell("muse-session send t '\"repetido\"'")
+        again = self.shell("muse-session keys t up enter")
+        self.assertEqual(self.screen(again)[-3:], ['PS> "repetido"', "repetido", "PS>"])
+        self.assertIn("t  terminal  ", self.shell("muse-session list"))
+
+    def test_resizing_highlights_and_what_the_owner_sees(self) -> None:
+        self.shell("muse-session start t -Tty -Cols 60 -Rows 8")
+        self.shell("muse-session send t 'function prompt { \"PS> \" }; cls'")
+        marked = self.shell("muse-session send t '\"uno $([char]27)[7mELEGIDO$([char]27)[0m dos\"'")
+        self.assertIn('highlighted: line 2 "ELEGIDO"', marked)
+        resized = self.shell("muse-session resize t -Cols 90 -Rows 14")
+        self.assertIn("Terminal t is now 90x14.", resized)
+        self.assertIn("--- screen (90x14;", resized)
+        self.assertIn("90", self.shell("muse-session send t '[Console]::WindowWidth'"))
+        self.shell("muse-session start plain")
+        # Lo que la app enseña al dueño, y lo que el dueño teclea desde ella.
+        listing = sessions.listing(self.root)
+        self.assertEqual([(item["name"], item["kind"]) for item in listing], [("t", "terminal"), ("plain", "session")])
+        self.shell("muse-session send t '$c = Read-Host -AsSecureString clave' -Until clave:")
+        self.assertTrue(sessions.type_into(self.root, "t", "muy-secreta-77"))
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            seen = sessions.view(self.root, "t")
+            if seen["lines"] and "clave: **************" in seen["lines"] and "PS>" in seen["lines"][-1:] + [l for l in seen["lines"] if l][-1:]:
+                break
+            time.sleep(0.2)
+        self.assertIn("clave: **************", seen["lines"])
+        self.assertTrue(seen["terminal"] and seen["open"])
+        # Ni la clave ni nada de lo tecleado queda escrito en la carpeta de la sesión.
+        for file in (self.root / "t").iterdir():
+            if file.is_file():
+                self.assertNotIn(b"muy-secreta-77", file.read_bytes(), file.name)
+        self.assertFalse(sessions.type_into(self.root, "no-existe", "x"))
+        self.assertFalse(sessions.type_into(self.root, "..", "x"))
+        self.assertIsNone(sessions.view(self.root, "no-existe"))
+        self.assertIn("lines", sessions.view(self.root, "plain"))
+        self.assertTrue(sessions.stop(self.root, "t"))
+        self.assertEqual([item["name"] for item in sessions.listing(self.root)], ["plain"])
+
+    def test_ctrl_c_history_and_closing(self) -> None:
+        self.shell("muse-session start t -Tty -Cols 60 -Rows 8")
+        self.shell("muse-session send t 'function prompt { \"PS> \" }; cls'")
+        running = self.shell("muse-session send t 'ping -n 40 127.0.0.1' -Wait 2")
+        self.assertNotEqual(self.screen(running)[-1], "PS>")
+        stopped = self.shell("muse-session keys t ctrl+c -Until Control-C")
+        self.assertIn("Control-C", "\n".join(self.screen(stopped)))
+        self.shell("muse-session send t cls")
+        long = self.shell("muse-session send t '1..20 | % { \"fila $_\" }; \"FIN-\" + \"TOTAL\"' -Until FIN-TOTAL")
+        self.assertEqual(self.screen(long), [f"fila {n}" for n in range(15, 21)] + ["FIN-TOTAL", "PS>"])
+        gone = long[:long.index("--- screen (")].splitlines()        # lo que salió por arriba
+        self.assertEqual(gone[-14:], [f"fila {n}" for n in range(1, 15)])
+        closed = self.shell("muse-session send t 'exit 3'")
+        self.assertEqual(closed.splitlines()[-1], "[muse-session t: closed, exit code 3]")
+        self.assertIn("is closed", self.shell("muse-session send t hola", fine=False))
+
+    def test_what_is_not_a_terminal(self) -> None:
+        self.shell("muse-session start normal")
+        self.assertIn("normal is not a terminal", self.shell("muse-session keys normal enter", fine=False))
+        self.assertIn("-Cols takes a number from 20 to 300", self.shell("muse-session start x -Tty -Cols 5", fine=False))
+        self.assertIn("run has no terminal", self.shell("muse-session run 'dir' -Tty", fine=False))
+        self.assertIn("muse-session keys <name> <key>", self.shell("muse-session help"))
+        self.assertIn("-Tty", windows_guide())
 
 
 if __name__ == "__main__":

@@ -88,6 +88,50 @@
                                      Glyph="&#xEA8F;"
                                      Header="Avisar a Muse de lo que pasa en el PC" />
 
+            <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Terminales que Muse tiene abiertas" />
+            <TextBlock Margin="0,0,0,4"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="No tienen ventana, pero aquí puedes ver lo que hay en cada una, escribir en ella o cerrarla."
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="NoSessionsText" Text="Ninguna ahora mismo." />
+            <ItemsControl x:Name="SessionsList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="app:MuseSession">
+                        <Border Margin="0,0,0,4"
+                                Padding="16,12,12,12"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               MaxLines="2"
+                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                               Text="{x:Bind Subtitle}"
+                                               TextTrimming="CharacterEllipsis"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Click="OnViewSession"
+                                        Content="Ver" />
+                                <Button Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Click="OnStopSession"
+                                        Content="Cerrar" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
             <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Lo que Muse le ha encargado al PC" />
             <TextBlock Margin="0,0,0,4"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"

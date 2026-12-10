@@ -28,6 +28,8 @@ public sealed partial class PermissionsView : UserControl
         engine.Rules.CollectionChanged += (_, _) => ShowRulesHint();
         WatchesList.ItemsSource = engine.Watches;
         engine.Watches.CollectionChanged += (_, _) => ShowRulesHint();
+        SessionsList.ItemsSource = engine.Sessions;
+        engine.Sessions.CollectionChanged += (_, _) => ShowRulesHint();
         engine.PermissionsChanged += ShowModes;
         engine.StatusChanged += ShowAvailability;
         ShowModes();
@@ -67,6 +69,23 @@ public sealed partial class PermissionsView : UserControl
     {
         NoRulesText.Visibility = _engine.Rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         NoWatchesText.Visibility = _engine.Watches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoSessionsText.Visibility = _engine.Sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnViewSession(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is MuseSession session)
+        {
+            TerminalWindow.Show(_engine, session);
+        }
+    }
+
+    private void OnStopSession(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is MuseSession session)
+        {
+            _engine.StopSession(session.Name);
+        }
     }
 
     private void OnCancelWatch(object sender, RoutedEventArgs e)

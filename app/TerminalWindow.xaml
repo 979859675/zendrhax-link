@@ -1,0 +1,91 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="MuseWindows.TerminalWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Terminal de Muse">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid Padding="20,18,20,16" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Spacing="2">
+            <TextBlock x:Name="HeaderText" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock x:Name="StatusText"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="Esto es lo que Muse ve ahora mismo. Se actualiza solo."
+                       TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- La pantalla, tal como la lee Muse: texto sin colores. -->
+        <Border Grid.Row="1"
+                Padding="12,10"
+                Background="#FF0C0C0C"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+            <ScrollViewer x:Name="ScreenScroll"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto">
+                <TextBlock x:Name="ScreenText"
+                           FontFamily="Cascadia Mono, Consolas"
+                           FontSize="13"
+                           Foreground="#FFE8E8E8"
+                           IsTextSelectionEnabled="True" />
+            </ScrollViewer>
+        </Border>
+
+        <Grid Grid.Row="2" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="InputBox"
+                     KeyDown="OnInputKey"
+                     PlaceholderText="Escribe aquí y pulsa Enter" />
+            <PasswordBox x:Name="SecretBox"
+                         KeyDown="OnInputKey"
+                         PlaceholderText="Escribe aquí; no se verá"
+                         Visibility="Collapsed" />
+            <Button x:Name="SendButton"
+                    Grid.Column="1"
+                    Click="OnSend"
+                    Content="Enviar"
+                    Style="{StaticResource AccentButtonStyle}" />
+            <Button x:Name="BreakButton"
+                    Grid.Column="2"
+                    Click="OnBreak"
+                    Content="Parar (Ctrl+C)" />
+        </Grid>
+
+        <Grid Grid.Row="3" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="2">
+                <CheckBox x:Name="HideBox"
+                          Checked="OnHideChanged"
+                          Content="Ocultar lo que escribo (para una contraseña)"
+                          Unchecked="OnHideChanged" />
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Text="Lo que escribas aquí va directo a esta terminal y no se guarda en Actividad."
+                           TextWrapping="Wrap" />
+            </StackPanel>
+            <Button x:Name="StopButton"
+                    Grid.Column="1"
+                    VerticalAlignment="Bottom"
+                    Click="OnStop"
+                    Content="Cerrar esta terminal" />
+        </Grid>
+    </Grid>
+</Window>

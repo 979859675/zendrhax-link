@@ -95,7 +95,8 @@ COMMAND_SPECS = {
             "stderr and exit code. The owner approves it on the PC first. Output "
             "over 96 KiB per stream is truncated. Each call is a fresh shell; "
             "`muse-session help` shows how to keep one open, run background "
-            "jobs and answer prompts. `muse-watch help` shows how to have this "
+            "jobs, answer prompts and use a real terminal for full-screen "
+            "programs. `muse-watch help` shows how to have this "
             "PC message you later: when a job ends, at a time, when a file "
             "appears or when the owner is back."
         ),

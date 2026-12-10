@@ -38,27 +38,28 @@ it lists; each command's description says what it does and returns.
 
 ## Sessions: a terminal that stays open
 
-A plain `system.run` starts a new PowerShell each time and forgets everything.
-For work in several steps, long jobs, or a program that asks questions, use
-`muse-session` inside `system.run`:
+`system.run` starts a new PowerShell each time and forgets everything. For
+work in several steps, long jobs, or a program that asks questions, use
+`muse-session` inside it:
 
 - `muse-session start build -Cwd C:\proj` opens a session called `build`. It
   keeps its folder, variables and running programs between commands.
 - `muse-session send build 'npm test' -Wait 120` runs a command in it and
   prints its output. If it is not done after `-Wait` seconds (15 by default,
   580 at most) it keeps running: `muse-session read build -Wait 120` prints
-  what came next. Give that `system.run` a `timeout_ms` longer than the wait.
+  what came next. Give `system.run` a `timeout_ms` longer than the wait.
 - While a command is running, `send` types its text as that program's input:
-  that is how to answer a question it asked.
+  that is how to answer its questions.
 - `muse-session run 'long command' -Name job` runs one command in the
   background and closes when it ends; `read job` shows its output and exit
   code.
-- `muse-session list`, `muse-session stop build`, `muse-session help`.
+- Also `list`, `stop build` and `help`.
 
 The last line of every answer says whether the session is ready, still
 running or closed. Quote the command in single quotes (double a `'` inside).
-There is no real console: full-screen programs and password prompts do not
-work. At most 8 sessions; all of them end when the app closes.
+For full-screen programs, or ones that read keys, open a real terminal:
+`muse-session start x -Tty`, then `send`, `keys` and `read` (see `help`).
+At most 8 sessions; all end when the app closes.
 
 ## Being told when something happens
 

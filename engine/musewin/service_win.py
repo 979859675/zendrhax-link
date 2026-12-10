@@ -258,6 +258,22 @@ def _single_instance() -> object | None:
     return handle
 
 
+async def watch_sessions(send: Callable[[dict], None], poll_s: float = 1.0) -> None:
+    """Le cuenta a la app qué sesiones y terminales tiene Muse abiertas, cuando cambia."""
+    shown: list | None = None
+    while True:
+        try:
+            listing = await asyncio.to_thread(sessions.listing, sessions_dir())
+            if listing != shown:
+                shown = listing
+                send({"event": "sessions", "sessions": listing})
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("could not list the sessions")
+        await asyncio.sleep(poll_s)
+
+
 async def watch_pc(service: WindowsService, watcher: watches.Watcher, allowed: Callable[[], bool],
                    activity: ActivityLog | None, send: Callable[[dict], None] | None,
                    poll_s: float = watches.POLL_S) -> None:
@@ -365,6 +381,17 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "cancel_watch":
                     watches.cancel(watches_dir(), message.get("id"))
                     link.send({"event": "watches", "watches": watcher.listing()})
+                elif message.get("op") == "session_screen":
+                    seen = sessions.view(sessions_dir(), message.get("name"))
+                    link.send({"event": "session_screen", "name": message.get("name"), "gone": seen is None,
+                               **(seen or {})})
+                elif message.get("op") == "session_type":
+                    # Lo escribe el dueño desde la app: va directo a la terminal y no se registra.
+                    sessions.type_into(sessions_dir(), message.get("name"), message.get("text"),
+                                       message.get("enter") is not False)
+                elif message.get("op") == "session_stop":
+                    sessions.stop(sessions_dir(), message.get("name"))
+                    link.send({"event": "sessions", "sessions": sessions.listing(sessions_dir())})
                 elif message.get("op") == "set_token":
                     # Solo se responde si quedó guardado: el token no vuelve a salir de aquí.
                     problem = first_setup.save_token(message.get("token"))
@@ -392,12 +419,15 @@ def run(app: bool = False) -> int:
             link.send({"event": "watches", "watches": watcher.listing()})
             link.start()
         activity = service.activity
-        looking = asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send))
+        tasks = [asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send))]
+        if send is not None:
+            tasks.append(asyncio.ensure_future(watch_sessions(send)))
         try:
             await service.run()
         finally:
-            looking.cancel()
-            await asyncio.gather(looking, return_exceptions=True)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     # Las sesiones de muse-session viven lo que vive el motor: ni heredadas ni huérfanas.
     sessions.stop_all(sessions_dir())
