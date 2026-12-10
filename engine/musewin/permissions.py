@@ -34,10 +34,12 @@ MODES = {
     "device.health": (ALLOW, DENY),
     # No es un comando de Muse: es que el PC le escriba cuando ocurre algo que él encargó (muse-watch).
     "pc.notice": (ALLOW, DENY),
+    # Tampoco: es que el dueño pueda responder a los permisos desde el chat cuando no está en el PC.
+    "chat.approve": (ALLOW, DENY),
 }
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
-    "device.health": ALLOW, "pc.notice": ALLOW,
+    "device.health": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
 }
 
 

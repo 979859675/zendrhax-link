@@ -56,13 +56,16 @@ public sealed class ActivityEntry
 
     public string TimeText => DateTimeOffset.TryParse(Time, out var when) ? Loc.DayAndTime(when) : Time;
 
-    public bool Allowed => Decision is "allow" or "always" or "rule" or "auto";
+    public bool Allowed => Decision is "allow" or "always" or "rule" or "auto" or "allow_chat";
 
     /// <summary>Qué pasó, como lo diría una persona.</summary>
     public string Outcome => Decision switch
     {
         "deny" => Loc.T("Lo denegaste"),
         "timeout" => Loc.T("No respondiste a tiempo"),
+        "deny_chat" => Loc.T("Lo denegaste desde el chat"),
+        "asked_chat" => Loc.T("Espera tu respuesta en el chat"),
+        "allow_chat" => Loc.T("Lo permitiste desde el chat"),
         "off" => Loc.T("Desactivado en Permisos"),
         _ when !Ok => Loc.T("Permitido, pero falló"),
         "always" => Loc.T("Permitido siempre"),

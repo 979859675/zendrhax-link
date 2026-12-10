@@ -27,10 +27,25 @@ function Copy-Tree($from, $to, [string[]]$skipDirs = @(), [string[]]$skipFiles =
     $global:LASTEXITCODE = 0
 }
 
-# --- Versión: la del proyecto de la app -------------------------------------
+# --- Versión: los dos primeros números, del proyecto; el tercero, uno más por commit ---
+# Con cambios sin confirmar cuenta el commit que está por venir: así lo que se prueba hoy
+# y lo que se confirme después llevan el mismo número. Sin git queda la del proyecto.
 [xml]$project = Get-Content (Join-Path $root 'app\MuseWindows.csproj')
 $version = @($project.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
 if (-not $version) { throw 'El proyecto de la app no tiene <Version>.' }
+$before = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'     # lo que git escriba por el canal de errores no es un fallo
+try {
+    $commits = "$(& git -C $root rev-list --count HEAD 2>$null)".Trim()
+    if ($LASTEXITCODE -eq 0 -and $commits -match '^\d+$') {
+        $pending = @(& git -C $root status --porcelain 2>$null | Where-Object { $_ }).Count -gt 0
+        $version = (($version -split '\.')[0..1] -join '.') + '.' + ([int]$commits + [int]$pending)
+    }
+} catch {
+} finally {
+    $ErrorActionPreference = $before
+    $global:LASTEXITCODE = 0
+}
 Step "Muse para Windows $version"
 
 # --- Python del que se copia: el que creó el entorno del motor --------------
@@ -45,7 +60,7 @@ New-Item -ItemType Directory -Force $stage, $dist | Out-Null
 # --- 1. La app, con .NET incluido -------------------------------------------
 Step 'Publicando la app'
 & dotnet publish (Join-Path $root 'app') -c Release -r win-x64 --self-contained true `
-    -p:Platform=x64 -p:PublishReadyToRun=false -p:DebugType=none --nologo -v q -o $stage
+    -p:Platform=x64 -p:PublishReadyToRun=false -p:DebugType=none "-p:Version=$version" --nologo -v q -o $stage
 if ($LASTEXITCODE -ne 0) { throw 'Falló dotnet publish.' }
 Get-ChildItem $stage -Filter *.pdb -Recurse | Remove-Item -Force
 # Las pantallas van dentro de este archivo: sin él la app instalada no abre.

@@ -41,6 +41,8 @@ from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
                      text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
+from musewin import chat_approval  # noqa: E402
+from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
 from musewin.service_win import ChatNews, WindowsService, windows_guide  # noqa: E402
@@ -200,7 +202,7 @@ class PermissionsTest(unittest.TestCase):
 
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "pc.notice": "allow"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
         permissions = Permissions(self.path)
@@ -235,7 +237,7 @@ class PermissionsTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "pc.notice": "allow"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
     def test_an_answer_cannot_claim_a_setting(self) -> None:
@@ -333,6 +335,19 @@ class AppLinkTest(unittest.TestCase):
         self.assertEqual(results, [Decision.DENY])
         self.assertTrue(self.closed.wait(5))
         self.assertIs(self.link.ask(Request("system.run", "t", "d")), Decision.DENY)
+
+    def test_a_question_can_be_answered_from_elsewhere(self) -> None:
+        self.link._ask_timeout_s = 30
+        ask_id = self.link.begin(Request("screen.input", "t", "d"))
+        asked = json.loads(self.app_in.readline())
+        self.assertEqual((asked["event"], asked["id"]), ("ask", ask_id))
+        self.assertIsNone(self.link.result(ask_id, 0.05))       # aún sin respuesta
+        self.link.end(ask_id, close=True)                       # se respondió por otro lado: la ventana se cierra
+        self.assertEqual(json.loads(self.app_in.readline()), {"event": "ask_closed", "id": ask_id})
+        self.assertIs(self.link.result(ask_id, 0.05), Decision.DENY)
+        second = self.link.begin(Request("screen.input", "t", "d"))
+        self.app_out.write(json.dumps({"answer": second, "decision": "allow"}).encode() + b"\n")
+        self.assertIs(self.link.result(second, 5), Decision.ALLOW)
 
     def test_other_requests_from_the_app_reach_the_engine(self) -> None:
         seen: list = []
@@ -914,6 +929,57 @@ class ReadTest(unittest.TestCase):
             self.executor._read_window = fails
             self.assertIn("could not be read", self.executor.run(
                 "screen.input", {"steps": [{"do": "key", "keys": "tab"}]})["payload"]["note"])
+
+    def test_a_window_that_cannot_be_read_comes_back_as_a_picture_without_asking(self) -> None:
+        sent: list[tuple] = []
+
+        def send_image(data, mime_type, message, chat):
+            sent.append((data, message, chat))
+            done = concurrent.futures.Future()
+            done.set_result({})
+            return done
+
+        asked: list[tuple] = []
+
+        def capture(monitor, window):
+            asked.append((monitor, window))
+            if window == "notas.txt - Notepad" and len(asked) == 3:
+                raise screen.CaptureError("minimized")
+            return screen.Capture(png=b"png", width=400, height=300, scale=0.5,
+                                  what=f"the window {window}" if window else "screen 1",
+                                  area={"x": 300, "y": 200, "width": 800, "height": 600})
+
+        steps = {"steps": [{"do": "key", "keys": "tab"}], "session_id": "side-1"}
+        self.executor._read_window = lambda window: self.reading(window, output="#\twhole\t3\n")    # sin elementos
+        self.executor.may_read_screen = lambda: True
+        self.executor.send_image, self.executor._capture = send_image, capture
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            # "Ver la pantalla" pregunta cada vez: nada de fotos por su cuenta.
+            self.assertIn("Use screen.capture", self.executor.run("screen.input", steps)["payload"]["screen"])
+            self.assertEqual(sent, [])
+            self.executor.may_send_screen = lambda: True
+            seen = self.executor.run("screen.input", steps)["payload"]
+            self.assertEqual((seen["picture"]["sent"], seen["picture"]["what"]), (True, "the window notas.txt - Notepad"))
+            self.assertIn("Do not call screen.capture", seen["note"])
+            self.assertNotIn("screen", seen)
+            (data, message, chat), = sent
+            self.assertEqual((data, chat), (b"png", "side-1"))
+            self.assertIn("right after your screen.input steps", message)
+            # Las coordenadas siguientes son de esa foto: (100, 50) en la foto es (500, 300) en la pantalla.
+            self.executor.run("screen.input", {"steps": [{"do": "click", "x": 100, "y": 50}]})
+            self.assertIn(("move", 500, 300), self.desktop.did)
+            # La ventana no se deja fotografiar: la pantalla entera.
+            self.assertEqual(self.executor.run("screen.input", steps)["payload"]["picture"]["what"], "screen 1")
+            self.assertEqual(asked[2:], [(None, "notas.txt - Notepad"), (None, None)])
+
+            def fails(window):
+                raise screen_text.ReadError("nope")
+            self.executor._read_window = fails              # ni siquiera se pudo leer: también foto
+            self.assertIn("picture", self.executor.run("screen.input", steps)["payload"])
+            self.executor._read_window = lambda window: self.reading(window)    # una ventana normal: texto, sin foto
+            before = len(sent)
+            self.assertIn("screen", self.executor.run("screen.input", steps)["payload"])
+            self.assertEqual(len(sent), before)
 
     def test_reading_follows_the_permission_to_see_the_screen(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="musewin-read-"))
@@ -1789,6 +1855,180 @@ class EditTest(unittest.TestCase):
         self.assertIs(approver.check("file.edit", params), Decision.AUTO)
         self.assertEqual(summary("file.edit", params), str(self.code))
         self.assertIn("file.edit", windows_guide())
+
+
+def chat_event(text: str, at_ms: int, device: str = "telefono-1", app: str | None = "com.muse.app",
+               message_id: str = "", reply_to: str = "", **extra) -> dict:
+    """Un ``message.user`` con la forma que manda Muse (vista en el historial real)."""
+    context = {"chat_id": "c", "chat_kind": "direct", "device_id": device, "event_kind": "message",
+               "originating_channel": "main", "require_mention": False}
+    context.update(extra.pop("context", {}))
+    metadata = {"client_device_id": device}
+    if app:
+        metadata["client_app_id"] = app
+    row = {"role": "user", "event_name": "message.user", "is_thread": False, "transcript_surface": "main_chat",
+           "visibility": "public", "display_text": text, "occurred_at_ms": at_ms,
+           "message_id": message_id or f"m{at_ms}", "reply_to_message_id": reply_to, "chat_context": context,
+           "payload": {"content": text, "role": "user", "metadata": metadata, "chat_context": context}}
+    row.update(extra)
+    return {"event": "message.user", "payload": row}
+
+
+def muse_event(at_ms: int, **extra) -> dict:
+    """Un mensaje de Muse en el chat principal."""
+    row = {"role": "assistant", "event_name": "message.assistant", "is_thread": False,
+           "transcript_surface": "main_chat", "display_text": "¿Me das permiso?", "occurred_at_ms": at_ms,
+           "message_id": f"a{at_ms}"}
+    row.update(extra)
+    return {"event": "message.assistant", "payload": row}
+
+
+class FakeAppLink:
+    """La app, para ``ChatApprovals``: en la ventana nadie responde."""
+
+    def __init__(self) -> None:
+        self.window: list[Request] = []
+
+    def ask(self, request: Request) -> Decision:
+        self.window.append(request)
+        return Decision.TIMEOUT
+
+
+class ChatApprovalTest(unittest.TestCase):
+    """El dueño responde a un permiso desde el chat, y solo él."""
+
+    NODE = "homelink-abc123"
+
+    def setUp(self) -> None:
+        self.link, self.on, self.now = FakeAppLink(), [True], [5000.0]
+        self.chat = ChatApprovals(self.link, lambda: self.on[0], self.NODE,
+                                  now=lambda: self.now[0], wall_ms=lambda: 1_000_000, retry_wait_s=0)
+        self.chat.recent = lambda: []
+        self.request = Request("screen.input", "Muse quiere usar el ratón y el teclado en tu PC:", "{}")
+        self.other = Request("system.run", "Muse quiere ejecutar este comando en tu PC:", "Get-Date", text="Get-Date")
+        self.chat.take(chat_event("abre el bloc de notas", 1_000_100))      # lo que el dueño pidió
+
+    def test_only_a_whole_yes_or_no_is_an_answer(self) -> None:
+        for text in ("sí", "Sí", " SI. ", "si!", "yes", "Permitir", "allow", "«sí»"):
+            self.assertIs(chat_approval.answer_in(text), Decision.ALLOW_CHAT, text)
+        for text in ("no", "No.", "NO", "denegar", "deny"):
+            self.assertIs(chat_approval.answer_in(text), Decision.DENY_CHAT, text)
+        for text in ("sí, hazlo", "no sé", "ok", "vale", "", "s", "sí sí", "claro que sí", None, 3, "sí" + " " * 40):
+            self.assertIsNone(chat_approval.answer_in(text), text)
+
+    def test_who_wrote_a_chat_message(self) -> None:
+        read = lambda event: chat_approval.read(event, self.NODE)      # noqa: E731
+        self.assertEqual(read(chat_event("sí", 5)).source, "owner")
+        self.assertEqual(read(chat_event("x", 5, device=self.NODE, app=None)).source, "pc")
+        self.assertEqual(read(chat_event("x", 5, device=self.NODE)).source, "pc")      # este PC nunca es el dueño
+        # Otro aparato del SDK, una llamada de voz, un hilo aparte, Muse y lo que no es un mensaje: nada.
+        self.assertIsNone(read(chat_event("sí", 5, device="homelink-otro", app=None)))
+        self.assertIsNone(read(chat_event("sí", 5, context={"device": "app-audio"})))
+        self.assertIsNone(read(chat_event("sí", 5, is_thread=True)))
+        self.assertIsNone(read(chat_event("sí", 5, transcript_surface="side_chat")))
+        self.assertIsNone(read(chat_event("sí", 5, role="assistant")))
+        self.assertIsNone(read(chat_event("sí", 5, occurred_at_ms="ahora")))
+        self.assertIsNone(read({"event": "message.assistant", "payload": chat_event("sí", 5)["payload"]}))
+        self.assertIsNone(read({"event": "message.user", "payload": "sí"}))
+        self.assertIsNone(read("sí"))
+        spoke = chat_approval.muse_spoke_at
+        self.assertEqual(spoke(muse_event(7)), 7)
+        for event in (chat_event("sí", 7), muse_event(7, is_thread=True), muse_event(7, role="user"),
+                      muse_event(7, transcript_surface="side_chat"), muse_event("7"), muse_event(True),
+                      {"event": "delta.text_append", "payload": muse_event(7)["payload"]}, None):
+            self.assertIsNone(spoke(event))
+
+    def test_muse_asks_and_the_owners_yes_lets_the_same_command_through_once(self) -> None:
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.assertEqual(self.link.window, [])                  # sin ventana y sin esperar: pregunta Muse
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # Muse insiste: sigue esperando
+        self.chat.take(chat_event("sí", 1_000_200))             # antes de que Muse preguntara: no es una respuesta
+        self.chat.take(muse_event(1_000_050))                   # un mensaje de Muse anterior a la negativa
+        self.chat.take(chat_event("sí", 1_000_250))
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.chat.take(muse_event(1_000_300))                   # Muse pregunta
+        self.chat.take(chat_event("sí", 1_000_299))                              # anterior a la pregunta
+        self.chat.take(chat_event("sí", 1_000_400, device="homelink-otro", app=None))    # otro aparato
+        self.chat.take(chat_event("sí", 1_000_400, device=self.NODE, app=None))          # este PC
+        self.chat.take(chat_event("sí", 1_000_400, context={"device": "app-audio"}))     # una llamada de voz
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.chat.take(chat_event("Sí.", 1_000_500))
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)        # el sí fue para aquello, no para esto
+        self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # vale una vez
+        self.chat.take(chat_event("Sí.", 1_000_500))            # el mismo sí, repetido, no vale para lo nuevo
+        self.chat.take(muse_event(1_000_300))
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.assertEqual(self.link.window, [])
+
+    def test_no_denies_and_one_answer_covers_everything_muse_was_refused(self) -> None:
+        self.chat.ask(self.request)
+        self.chat.ask(self.other)
+        self.chat.take(muse_event(1_000_300))
+        self.chat.take(muse_event(1_000_350))                   # Muse escribe dos mensajes
+        self.chat.take(chat_event("No", 1_000_400))
+        self.assertIs(self.chat.ask(self.request), Decision.DENY_CHAT)
+        self.assertIs(self.chat.ask(self.other), Decision.DENY_CHAT)
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)        # también vale una vez
+
+    def test_if_the_owner_writes_something_else_a_later_yes_is_not_for_this(self) -> None:
+        self.chat.ask(self.request)
+        self.chat.take(muse_event(1_000_300))
+        self.chat.take(chat_event("mejor dime qué tiempo hace", 1_000_400))
+        self.chat.take(muse_event(1_000_500))                   # "¿quieres que te lo mande cada día?"
+        self.chat.take(chat_event("sí", 1_000_600))
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # hay que volver a pedirlo
+        self.chat.take(muse_event(1_000_700))
+        self.chat.take(chat_event("sí", 1_000_800))
+        self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+
+    def test_off_never_for_administrator_and_without_a_connection(self) -> None:
+        self.on[0] = False
+        self.assertIs(self.chat.ask(self.request), Decision.TIMEOUT)
+        self.on[0] = True
+        self.assertIs(self.chat.ask(Request("system.admin", "t", "d")), Decision.TIMEOUT)
+        self.chat.recent = None                                 # sin conexión no se puede leer el chat
+        self.assertIs(self.chat.ask(self.request), Decision.TIMEOUT)
+        self.assertEqual(len(self.link.window), 3)              # la ventana de siempre
+
+    def test_an_answer_that_did_not_arrive_live_is_found_in_the_recent_chat(self) -> None:
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.chat.recent = lambda: [chat_event("sí", 1_000_400), muse_event(1_000_300),     # en cualquier orden
+                                    chat_event("abre el bloc de notas", 1_000_100), "ruido"]
+        self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+        self.chat.recent = lambda: 1 / 0                        # si el historial falla, se sigue esperando
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+
+    def test_with_nothing_seen_in_the_chat_an_old_yes_cannot_count(self) -> None:
+        chat = ChatApprovals(self.link, lambda: True, self.NODE, now=lambda: self.now[0],
+                             wall_ms=lambda: 1_000_000, retry_wait_s=0)
+        chat.recent = lambda: [muse_event(800_000), chat_event("sí", 810_000)]      # de hace más de dos minutos
+        self.assertIs(chat.ask(self.request), Decision.ASKED_CHAT)
+        self.assertIs(chat.ask(self.request), Decision.ASKED_CHAT)
+
+    def test_held_requests_and_answers_expire(self) -> None:
+        self.chat.ask(self.request)
+        self.chat.take(muse_event(1_000_300))
+        self.now[0] += chat_approval.QUESTION_S + 1
+        self.chat.take(chat_event("sí", 1_000_400))             # tarde
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.chat.take(muse_event(1_000_500))
+        self.chat.take(chat_event("sí", 1_000_600))
+        self.now[0] += chat_approval.GRANT_S + 1                # Muse no lo repitió a tiempo
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+
+    def test_the_approver_takes_chat_answers_and_never_remembers_them(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-chat-"))
+        rules = Rules(folder / "rules.json")
+        answers = [Decision.ASKED_CHAT, Decision.ALLOW_CHAT]
+        approver = Approver(lambda request: answers.pop(0), rules, Permissions(folder / "permissions.json"))
+        self.assertIs(approver.check("system.run", {"command": "Get-Date"}), Decision.ASKED_CHAT)
+        self.assertIs(approver.check("system.run", {"command": "Get-Date"}), Decision.ALLOW_CHAT)
+        self.assertTrue(Decision.ALLOW_CHAT.allowed)
+        self.assertFalse(Decision.DENY_CHAT.allowed or Decision.ASKED_CHAT.allowed)
+        self.assertEqual(rules.list(), [])
+        self.assertIn("exactly the same", service_win._REFUSALS[Decision.ASKED_CHAT])
 
 
 class TerminalScreenTest(unittest.TestCase):

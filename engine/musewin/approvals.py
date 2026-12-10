@@ -49,10 +49,13 @@ class Decision(enum.Enum):
     DENY = "deny"
     TIMEOUT = "timeout"
     OFF = "off"                 # ese tipo de comando está desactivado en la configuración
+    ALLOW_CHAT = "allow_chat"   # el dueño respondió «sí» desde el chat (``chat_approval``)
+    DENY_CHAT = "deny_chat"     # ... o «no»
+    ASKED_CHAT = "asked_chat"   # no se ejecuta aún: la pregunta está en el chat, esperando al dueño
 
     @property
     def allowed(self) -> bool:
-        return self in (Decision.ALLOW, Decision.ALLOW_ALWAYS, Decision.RULE, Decision.AUTO)
+        return self in (Decision.ALLOW, Decision.ALLOW_ALWAYS, Decision.RULE, Decision.AUTO, Decision.ALLOW_CHAT)
 
 
 @dataclass(frozen=True)

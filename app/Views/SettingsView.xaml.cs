@@ -30,9 +30,17 @@ public sealed partial class SettingsView : UserControl
         LanguageBox.SelectedItem = LanguageBox.Items.OfType<ComboBoxItem>()
             .First(item => (string)item.Tag == AppSettings.Language);
         _showing = false;
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
+        var assembly = Assembly.GetExecutingAssembly();
+        var version = assembly.GetName().Version?.ToString(3) ?? "";
+        var built = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(data => data.Key == "BuildTime")?.Value;
+        if (DateTimeOffset.TryParse(built, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var when))
+        {
+            version = Loc.T("{0} (compilada el {1})", version, Loc.DayAndTime(when));
+        }
         VersionText.Text = Loc.T("Muse para Windows {0}. App de la comunidad; no es un producto oficial de Meta.",
-            version?.ToString(3) ?? "");
+            version);
         engine.StatusChanged += ShowConnection;
         engine.SetupChanged += ShowConnection;
         ShowConnection();

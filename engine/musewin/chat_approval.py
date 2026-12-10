@@ -1,0 +1,264 @@
+"""Aprobar desde el chat, sin tener que estar en el PC.
+
+Con "Responder a los permisos desde el chat" encendido, lo que necesita
+permiso no abre la ventana de la app: quien pregunta es Muse, en el chat, con
+sus palabras y al momento, esté el dueño donde esté (el chat también está en
+la app del PC). Con el interruptor apagado, la ventana de siempre.
+
+1. El PC no ejecuta el comando y se lo devuelve a Muse enseguida, diciéndole
+   que le pida permiso al dueño en el chat.
+2. Muse se lo pide. El dueño responde «sí» o «no».
+3. El PC lee esa respuesta él mismo, del chat; no se fía de lo que Muse diga
+   que respondió el dueño.
+4. Muse repite el comando, exactamente el mismo, y el PC lo deja pasar una
+   vez, o lo niega.
+
+El PC no escribe nada en el chat. Lo que manda un aparato aparece como si lo
+hubiera escrito el dueño, y el servidor de Muse no lo entrega hasta que Muse
+acaba su turno (probado el 2026-12-10): una pregunta del PC llegaba tarde y
+no se entendía.
+
+Una respuesta solo cuenta si:
+
+- es un mensaje del dueño enviado desde la app de Muse (lleva el identificador
+  de esa app). Lo que manda este PC, u otro aparato conectado con el SDK, no
+  cuenta: Muse puede hacer que un aparato escriba en el chat;
+- es su primer mensaje después de que Muse hablara tras la negativa, según la
+  hora del servidor. Si el dueño escribe otra cosa, lo pendiente se olvida y
+  Muse tendrá que volver a pedirlo: un «sí» posterior responde a otra cosa;
+- el mensaje entero es «sí» o «no» (o yes, permitir, allow, denegar, deny).
+
+Qué se aprueba: el dueño lee lo que Muse le cuenta, no el comando. El «sí»
+vale para lo que el PC tenía pendiente, exacto, pero el PC no puede comprobar
+que Muse lo haya descrito bien. Por eso viene apagado, no vale para actuar
+como administrador, nunca guarda un "permitir siempre" y lo que se ejecutó
+queda en Actividad. También se apoya en que el servidor de Muse dice de verdad
+quién escribió cada mensaje, que desde aquí no es comprobable.
+
+En el registro queda qué pasó y cuándo, nunca el texto de ningún mensaje.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import threading
+import time
+import unicodedata
+from dataclasses import dataclass
+from typing import Callable
+
+from musewin.approvals import Decision, Request
+
+log = logging.getLogger(__name__)
+
+QUESTION_S = 15 * 60    # lo que una petición espera la respuesta del dueño
+GRANT_S = 10 * 60       # lo que vale un «sí» sin que Muse repita el comando
+RETRY_WAIT_S = 3.0      # Muse repite el comando nada más leer el «sí»: un momento para que llegue aquí también
+UNSEEN_MS = 120_000     # sin haber visto nada del chat, lo anterior a esto no puede ser la pregunta de Muse
+MAX_QUESTIONS = 8
+MAX_ANSWER_CHARS = 24
+# Como administrador se responde en el PC: el aviso de Windows solo se acepta allí.
+NEVER = frozenset({"system.admin"})
+
+_YES = frozenset({"si", "yes", "permitir", "allow"})
+_NO = frozenset({"no", "denegar", "deny"})
+_AROUND = " \t\r\n.!¡,;:\"'«»"
+
+
+def answer_in(text: object) -> Decision | None:
+    """«sí» o «no», si el mensaje entero es eso. Cualquier otra cosa es un mensaje para Muse."""
+    if not isinstance(text, str) or len(text) > MAX_ANSWER_CHARS:
+        return None
+    plain = "".join(char for char in unicodedata.normalize("NFD", text.casefold())
+                    if not unicodedata.combining(char)).strip(_AROUND)
+    if plain in _YES:
+        return Decision.ALLOW_CHAT
+    return Decision.DENY_CHAT if plain in _NO else None
+
+
+def _main_chat_row(event: object, name: str, role: str) -> dict | None:
+    if not isinstance(event, dict) or event.get("event") != name:
+        return None
+    row = event.get("payload")
+    if not isinstance(row, dict) or row.get("role") != role or row.get("is_thread"):
+        return None
+    return row if row.get("transcript_surface") in (None, "main_chat") else None
+
+
+@dataclass(frozen=True)
+class ChatMessage:
+    source: str             # "pc": lo mandó este PC; "owner": el dueño, desde la app de Muse
+    text: str
+    at_ms: int
+    message_id: str
+    reply_to: str
+
+
+def read(event: object, node_id: str) -> ChatMessage | None:
+    """Un mensaje del chat principal que cuenta aquí; None para todo lo demás."""
+    row = _main_chat_row(event, "message.user", "user")
+    if row is None:
+        return None
+    inner = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    context = row.get("chat_context") if isinstance(row.get("chat_context"), dict) else inner.get("chat_context")
+    if not isinstance(context, dict) or context.get("event_kind") not in (None, "message"):
+        return None
+    device, at_ms = context.get("device_id"), row.get("occurred_at_ms")
+    if not isinstance(device, str) or not device or isinstance(at_ms, bool) or not isinstance(at_ms, int):
+        return None
+    text = inner.get("content") if isinstance(inner.get("content"), str) else row.get("display_text")
+    if not isinstance(text, str):
+        return None
+    message_id, reply_to = row.get("message_id"), row.get("reply_to_message_id")
+    found = ChatMessage("pc", text, at_ms, message_id if isinstance(message_id, str) else "",
+                        reply_to if isinstance(reply_to, str) else "")
+    if device == node_id:
+        return found
+    metadata = inner.get("metadata") if isinstance(inner.get("metadata"), dict) else {}
+    app = metadata.get("client_app_id")
+    # Sin la marca de la app de Muse no es el dueño escribiendo: es una llamada de voz u otro aparato.
+    if not isinstance(app, str) or not app or context.get("device") is not None:
+        return None
+    return ChatMessage("owner", found.text, at_ms, found.message_id, found.reply_to)
+
+
+def muse_spoke_at(event: object) -> int | None:
+    """La hora del servidor de un mensaje de Muse en el chat principal; None para todo lo demás."""
+    row = _main_chat_row(event, "message.assistant", "assistant")
+    at_ms = row.get("occurred_at_ms") if row is not None else None
+    return at_ms if isinstance(at_ms, int) and not isinstance(at_ms, bool) else None
+
+
+def key_of(request: Request) -> str:
+    """Lo que identifica una petición: el «sí» vale para esta, exacta, y no para otra parecida."""
+    exact = "\0".join((request.command, request.detail, request.text, request.where, request.action))
+    return hashlib.sha256(exact.encode("utf-8", "replace")).hexdigest()
+
+
+class _Question:
+    def __init__(self, command: str, now: float, mark_ms: int) -> None:
+        self.command, self.made_at = command, now
+        self.mark_ms = mark_ms                  # hasta aquí, lo que hay en el chat es anterior a la negativa
+        self.asked_ms: int | None = None        # cuándo habló Muse después, según el servidor
+        self.decision: Decision | None = None
+        self.decided_at = 0.0
+
+
+class ChatApprovals:
+    """Hace de ``ask`` para ``Approver``: el chat si el dueño lo encendió, la ventana si no."""
+
+    def __init__(self, link, enabled: Callable[[], bool], node_id: str,
+                 now: Callable[[], float] = time.monotonic,
+                 wall_ms: Callable[[], int] = lambda: int(time.time() * 1000),
+                 retry_wait_s: float = RETRY_WAIT_S) -> None:
+        self._link, self._enabled, self._node_id = link, enabled, node_id
+        self._now, self._wall_ms, self._retry_wait_s = now, wall_ms, retry_wait_s
+        self._lock = threading.Lock()
+        self._questions: dict[str, _Question] = {}
+        self._last_ms: int | None = None        # la hora del servidor de lo último visto en el chat
+        # Los últimos mensajes del chat, con la forma de los eventos. None sin conexión: entonces
+        # no se puede leer la respuesta y solo queda la ventana. Lo pone el servicio.
+        self.recent: Callable[[], list] | None = None
+
+    def take(self, event: object) -> None:
+        """Cada evento del chat pasa por aquí. Nunca lanza."""
+        try:
+            row = event.get("payload") if isinstance(event, dict) else None
+            at_ms = row.get("occurred_at_ms") if isinstance(row, dict) else None
+            spoke, message = muse_spoke_at(event), read(event, self._node_id)
+            answered: list[_Question] = []
+            decision = None
+            with self._lock:
+                if isinstance(at_ms, int) and not isinstance(at_ms, bool):
+                    self._last_ms = at_ms if self._last_ms is None else max(self._last_ms, at_ms)
+                self._forget_old()
+                waiting = [(key, question) for key, question in self._questions.items() if question.decision is None]
+                if spoke is not None:
+                    for _, question in waiting:
+                        if spoke > question.mark_ms and (question.asked_ms is None or spoke < question.asked_ms):
+                            if question.asked_ms is None:
+                                log.info("chat approval: Muse has written in the chat since %s was held (%.0f s)",
+                                         question.command, self._now() - question.made_at)
+                            question.asked_ms = spoke
+                    return
+                if message is None or message.source != "owner":
+                    return
+                asked = [(key, question) for key, question in waiting
+                         if question.asked_ms is not None and message.at_ms > question.asked_ms]
+                if not asked:
+                    return
+                decision = answer_in(message.text)
+                for key, question in asked:
+                    if decision is None:        # el dueño habla de otra cosa: un «sí» posterior no es para esto
+                        del self._questions[key]
+                    else:
+                        question.decision, question.decided_at = decision, self._now()
+                        answered.append(question)
+            if decision is None:
+                log.info("chat approval: the owner wrote something else; %d held request(s) dropped", len(asked))
+                return
+            log.info("chat approval: the owner answered in the chat: %s for %s",
+                     decision.value, ", ".join(question.command for question in answered))
+        except Exception:
+            log.exception("chat approval: could not read a chat event")
+
+    def ask(self, request: Request) -> Decision:
+        if request.command in NEVER or not self._enabled():
+            return self._link.ask(request)
+        key = key_of(request)
+        with self._lock:
+            self._forget_old()
+            question = self._questions.get(key)
+        if question is not None and question.decision is None:
+            self._catch_up(question)
+        with self._lock:
+            question = self._questions.get(key)
+            if question is not None:
+                if question.decision is None:
+                    return Decision.ASKED_CHAT          # sigue esperando al dueño
+                del self._questions[key]                # la respuesta vale una vez
+                return question.decision
+        if self.recent is None:
+            return self._link.ask(request)              # sin conexión no se puede leer el chat
+        return self._hold(key, request)
+
+    def _hold(self, key: str, request: Request) -> Decision:
+        with self._lock:
+            while len(self._questions) >= MAX_QUESTIONS:
+                del self._questions[next(iter(self._questions))]
+            mark_ms = self._last_ms if self._last_ms is not None else self._wall_ms() - UNSEEN_MS
+            self._questions[key] = _Question(request.command, self._now(), mark_ms)
+        log.info("chat approval: %s held; Muse has been told to ask the owner in the chat", request.command)
+        return Decision.ASKED_CHAT
+
+    def _catch_up(self, question: _Question) -> None:
+        """Muse repite el comando: puede que el dueño ya respondiera y aquí aún no se sepa."""
+        # Los mensajes de Muse llegan en directo sin hora (visto el 2026-12-10): mientras no conste
+        # que Muse preguntó, esperar no sirve de nada y solo el historial lo dice.
+        deadline = time.monotonic() + self._retry_wait_s
+        while question.asked_ms is not None and question.decision is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        recent = self.recent
+        if question.decision is not None or recent is None:
+            return
+        try:
+            events = recent()
+        except Exception as exc:
+            log.info("chat approval: could not look at the recent chat: %s", type(exc).__name__)
+            return
+
+        def when(event: object) -> int:
+            row = event.get("payload") if isinstance(event, dict) else None
+            at_ms = row.get("occurred_at_ms") if isinstance(row, dict) else None
+            return at_ms if isinstance(at_ms, int) else 0
+
+        for event in sorted(events if isinstance(events, list) else [], key=when):
+            self.take(event)
+
+    def _forget_old(self) -> None:
+        now = self._now()
+        for key, question in list(self._questions.items()):
+            limit = (question.decided_at + GRANT_S) if question.decision is not None else (question.made_at + QUESTION_S)
+            if now > limit:
+                del self._questions[key]

@@ -19,7 +19,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, NoticeCard];
+        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, NoticeCard, ChatCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -102,6 +102,7 @@ public sealed partial class PermissionsView : UserControl
         {
             "ask" when card.AlwaysAsks => await ConfirmAdministrator(),
             "ask" when card.Command == "screen.input" && Saved(card) == "deny" => await ConfirmInput(),
+            "allow" when card.Command == "chat.approve" => await ConfirmChat(),
             "allow" when card.CanAsk => await ConfirmWithoutAsking(card),
             _ => true,
         };
@@ -128,6 +129,30 @@ public sealed partial class PermissionsView : UserControl
                     "programas, cambiar ajustes de Windows o tocar archivos de otras personas que lo usan.\n\n" +
                     "Nada se hará sin ti. Verás cada petición en una ventana de Muse y, si la aceptas, " +
                     "Windows te pedirá confirmación otra vez. Puedes apagarlo cuando quieras."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Activar"),
+            CloseButtonText = Loc.T("Dejarlo apagado"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    /// <summary>Responder por el chat es menos seguro que hacerlo en el PC: se explica antes de encenderlo.</summary>
+    private async Task<bool> ConfirmChat()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Responder a los permisos desde el chat?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "Cuando Muse necesite un permiso te lo pedirá él en el chat, al momento, y no saldrá la ventana del PC. " +
+                    "Si tu siguiente mensaje es «sí» o «no», valdrá como pulsar el botón.\n\n" +
+                    "Aprobarás lo que Muse te cuente, con sus palabras: la app no puede comprobar que lo describa " +
+                    "bien, así que es menos seguro que responder en el PC. Lo que se ejecute queda en Actividad. " +
+                    "No vale para actuar como administrador. Puedes apagarlo cuando quieras."),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Loc.T("Activar"),

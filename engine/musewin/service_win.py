@@ -31,6 +31,7 @@ from musegadget.service import Service
 from musewin import first_setup
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
+from musewin.chat_approval import ChatApprovals
 from musewin import sessions, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin.permissions import Permissions
@@ -44,8 +45,14 @@ GUIDE_FILE = Path(__file__).with_name("data") / "guide.md"
 
 _REFUSALS = {
     Decision.DENY: "the owner declined this command on the PC; do not retry it, ask them first",
-    Decision.TIMEOUT: "the owner did not answer the approval dialog on the PC in time; "
-                      "ask them to be at the PC and try again",
+    Decision.DENY_CHAT: "the owner answered no to this command from the chat; do not retry it, ask them first",
+    Decision.ASKED_CHAT: "not run yet: this needs the owner's permission, and they answer in the chat. Ask them for "
+                         "it now, in the chat, in their language and in plain words: say exactly what you want to "
+                         "do on their PC and why, hide nothing it does, and ask them to answer just yes or no. Then "
+                         "end your turn. The PC reads their answer in the chat itself, and only their very next "
+                         "message counts. After a yes, call this same command again with exactly the same "
+                         "parameters: the yes works once and only for what you were refused. After a no, do not retry.",
+    Decision.TIMEOUT: "the owner did not answer the approval request on the PC in time; ask them before you try again",
     Decision.OFF: "the owner has turned off this kind of action for Muse in the app on the PC "
                   "(Permisos); do not retry it, tell them in case they want to turn it on",
 }
@@ -128,6 +135,8 @@ class WindowsService(Service):
     on_status: Callable[[dict], None] | None = None
     # La conexión con Muse que está en uso, para lo que el PC le manda por su cuenta.
     live: object | None = None
+    # Las preguntas de permiso que también se hacen en el chat (``chat_approval``), si la app está.
+    chat_approvals: ChatApprovals | None = None
 
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse: se pregunta primero y se anota siempre. Nunca lanza."""
@@ -169,6 +178,15 @@ class WindowsService(Service):
 
         self.executor.send_image = send_image
         self.live = session
+        if self.chat_approvals is not None:
+            async def history() -> list:
+                reply = await session.request("GET", "/chat/history?limit=40", timeout=8)
+                result = reply.get("response", {}).get("result", {}) if isinstance(reply.get("response"), dict) else {}
+                rows = result.get("chat_events") if isinstance(result, dict) else None
+                return [{"event": row.get("event_name"), "payload": row}
+                        for row in rows or [] if isinstance(row, dict)]
+
+            self.chat_approvals.recent = lambda: asyncio.run_coroutine_threadsafe(history(), loop).result(10)
         # Sin app a la que avisar, no hace falta escuchar el chat.
         watcher = asyncio.ensure_future(self._watch_chat(session) if self.on_status is not None else asyncio.sleep(0))
         try:
@@ -176,6 +194,8 @@ class WindowsService(Service):
         finally:
             self.executor.send_image = None
             self.live = None
+            if self.chat_approvals is not None:
+                self.chat_approvals.recent = None
             announcer.cancel()
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
@@ -215,6 +235,8 @@ class WindowsService(Service):
                         payload = event.get("payload")
                         fields = sorted(str(key)[:30] for key in payload)[:24] if isinstance(payload, dict) else []
                         log.info("chat messages: first %r event, fields %s", name, fields)
+                    if self.chat_approvals is not None:
+                        self.chat_approvals.take(event)
                     text = news.take(event)
                     if text and self.on_status is not None:
                         log.info("chat messages: Muse wrote %d characters; the app is told", len(text))
@@ -351,17 +373,22 @@ def run(app: bool = False) -> int:
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny"
+    executor.may_send_screen = lambda: permissions.mode("screen.capture") == "allow"
     # El PC solo le escribe a Muse por su cuenta si el dueño lo deja.
     may_notify = lambda: permissions.mode("pc.notice") != "deny"     # noqa: E731
     executor.may_notify = may_notify
-    watcher = watches.Watcher(watches_dir(), watches.Probes(sessions_dir()), platform.node() or "PC")
+    probes = watches.Probes(sessions_dir())
+    watcher = watches.Watcher(watches_dir(), probes, platform.node() or "PC")
+    # Con la app, el dueño puede responder a los permisos desde el chat cuando no está en el PC.
+    chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id) if link else None
 
     async def main() -> None:
         service = WindowsService(
             identity=identity,
             executor=executor,
             sdk_token=sdk_token,
-            approver=Approver(link.ask if link else ask_with_dialog, rules, permissions),
+            approver=Approver(chat.ask if chat else ask_with_dialog, rules, permissions),
+            chat_approvals=chat,
             activity=ActivityLog(activity_log_path(),
                                  on_record=(lambda entry: send({"event": "activity", "entry": entry}))
                                  if send else None),

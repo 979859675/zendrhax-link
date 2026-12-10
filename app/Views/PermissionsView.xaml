@@ -88,6 +88,14 @@
                                      Glyph="&#xEA8F;"
                                      Header="Avisar a Muse de lo que pasa en el PC" />
 
+            <controls:PermissionCard x:Name="ChatCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="chat.approve"
+                                     Description="Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. No vale para actuar como administrador."
+                                     Glyph="&#xE8BD;"
+                                     Header="Responder a los permisos desde el chat" />
+
             <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Terminales que Muse tiene abiertas" />
             <TextBlock Margin="0,0,0,4"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"

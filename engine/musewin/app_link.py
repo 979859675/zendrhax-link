@@ -74,28 +74,56 @@ class AppLink:
         except (OSError, ValueError, TypeError) as exc:
             log.warning("could not reach the app: %s", type(exc).__name__)
 
+    @property
+    def ask_timeout_s(self) -> float:
+        return self._ask_timeout_s
+
     def ask(self, request: Request) -> Decision:
-        with self._lock:
-            if self._closed:
-                return Decision.DENY
-            self._next_id += 1
-            ask_id = str(self._next_id)
-            answered, slot = threading.Event(), []
-            self._waiting[ask_id] = (answered, slot)
-        self.send({
-            "event": "ask", "id": ask_id, "command": request.command, "title": request.title,
+        ask_id = self.begin(request)
+        if ask_id is None:
+            return Decision.DENY
+        decision = self.result(ask_id, self._ask_timeout_s)
+        self.end(ask_id, close=decision is None)
+        return Decision.TIMEOUT if decision is None else decision
+
+    def _fields(self, ask_id: str, request: Request) -> dict:
+        return {
+            "id": ask_id, "command": request.command, "title": request.title,
             "detail": request.detail, "can_remember": request.rule is not None,
             "text": request.text, "reason": request.reason, "where": request.where,
             "hints": list(request.hints), "action": request.action, "steps": list(request.steps),
             "timeout_s": int(self._ask_timeout_s),
-        })
-        in_time = answered.wait(self._ask_timeout_s)
+        }
+
+    def begin(self, request: Request) -> str | None:
+        """Abre la pregunta en la app. None si la app ya no está."""
+        with self._lock:
+            if self._closed:
+                return None
+            self._next_id += 1
+            ask_id = str(self._next_id)
+            answered, slot = threading.Event(), []
+            self._waiting[ask_id] = (answered, slot)
+        self.send({"event": "ask", **self._fields(ask_id, request)})
+        return ask_id
+
+    def result(self, ask_id: str, timeout: float) -> Decision | None:
+        """La respuesta de la app; None si en ese tiempo no la hubo. Con la app cerrada, denegado."""
+        with self._lock:
+            waiting = self._waiting.get(ask_id)
+        if waiting is None:
+            return Decision.DENY
+        answered, slot = waiting
+        if not answered.wait(timeout):
+            return None
+        return slot[0] if slot else Decision.DENY
+
+    def end(self, ask_id: str, close: bool = False) -> None:
+        """La pregunta ya no espera. ``close`` cierra su ventana: se respondió por otro lado o se acabó el tiempo."""
         with self._lock:
             self._waiting.pop(ask_id, None)
-        if not in_time:
+        if close:
             self.send({"event": "ask_closed", "id": ask_id})
-            return Decision.TIMEOUT
-        return slot[0] if slot else Decision.DENY
 
     def _read(self) -> None:
         try:

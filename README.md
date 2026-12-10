@@ -66,6 +66,7 @@ sustituye lo que depende de Linux:
 | `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
 | `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
 | `watches.py` | No sustituye nada: añade `muse-watch`, encargos para que el PC le escriba a Muse cuando ocurre algo |
+| `chat_approval.py` | No sustituye nada: si el dueño no está en el PC, Muse le pide el permiso en el chat y el motor lee su respuesta |
 | `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep` y `file.edit`: leer, buscar y cambiar archivos como un agente de código |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
@@ -185,6 +186,12 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
   corre como el dueño y también podría manejar ventanas o cambiar estos
   permisos; `screen.input` no añade ni quita nada a eso.
 
+Si la ventana que queda delante no se deja leer (menos de 3 elementos: juegos,
+vídeo, apps de Flutter como Zapeo), el motor manda una foto de esa ventana en
+vez de la lectura, sin que Muse la pida: un viaje menos por cada paso. Solo
+con "Ver la pantalla" encendido y sin preguntar; si pregunta cada vez, Muse
+tiene que pedir la foto con `screen.capture` como antes.
+
 ### Leer y buscar en archivos (`file.text`, `file.glob`, `file.grep`)
 
 `file.read` del SDK entrega bytes en base64, 64 KiB por llamada y desde una
@@ -291,6 +298,49 @@ Está pensada para quien no sabe leer un comando:
 - El comando exacto, entero, está en "Ver el comando exacto".
 - "No volver a preguntarme por esto mismo" guarda la regla de siempre (ese
   comando exacto en esa carpeta, o leer ese archivo).
+
+### Responder a los permisos desde el chat
+
+Quien le escribe a Muse desde el teléfono no puede pulsar "Permitir" en el
+PC. Con el interruptor "Responder a los permisos desde el chat" (Permisos;
+viene apagado), el permiso se lo pide Muse en el chat, con sus palabras, y
+el «sí» o «no» del dueño vale como el botón.
+
+1. Con el interruptor encendido no sale la ventana de permiso, esté el dueño
+   donde esté: el chat también está en la app del PC. Esperar primero a la
+   ventana se probó y hacía lenta cada pregunta.
+2. El motor no ejecuta el comando y se lo devuelve a Muse al momento
+   (`asked_chat`), diciéndole que le pida permiso al dueño en el chat.
+3. Muse se lo pide y el dueño responde. El motor lee esa respuesta él mismo,
+   del chat (`chat_approval.py`); no vale lo que Muse diga que respondió.
+4. Muse repite el comando, exactamente el mismo, y pasa una vez, o se niega.
+
+- **Quién responde.** Cada `message.user` del chat trae de qué aparato salió
+  (`chat_context.device_id`) y, si se escribió en la app de Muse,
+  `metadata.client_app_id`. Cuenta un mensaje escrito en la app de Muse, no
+  uno de este PC ni de otro aparato del SDK (Muse puede hacer que un aparato
+  escriba en el chat), cuyo texto entero sea «sí» o «no».
+- **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
+  hablara tras la negativa, según la hora del servidor. Si el dueño escribe
+  otra cosa, lo pendiente se olvida y Muse tiene que volver a pedirlo.
+- **Límites.** No vale para `system.admin` ni guarda "no volver a
+  preguntarme". Lo pendiente caduca a los 15 minutos y un «sí» sin usar, a
+  los 10. En Actividad queda como "Lo permitiste desde el chat".
+- **Qué se aprueba.** El dueño lee lo que Muse le cuenta, no el comando. El
+  «sí» vale para lo que el motor tenía pendiente, exacto, pero el motor no
+  puede comprobar que Muse lo haya descrito bien. También depende de que el
+  servidor de Muse diga de verdad quién escribió cada mensaje. Es menos
+  seguro que responder en el PC, y la app lo dice al encenderlo.
+- **Por qué no pregunta el PC.** Se probó (2026-12-10): lo que manda un
+  aparato sale en el chat como escrito por el dueño, y el servidor no lo
+  entrega hasta que Muse acaba su turno; la pregunta llegaba cuando el
+  comando ya había caducado.
+
+Estado (2026-12-10): probado con Muse de verdad (pidió permiso, el dueño
+respondió «sí» y el comando repetido se ejecutó). Los mensajes de Muse llegan
+en directo sin hora, así que la respuesta se confirma leyendo el historial
+cuando Muse repite el comando. Cada comando distinto necesita su «sí». El
+registro del motor (`chat approval: ...`) dice qué pasó en cada paso.
 
 ### Sesiones (`muse-session`)
 
@@ -442,7 +492,9 @@ la instalada.
 
     powershell -ExecutionPolicy Bypass -File installer/build.ps1
 
-Deja `dist/MuseWindows-Setup-<versión>.exe` (unos 70 MB). No descarga nada:
+Deja `dist/MuseWindows-Setup-<versión>.exe` (unos 70 MB). La versión es `0.1.N`: los dos
+primeros números salen de `app/MuseWindows.csproj` y `N` es el número de commits (uno más si hay
+cambios sin confirmar). Configuración enseña además cuándo se compiló. No descarga nada:
 publica la app con .NET incluido, copia el Python con el que se creó
 `engine/.venv` (sin pip, pruebas ni Tk), las bibliotecas que el motor usa, el
 motor y el SDK oficial, comprueba que el motor arranca con ese Python y

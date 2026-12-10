@@ -45,6 +45,23 @@ internal static class Strings
         ["Ver la pantalla"] = "See the screen",
         ["Leer un archivo"] = "Read a file",
         ["Cambiar un archivo"] = "Change a file",
+        ["Lo denegaste desde el chat"] = "You declined it from the chat",
+        ["Lo permitiste desde el chat"] = "You allowed it from the chat",
+        ["Espera tu respuesta en el chat"] = "Waiting for your answer in the chat",
+        ["Responder a los permisos desde el chat"] = "Answer permission requests from the chat",
+        ["Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. No vale para actuar como administrador."] =
+            "Muse asks you for permissions in the chat, instead of in a window on the PC, and you answer \u201Cyes\u201D or \u201Cno\u201D from wherever you are. It does not apply to acting as administrator.",
+        ["¿Responder a los permisos desde el chat?"] = "Answer permission requests from the chat?",
+        ["Cuando Muse necesite un permiso te lo pedirá él en el chat, al momento, y no saldrá la ventana del PC. " +
+         "Si tu siguiente mensaje es «sí» o «no», valdrá como pulsar el botón.\n\n" +
+         "Aprobarás lo que Muse te cuente, con sus palabras: la app no puede comprobar que lo describa " +
+         "bien, así que es menos seguro que responder en el PC. Lo que se ejecute queda en Actividad. " +
+         "No vale para actuar como administrador. Puedes apagarlo cuando quieras."] =
+            "When Muse needs a permission it will ask you in the chat, right away, and the window on the PC will not appear. " +
+            "If your next message is \u201Cyes\u201D or \u201Cno\u201D, it counts as pressing the button.\n\n" +
+            "You will be approving what Muse tells you, in its own words: the app cannot check that it describes " +
+            "it well, so this is less safe than answering at the PC. What runs is recorded in Activity. " +
+            "It does not apply to acting as administrator. You can turn it off whenever you want.",
         ["Terminal «{0}»"] = "Terminal \u201C{0}\u201D",
         ["Trabajo en segundo plano «{0}»"] = "Background job \u201C{0}\u201D",
         ["Sesión «{0}»"] = "Session \u201C{0}\u201D",
@@ -281,6 +298,7 @@ internal static class Strings
         ["Cerrar Muse por completo"] = "Quit Muse completely",
         ["Tu PC se desconecta de Muse hasta que vuelvas a abrir la app."] =
             "Your PC disconnects from Muse until you open the app again.",
+        ["{0} (compilada el {1})"] = "{0} (built {1})",
         ["Muse para Windows {0}. App de la comunidad; no es un producto oficial de Meta."] =
             "Muse for Windows {0}. A community app; not an official Meta product.",
 

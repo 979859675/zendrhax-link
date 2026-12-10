@@ -167,7 +167,17 @@ public sealed partial class MainWindow : Window
     {
         if (ReferenceEquals(args.InvokedItemContainer, ReloadItem))
         {
-            _web?.Reload();
+            // Recién creado, el navegador aún no está listo y recargar lanza: ya está cargando, no hay nada que hacer.
+            if (_web is { CoreWebView2: not null } web)
+            {
+                try
+                {
+                    web.Reload();
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                {
+                }
+            }
         }
     }
 
