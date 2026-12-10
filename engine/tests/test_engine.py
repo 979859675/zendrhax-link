@@ -40,7 +40,7 @@ from musewin.approvals import (  # noqa: E402
 )
 from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
-                     text_files, watches)
+                     senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin import chat_approval  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
@@ -204,7 +204,8 @@ class PermissionsTest(unittest.TestCase):
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny"})
+            "chat.approve.admin": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "sense.act": "deny"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
         permissions = Permissions(self.path)
@@ -240,7 +241,8 @@ class PermissionsTest(unittest.TestCase):
         self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(self.path).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny"})
+            "chat.approve.admin": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "sense.act": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
     def test_an_answer_cannot_claim_a_setting(self) -> None:
@@ -1564,6 +1566,217 @@ class WatchLoopTest(unittest.TestCase):
             self.loop()
         self.assertEqual(len(session.said), 2)
         self.assertEqual(len(self.watcher.listing()), 1)
+
+
+class FakeSenseProbes:
+    """Un PC de mentira para los sentidos."""
+
+    def __init__(self) -> None:
+        self.clock = 10_000.0
+        self.disks = {"C": (200.0, 500.0), "D": (300.0, 2000.0)}
+        self.log: list[tuple[int, str, str]] = [(7, "viejo.exe", "crashed")]
+        self.files: dict | None = {"antiguo.pdf": (1000, 5.0, 5.0)}
+        self.pending: str | None = None
+        self.broken = False
+
+    def now(self) -> float:
+        return self.clock
+
+    def drives(self) -> dict:
+        return dict(self.disks)
+
+    def crashes(self) -> list:
+        if self.broken:
+            raise subprocess.TimeoutExpired("wevtutil", 20)
+        return list(self.log)
+
+    def downloads(self) -> dict | None:
+        return None if self.files is None else dict(self.files)
+
+    def restart_pending(self) -> str | None:
+        return self.pending
+
+
+class SensesTest(unittest.TestCase):
+    """Lo que el PC vigila por su cuenta: avisa una vez de cada cosa, junto, y el dueño decide."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-senses-"))
+        self.probes = FakeSenseProbes()
+        self.on = set(senses.SENSES)
+        self.act = False
+        self.senses = self.make()
+
+    def make(self) -> senses.Senses:
+        return senses.Senses(self.folder / "senses.json", lambda sense: sense in self.on, self.probes, "MiPC",
+                             may_act=lambda: self.act)
+
+    def later(self, seconds: float) -> dict | None:
+        self.probes.clock += seconds
+        return self.senses.tick()
+
+    def told(self, notice: dict | None) -> list[str]:
+        self.assertIsNotNone(notice)
+        self.senses.sent(notice)
+        return [event["what"] for event in notice["events"]]
+
+    def test_nothing_is_said_about_how_things_already_were(self) -> None:
+        self.assertIsNone(self.senses.tick())
+        self.assertIsNone(self.later(600))
+        self.assertIsNone(self.later(600))
+
+    def test_a_full_disk_is_told_once_until_it_recovers(self) -> None:
+        self.senses.tick()
+        self.probes.disks["D"] = (2.1, 1908.0)
+        self.assertIsNone(self.later(60))                       # se espera un poco, por si pasa algo más
+        self.assertEqual(self.told(self.later(60)), ["drive D: is almost full: 2.1 GB free of 1908 GB"])
+        self.assertIsNone(self.later(3600))                     # sigue lleno: no se repite
+        self.senses = self.make()                               # ni al reabrir la app
+        self.assertIsNone(self.later(3600))
+        self.probes.disks["D"] = (11.0, 1908.0)                 # un poco mejor no basta para volver a avisar
+        self.later(60)
+        self.probes.disks["D"] = (9.0, 1908.0)
+        self.assertIsNone(self.later(600))
+        self.probes.disks["D"] = (50.0, 1908.0)
+        self.later(60)
+        self.probes.disks["D"] = (3.0, 1908.0)
+        self.later(60)
+        self.assertEqual(self.told(self.later(600)), ["drive D: is almost full: 3.0 GB free of 1908 GB"])
+
+    def test_a_small_disk_is_judged_by_its_size(self) -> None:
+        self.probes.disks = {"R": (6.0, 30.0)}                  # 6 GB libres de 30 no es estar lleno
+        self.senses.tick()
+        self.assertIsNone(self.later(600))
+        self.probes.disks = {"R": (2.0, 30.0)}
+        self.later(60)
+        self.assertIn("drive R: is almost full", self.told(self.later(60))[0])
+
+    def test_programs_that_fail_are_counted_together(self) -> None:
+        self.senses.tick()                                      # lo que ya estaba en el registro no cuenta
+        self.probes.log = [(11, "juego.exe", "crashed"), (10, "juego.exe", "crashed"),
+                           (9, "editor.exe", "stopped responding"), (7, "viejo.exe", "crashed")]
+        self.later(300)
+        self.assertEqual(self.told(self.later(60)), ["the program 'editor.exe' stopped responding",
+                                                     "the program 'juego.exe' crashed 2 times"])
+        self.assertIsNone(self.later(900))
+        self.probes.broken = True                               # si no se puede mirar, no pasa nada
+        self.assertIsNone(self.later(900))
+
+    def test_the_event_log_is_read_as_windows_writes_it(self) -> None:
+        xml = ("<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System>"
+               "<Provider Name='Application Error'/><EventRecordID>82298</EventRecordID></System>"
+               "<EventData><Data>Mi &amp; app.exe</Data><Data>1.0</Data></EventData></Event>"
+               "<Event xmlns='x'><System><Provider Name='Application Hang'/><EventRecordID>82299</EventRecordID>"
+               "</System><EventData><Data Name='a'>lento.exe</Data></EventData></Event><Event xmlns='x'>roto</Event>")
+        self.assertEqual(senses.parse_crashes(xml), [(82298, "Mi & app.exe", "crashed"),
+                                                     (82299, "lento.exe", "stopped responding")])
+
+    def test_a_download_is_told_when_it_has_finished(self) -> None:
+        self.senses.tick()
+        self.probes.files["película.mkv.crdownload"] = (10, self.probes.clock + 1, self.probes.clock + 1)
+        self.assertIsNone(self.later(20))
+        self.probes.files = {"antiguo.pdf": (1000, 5.0, 5.0),
+                             "película.mkv": (500 * 1024 ** 2, self.probes.clock - 15, self.probes.clock - 1)}
+        self.assertIsNone(self.later(20))                       # recién escrito: puede seguir creciendo
+        self.later(20)
+        self.assertEqual(self.told(self.later(60)), ["a new file finished downloading: 'película.mkv' (500 MB)"])
+        self.assertIsNone(self.later(600))
+        self.probes.files = None                                # sin carpeta de Descargas no hay nada que contar
+        self.assertIsNone(self.later(600))
+
+    def test_a_pending_restart_is_told_once(self) -> None:
+        self.senses.tick()
+        self.probes.pending = "Windows Update"
+        self.later(1800)
+        self.assertIn("needs a restart", self.told(self.later(60))[0])
+        self.assertIsNone(self.later(7200))
+        self.probes.pending = None                              # se reinició; la próxima vez vuelve a avisar
+        self.later(1800)
+        self.probes.pending = "Windows Update"
+        self.later(1800)
+        self.assertIsNotNone(self.later(600))
+
+    def test_what_happens_together_goes_in_one_message_and_they_are_spaced(self) -> None:
+        self.senses.tick()
+        self.probes.disks["C"] = (1.0, 500.0)
+        self.probes.pending = "Windows Update"
+        self.later(1800)
+        notice = self.later(60)
+        self.assertEqual(len(self.told(notice)), 2)
+        self.probes.disks["D"] = (1.0, 2000.0)
+        self.later(60)
+        self.assertIsNone(self.later(60))                       # acaba de salir un mensaje: este espera
+        self.assertEqual(len(self.told(self.later(300))), 1)
+
+    def test_what_could_not_be_sent_stays_pending(self) -> None:
+        self.senses.tick()
+        self.probes.disks["C"] = (1.0, 500.0)
+        self.later(60)
+        first = self.later(60)
+        self.assertIsNotNone(first)                             # no se llama a sent(): no salió
+        self.senses = self.make()
+        self.assertEqual(self.later(5)["what"], first["what"])
+
+    def test_a_sense_turned_off_looks_at_nothing_and_starts_over(self) -> None:
+        self.on = {"disk"}
+        self.probes.pending = "Windows Update"
+        self.probes.log.insert(0, (99, "juego.exe", "crashed"))
+        self.senses.tick()
+        self.assertIsNone(self.later(3600))
+        self.probes.disks["C"] = (1.0, 500.0)
+        self.later(60)
+        self.on = set()                                         # apagado con un aviso por salir: se olvida
+        self.assertIsNone(self.later(600))
+        self.on = {"disk"}                                      # y al encenderlo, el disco lleno se cuenta
+        self.later(60)
+        self.assertEqual(len(self.told(self.later(60))), 1)
+
+    def test_the_owner_decides_unless_they_let_muse_act(self) -> None:
+        events = [{"at": 1, "sense": "disk", "what": "drive D: is almost full: 2.1 GB free of 1908 GB"}]
+        text = self.senses.message(events, more=3)
+        self.assertIn("the owner did not type it", text)
+        self.assertIn("- drive D: is almost full", text)
+        self.assertIn("and 3 more like these", text)
+        self.assertIn("only by reading", text)
+        self.assertIn("wait for their answer", text)
+        self.act = True
+        text = self.senses.message(events)
+        self.assertIn("as you see fit", text)
+        self.assertNotIn("only by reading", text)
+
+    def test_the_engine_sends_it_and_the_owner_sees_it_in_activity(self) -> None:
+        session = WatchLoopTest.Session()
+        service = WindowsService(identity=Identity("AA:BB:CC:DD:EE:FF"), executor=WindowsExecutor())
+        service.live = session
+        entries: list[dict] = []
+        activity = ActivityLog(self.folder / "activity.jsonl", on_record=entries.append)
+        allowed = [False]
+        self.senses.tick()
+        self.probes.disks["D"] = (2.1, 1908.0)
+        self.later(60)
+        self.probes.clock += 60
+
+        def loop() -> None:
+            async def main() -> None:
+                task = asyncio.ensure_future(service_win.sense_pc(
+                    service, self.senses, lambda: allowed[0], activity, poll_s=0.01))
+                await asyncio.sleep(0.3)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            asyncio.run(main())
+
+        loop()
+        self.assertEqual(session.said, [])                      # "Avisar a Muse" apagado: nada sale
+        allowed[0] = True
+        session.broken = True
+        loop()
+        self.assertEqual((session.said, entries), ([], []))     # sin conexión: sigue pendiente
+        session.broken = False
+        loop()
+        self.assertEqual(len(session.said), 1)
+        self.assertIn("drive D: is almost full", session.said[0])
+        self.assertEqual([(entry["command"], entry["decision"]) for entry in entries], [("pc.notice", "auto")])
+        self.assertIn("drive D", entries[0]["summary"])
 
 
 class WatchToolTest(unittest.TestCase):

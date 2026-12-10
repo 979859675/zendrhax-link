@@ -19,15 +19,13 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, NoticeCard, ChatCard, ChatAdminCard];
+        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
         }
         RulesList.ItemsSource = engine.Rules;
         engine.Rules.CollectionChanged += (_, _) => ShowRulesHint();
-        WatchesList.ItemsSource = engine.Watches;
-        engine.Watches.CollectionChanged += (_, _) => ShowRulesHint();
         SessionsList.ItemsSource = engine.Sessions;
         engine.Sessions.CollectionChanged += (_, _) => ShowRulesHint();
         engine.PermissionsChanged += ShowModes;
@@ -69,7 +67,6 @@ public sealed partial class PermissionsView : UserControl
     private void ShowRulesHint()
     {
         NoRulesText.Visibility = _engine.Rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        NoWatchesText.Visibility = _engine.Watches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         NoSessionsText.Visibility = _engine.Sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -86,14 +83,6 @@ public sealed partial class PermissionsView : UserControl
         if ((sender as FrameworkElement)?.DataContext is MuseSession session)
         {
             _engine.StopSession(session.Name);
-        }
-    }
-
-    private void OnCancelWatch(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is Watch watch)
-        {
-            _engine.CancelWatch(watch);
         }
     }
 

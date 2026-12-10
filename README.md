@@ -1,9 +1,18 @@
 # Muse para Windows
 
 App de escritorio que convierte este PC en un dispositivo de Muse. Le hablas a
-Muse como siempre y Muse trabaja en el PC: lee y escribe archivos, ejecuta
-comandos y consulta el estado del equipo. Cada acción pide tu aprobación antes
-de ejecutarse.
+Muse como siempre, desde el móvil o desde la propia app, y Muse trabaja en el
+PC:
+
+- ejecuta comandos y mantiene terminales abiertas, también como administrador;
+- lee, busca y cambia archivos como un agente de código;
+- ve la pantalla (como foto o como texto) y usa el ratón y el teclado;
+- se entera de lo que pasa en el PC: lo que él encarga y lo que tú mandas
+  vigilar (discos, programas que fallan, descargas, reinicios pendientes).
+
+Tú decides qué puede hacer, con un interruptor por cada cosa: desactivado,
+preguntar cada vez (en una ventana del PC o en el chat) o sin preguntar. Todo
+lo que hace queda en Actividad.
 
 No reemplaza a Muse: Muse sigue siendo el agente. Esta app solo le da las
 herramientas del PC.
@@ -14,8 +23,8 @@ herramientas del PC.
    (Ajustes › Dispositivos, con "Allow community devices" activado). Ver
    "Emparejado" más abajo.
 2. Queda en la bandeja de Windows, conectada a tu Muse por una sesión cifrada.
-3. Cuando Muse necesita el PC, envía un comando. La app muestra el comando
-   exacto y espera a que lo permitas o lo deniegues.
+3. Cuando Muse necesita el PC, envía un comando. Según tus permisos, la app
+   lo ejecuta, lo rechaza o te pregunta antes, explicando qué quiere hacer.
 4. El resultado vuelve a Muse, que responde en el mismo chat.
 
 ## Partes
@@ -23,7 +32,9 @@ herramientas del PC.
 | Carpeta | Qué contiene | Tecnología |
 |---|---|---|
 | `engine/` | Dispositivo: emparejado, sesión con Muse, ejecución de comandos | Python, a partir del Linux Device SDK oficial |
-| `app/` | Ventana de chat (muse.ai incrustado), bandeja, aprobaciones, ajustes | C# + WinUI 3 |
+| `app/` | Ventana de chat (muse.ai incrustado), bandeja, aprobaciones, actividad, permisos, vigilancia y ajustes | C# + WinUI 3 |
+| `installer/` | Instalador para un PC sin nada: lleva la app, el motor y su Python | Inno Setup |
+| `docs/` | La guía de vinculación que la app muestra (`vincular.html`, `pairing.html`) | HTML |
 
 El motor parte del [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk)
 de Meta (Apache 2.0). Se reutiliza el emparejado, la sesión cifrada y el cliente
@@ -36,7 +47,7 @@ de Muse. Se adaptan a Windows tres piezas:
 Las aprobaciones se enganchan donde el ejemplo oficial `command_guard`
 intercepta cada comando (`Service.run_command`).
 
-## Uso del motor (prototipo)
+## Uso del motor
 
 Desde `engine/`, con las dependencias de `requirements.txt` instaladas:
 
@@ -66,6 +77,7 @@ sustituye lo que depende de Linux:
 | `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
 | `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
 | `watches.py` | No sustituye nada: añade `muse-watch`, encargos para que el PC le escriba a Muse cuando ocurre algo |
+| `senses.py` | No sustituye nada: lo que el PC vigila por su cuenta (discos, programas que fallan, descargas, reinicio pendiente) para contárselo a Muse |
 | `chat_approval.py` | No sustituye nada: si el dueño no está en el PC, Muse le pide el permiso en el chat y el motor lee su respuesta |
 | `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep` y `file.edit`: leer, buscar y cambiar archivos como un agente de código |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
@@ -275,9 +287,9 @@ dime si compiló").
   **sobreviven a cerrar la app**: un recordatorio para mañana sigue ahí. Un
   aviso que no puede salir (sin conexión) espera hasta un día.
 - **Control del dueño:** interruptor "Avisar a Muse de lo que pasa en el PC"
-  en Permisos (apagado: ni se crean ni se envían) y, debajo, la lista de lo
-  que Muse tiene encargado, con "Quitar". Cada aviso enviado queda en
-  Actividad.
+  en la página Vigilancia (apagado: ni se crean ni se envían) y, más abajo,
+  la lista de lo que Muse tiene encargado, con "Quitar". Cada aviso enviado
+  queda en Actividad.
 - Topes: 20 encargos, 20 avisos por hora y uno por minuto del mismo encargo.
 - `watches.py` es a la vez la herramienta (se ejecuta suelta con `python -I`,
   solo biblioteca estándar) y el vigilante que importa el motor, que mira
@@ -286,6 +298,48 @@ dime si compiló").
   unidades son `sec`, `min`, `h`, `day`.
 - Límite: con el PC apagado o suspendido no se mira nada; lo que tocaba
   entonces se avisa al volver, diciendo que llega tarde.
+
+### Lo que el PC vigila por su cuenta (`senses.py`)
+
+Con `muse-watch` Muse se entera de lo que él mismo encargó. Esto es lo otro:
+cosas que el dueño quiere tener vigiladas **siempre, sin que nadie las
+encargue**. Cuando pasa alguna, el motor se lo escribe a Muse y Muse se lo
+cuenta al dueño en el chat (y de ahí al aviso de Windows y al teléfono).
+
+| Interruptor (permiso) | Avisa cuando | Cada cuánto mira |
+|---|---|---|
+| Discos casi llenos (`sense.disk`) | a un disco fijo le quedan menos de 10 GB libres (o de la décima parte, si es pequeño) | 1 min |
+| Programas que fallan (`sense.crash`) | un programa se cierra por un error o deja de responder (registro de Windows, con `wevtutil`) | 5 min |
+| Descargas terminadas (`sense.downloads`) | termina de escribirse un archivo nuevo en la carpeta Descargas | 20 s |
+| Reinicio pendiente (`sense.restart`) | Windows necesita reiniciar para terminar una actualización | 30 min |
+
+- **El dueño decide.** El mensaje le dice a Muse que puede investigar, pero
+  solo leyendo, que cuente qué pasó y qué propone, y que espere la respuesta.
+  Con "Dejar que Muse actúe por su cuenta" (`sense.act`, apagado de fábrica y
+  con aviso al encenderlo) el mensaje le deja resolverlo él y contarlo después.
+- **Es una instrucción, no un candado:** el PC no distingue un comando que lee
+  de uno que cambia algo. Lo que Muse puede ejecutar lo siguen decidiendo los
+  permisos de siempre; con "Ejecutar comandos" en preguntar, nada se ejecuta
+  sin el dueño.
+- Todos vienen **apagados**, en la página Vigilancia, y necesitan "Avisar a
+  Muse de lo que pasa en el PC" encendido.
+- Al encender uno no se cuenta lo que ya había (fallos antiguos, archivos que
+  ya estaban), salvo lo que sigue siendo cierto: un disco que ya está casi
+  lleno o un reinicio ya pendiente se avisan una vez.
+- Cada cosa se avisa **una vez**: un disco no se repite hasta que se recupera
+  (un 20 % por encima del límite) y vuelve a bajar; el reinicio, hasta que se
+  hace y vuelve a hacer falta. Lo ya contado se guarda en
+  `%LOCALAPPDATA%\MuseWindows\senses.json` y no se repite al reabrir la app.
+- Lo que pasa junto sale en **un solo mensaje** (espera 45 s por si hay más),
+  con al menos 5 minutos entre dos mensajes y 6 por hora como mucho. Lo que no
+  puede salir (sin conexión) sigue pendiente.
+- Cada aviso enviado queda en Actividad. A Muse le llega el nombre del
+  programa o del archivo, no su contenido.
+- No se retiene nada mientras hay un juego a pantalla completa: una
+  notificación no interrumpe (Windows la guarda en el centro de
+  notificaciones) y, sin `sense.act`, Muse no toca nada.
+- Límites: cada aviso despierta a Muse y es un mensaje en el chat del dueño;
+  solo se vigila con la app abierta y la sesión iniciada.
 
 ### La ventana de permiso
 
@@ -459,7 +513,9 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\MuseWindows.exe
   sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
   pidió Muse y qué pasó, sin nombres técnicos), **Permisos** (un interruptor
   por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
-  confirmación; "Actuar como administrador" y "Usar el ratón y el teclado" vienen apagados) y **Configuración** (iniciar con Windows, seguir en segundo
+  confirmación; "Actuar como administrador" y "Usar el ratón y el teclado" vienen apagados; también las terminales que Muse
+  tiene abiertas y lo aceptado para siempre), **Vigilancia** (de qué se entera Muse sin que se lo digan: los
+  avisos del PC, lo que vigila por su cuenta y lo que Muse le tiene encargado) y **Configuración** (iniciar con Windows, seguir en segundo
   plano, avisos de mensajes, idioma, volver a conectar, token y vinculación, desvincular, cerrar Muse).
 - **Primeros pasos**: aparece sola en un PC sin configurar. Paso 1, guardar el
   token SDK (se pega en una casilla oculta; el motor lo valida y lo guarda, no
@@ -478,7 +534,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\MuseWindows.exe
 | `Program.cs`, `App.xaml.cs` | Arranque, una sola instancia, bandeja y ventanas de permiso |
 | `EngineClient.cs` | Proceso del motor y sus mensajes |
 | `MainWindow.xaml` | Barra de título, menú lateral y el chat |
-| `Views/` | Las páginas Primeros pasos, la guía de vinculación, Actividad, Permisos y Configuración |
+| `Views/` | Las páginas Primeros pasos, la guía de vinculación, Actividad, Permisos, Vigilancia y Configuración |
 | `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con sus interruptores) |
 | `AppSettings.cs` | Inicio con Windows, segundo plano, avisos e idioma |
 | `Loc.cs`, `Strings.En.cs` | El idioma: los textos se escriben en español y `Strings.En.cs` los traduce |
@@ -505,8 +561,7 @@ cambios sin confirmar). Configuración enseña además cuándo se compiló. No d
 publica la app con .NET incluido, copia el Python con el que se creó
 `engine/.venv` (sin pip, pruebas ni Tk), las bibliotecas que el motor usa, el
 motor y el SDK oficial, comprueba que el motor arranca con ese Python y
-compila `MuseWindows.iss` con Inno Setup 6. La versión sale de
-`app/MuseWindows.csproj`.
+compila `MuseWindows.iss` con Inno Setup 6.
 
 - Se instala para el usuario actual, sin administrador, en la carpeta
   `Programs/MuseWindows` de `%LOCALAPPDATA%`. Instalar encima actualiza.
@@ -611,7 +666,8 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 8. Más capacidades para Muse: terminal persistente y terminal de verdad
    (`muse-session`, `-Tty`), actuar
    como administrador, ver la pantalla (foto o lectura como texto), usar el
-   ratón y el teclado, avisos del PC a Muse (`muse-watch`) y leer y buscar en
+   ratón y el teclado, avisos del PC a Muse (`muse-watch` y lo que el PC
+   vigila por su cuenta) y leer y buscar en
    archivos (`file.text`, `file.glob`, `file.grep`) y cambiar un trozo de uno
    (`file.edit`). Hecho.
 

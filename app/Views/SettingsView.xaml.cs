@@ -40,7 +40,7 @@ public sealed partial class SettingsView : UserControl
             version = Loc.T("{0} (compilada el {1})", version, Loc.DayAndTime(when));
         }
         VersionText.Text = Loc.T("Muse para Windows {0}. App de la comunidad; no es un producto oficial de Meta.",
-            version);
+            version) + "\n" + Loc.T("Hecho por Zendrhax.");
         engine.StatusChanged += ShowConnection;
         engine.SetupChanged += ShowConnection;
         ShowConnection();

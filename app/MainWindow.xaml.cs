@@ -42,6 +42,7 @@ public sealed partial class MainWindow : Window
 
         ActivityPage.Initialize(engine);
         PermissionsPage.Initialize(engine);
+        WatchPage.Initialize(engine);
         SettingsPage.Initialize(engine);
         SetupPage.Initialize(engine);
         SetupPage.ChatRequested += () => Show("chat");
@@ -54,7 +55,7 @@ public sealed partial class MainWindow : Window
         Show("chat");
     }
 
-    /// <summary>Abre una página: "chat", "setup", "activity", "permissions" o "settings".</summary>
+    /// <summary>Abre una página: "chat", "setup", "activity", "permissions", "watch" o "settings".</summary>
     public void Show(string page)
     {
         if (page == "setup")
@@ -66,6 +67,7 @@ public sealed partial class MainWindow : Window
             "setup" => SetupItem,
             "activity" => ActivityItem,
             "permissions" => PermissionsItem,
+            "watch" => WatchItem,
             "settings" => SettingsItem,
             _ => ChatItem,
         };
@@ -130,6 +132,7 @@ public sealed partial class MainWindow : Window
         WebHost.Visibility = ShowIf(page == "chat");
         ActivityPage.Visibility = ShowIf(page == "activity");
         PermissionsPage.Visibility = ShowIf(page == "permissions");
+        WatchPage.Visibility = ShowIf(page == "watch");
         SettingsPage.Visibility = ShowIf(page == "settings");
         ReloadItem.Visibility = ShowIf(page == "chat");
         SetupPage.Visibility = ShowIf(page == "setup");

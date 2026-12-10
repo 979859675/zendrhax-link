@@ -1,0 +1,122 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MuseWindows.Views.WatchView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:MuseWindows"
+    xmlns:controls="using:MuseWindows.Controls">
+    <ScrollViewer>
+        <StackPanel MaxWidth="820" Padding="32,24,32,40" Spacing="8">
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Vigilancia" />
+            <TextBlock Margin="0,0,0,12"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="De qué se entera Muse sin que tú se lo digas. Él te lo cuenta; las decisiones son tuyas."
+                       TextWrapping="Wrap" />
+
+            <InfoBar x:Name="OfflineBar"
+                     Margin="0,0,0,8"
+                     IsClosable="False"
+                     IsOpen="False"
+                     Message="Podrás cambiar esto en cuanto la app termine de arrancar."
+                     Severity="Informational" />
+
+            <controls:PermissionCard x:Name="NoticeCard"
+                                     CanAsk="False"
+                                     Command="pc.notice"
+                                     Description="Muse puede dejarle encargos al PC: que le escriba cuando termine un trabajo, llegue una hora, aparezca un archivo o vuelvas al PC. Cada aviso es un mensaje en tu chat."
+                                     Glyph="&#xEA8F;"
+                                     Header="Avisar a Muse de lo que pasa en el PC" />
+
+            <controls:PermissionCard x:Name="ActCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="sense.act"
+                                     Description="Apagado, Muse solo investiga, te cuenta qué pasó y qué propone, y espera tu respuesta. Encendido, puede resolverlo él con lo que tengas permitido."
+                                     Glyph="&#xE945;"
+                                     Header="Dejar que Muse actúe por su cuenta" />
+            <InfoBar x:Name="ActingBar"
+                     IsClosable="False"
+                     IsOpen="False"
+                     Message="Muse puede cambiar cosas en este PC sin preguntarte cuando reciba un aviso de esta página."
+                     Severity="Warning" />
+
+            <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Lo que el PC vigila por su cuenta" />
+            <TextBlock Margin="0,0,0,4"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="Cuando pasa algo de lo que enciendas aquí, el PC se lo dice a Muse y Muse te lo cuenta en el chat. Necesita «Avisar a Muse de lo que pasa en el PC» encendido."
+                       TextWrapping="Wrap" />
+
+            <controls:PermissionCard x:Name="DiskCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="sense.disk"
+                                     Description="Cuando a un disco le quedan menos de 10 GB libres."
+                                     Glyph="&#xEDA2;"
+                                     Header="Discos casi llenos" />
+
+            <controls:PermissionCard x:Name="CrashCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="sense.crash"
+                                     Description="Cuando un programa se cierra por un error o deja de responder. Muse verá el nombre del programa."
+                                     Glyph="&#xE783;"
+                                     Header="Programas que fallan" />
+
+            <controls:PermissionCard x:Name="DownloadsCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="sense.downloads"
+                                     Description="Cuando termina de bajar un archivo en tu carpeta Descargas. Muse verá su nombre y su tamaño."
+                                     Glyph="&#xE896;"
+                                     Header="Descargas terminadas" />
+
+            <controls:PermissionCard x:Name="RestartCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="sense.restart"
+                                     Description="Cuando Windows necesita reiniciar para terminar una actualización."
+                                     Glyph="&#xE777;"
+                                     Header="Reinicio pendiente" />
+
+            <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Lo que Muse le ha encargado al PC" />
+            <TextBlock Margin="0,0,0,4"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="Cuando ocurra, el PC le escribirá a Muse en el chat. Puedes quitar cualquiera."
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="NoWatchesText" Text="Nada ahora mismo." />
+            <ItemsControl x:Name="WatchesList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="app:Watch">
+                        <Border Margin="0,0,0,4"
+                                Padding="16,12,12,12"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               IsTextSelectionEnabled="True"
+                                               MaxLines="4"
+                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                               Text="{x:Bind NoteText}"
+                                               TextTrimming="CharacterEllipsis"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Click="OnCancelWatch"
+                                        Content="Quitar" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

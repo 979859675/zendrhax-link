@@ -14,6 +14,12 @@ internal static class Strings
         ["Primeros pasos"] = "Getting started",
         ["Actividad"] = "Activity",
         ["Permisos"] = "Permissions",
+        ["Vigilancia"] = "Monitoring",
+        ["Muse puede cambiar cosas en este PC sin preguntarte cuando reciba un aviso de esta página."] =
+            "Muse can change things on this PC without asking you when it gets a notice from this page.",
+        ["De qué se entera Muse sin que tú se lo digas. Él te lo cuenta; las decisiones son tuyas."] =
+            "What Muse finds out without you telling it. It tells you; the decisions are yours.",
+        ["Podrás cambiar esto en cuanto la app termine de arrancar."] = "You can change this as soon as the app finishes starting.",
         ["Recargar Muse"] = "Reload Muse",
         ["Configuración"] = "Settings",
         ["Abrir Muse"] = "Open Muse",
@@ -51,6 +57,23 @@ internal static class Strings
         ["Responder a los permisos desde el chat"] = "Answer permission requests from the chat",
         ["Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. Para actuar como administrador hace falta además el interruptor de abajo."] =
             "Muse asks you for permissions in the chat, instead of in a window on the PC, and you answer \u201Cyes\u201D or \u201Cno\u201D from wherever you are. Acting as administrator also needs the switch below.",
+        ["Lo que el PC vigila por su cuenta"] = "What the PC watches by itself",
+        ["Cuando pasa algo de lo que enciendas aquí, el PC se lo dice a Muse y Muse te lo cuenta en el chat. Necesita «Avisar a Muse de lo que pasa en el PC» encendido."] = "When something you turn on here happens, the PC tells Muse and Muse tells you in the chat. It needs \u201CTell Muse what happens on the PC\u201D turned on.",
+        ["Discos casi llenos"] = "Drives almost full",
+        ["Cuando a un disco le quedan menos de 10 GB libres."] = "When a drive has less than 10 GB free.",
+        ["Programas que fallan"] = "Programs that fail",
+        ["Cuando un programa se cierra por un error o deja de responder. Muse verá el nombre del programa."] = "When a program closes because of an error or stops responding. Muse will see the program's name.",
+        ["Descargas terminadas"] = "Finished downloads",
+        ["Cuando termina de bajar un archivo en tu carpeta Descargas. Muse verá su nombre y su tamaño."] = "When a file finishes downloading into your Downloads folder. Muse will see its name and size.",
+        ["Reinicio pendiente"] = "Restart pending",
+        ["Cuando Windows necesita reiniciar para terminar una actualización."] = "When Windows needs a restart to finish an update.",
+        ["Dejar que Muse actúe por su cuenta"] = "Let Muse act by itself",
+        ["Apagado, Muse solo investiga, te cuenta qué pasó y qué propone, y espera tu respuesta. Encendido, puede resolverlo él con lo que tengas permitido."] = "Off, Muse only looks into it, tells you what happened and what it suggests, and waits for your answer. On, it can sort it out itself with whatever you have allowed.",
+        ["¿Dejar que Muse actúe por su cuenta?"] = "Let Muse act by itself?",
+        ["Con esto encendido, cuando el PC le avise de algo Muse podrá resolverlo sin preguntarte: cerrar programas, borrar o mover archivos, o lo que le dejen hacer tus permisos. Te contará después lo que hizo y quedará en Actividad.\n\n" +
+         "Solo afecta a los avisos de esta sección. Puedes apagarlo cuando quieras."] =
+            "With this on, when the PC tells it about something Muse can sort it out without asking you: close programs, delete or move files, or whatever your permissions let it do. It will tell you afterwards what it did, and it is recorded in Activity.\n\n" +
+            "It only affects the notices in this section. You can turn it off whenever you want.",
         ["Aprobar también administrador desde el chat"] = "Also approve administrator from the chat",
         ["Tu «sí» en el chat vale también para lo que Muse pida como administrador. Solo funciona con el interruptor de arriba y «Actuar como administrador» encendidos."] =
             "Your \u201Cyes\u201D in the chat also counts for what Muse asks to do as administrator. It only works with the switch above and \u201CAct as administrator\u201D turned on.",
@@ -313,6 +336,7 @@ internal static class Strings
         ["Tu PC se desconecta de Muse hasta que vuelvas a abrir la app."] =
             "Your PC disconnects from Muse until you open the app again.",
         ["{0} (compilada el {1})"] = "{0} (built {1})",
+        ["Hecho por Zendrhax."] = "Made by Zendrhax.",
         ["Muse para Windows {0}. App de la comunidad; no es un producto oficial de Meta."] =
             "Muse for Windows {0}. A community app; not an official Meta product.",
 

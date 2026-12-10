@@ -32,7 +32,7 @@ from musewin import first_setup
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
-from musewin import sessions, watches
+from musewin import senses, sessions, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin.permissions import Permissions
 
@@ -354,6 +354,54 @@ async def watch_pc(service: WindowsService, watcher: watches.Watcher, allowed: C
             log.exception("watching the PC failed")
 
 
+async def sense_pc(service: WindowsService, watching: senses.Senses, allowed: Callable[[], bool],
+                   activity: ActivityLog | None, poll_s: float = senses.POLL_S) -> None:
+    """Mira lo que el dueño mandó vigilar y se lo escribe a Muse cuando pasa algo.
+
+    Lo que no puede salir (sin conexión, o demasiados mensajes en una hora) espera
+    a la pasada siguiente: sigue pendiente hasta que sale.
+    """
+    recent: collections.deque[float] = collections.deque()
+    failing = False
+    while True:
+        await asyncio.sleep(poll_s)
+        try:
+            if not allowed():
+                continue
+            notice = await asyncio.to_thread(watching.tick)
+            session = service.live
+            if notice is None or session is None or not session.registered.is_set():
+                continue
+            now = time.monotonic()
+            while recent and now - recent[0] > 3600:
+                recent.popleft()
+            if len(recent) >= senses.MAX_PER_HOUR:
+                continue
+            try:
+                await session.send_chat(notice["text"])
+            except Exception as exc:
+                if not failing:
+                    log.warning("pc senses: the message could not be sent, will keep trying: %s", type(exc).__name__)
+                failing = True
+                continue
+            failing = False
+            recent.append(now)
+            await asyncio.to_thread(watching.sent, notice)
+            log.info("pc senses: told the Muse about %s",
+                     ", ".join(sorted({event["sense"] for event in notice["events"]})))
+            if activity is not None:
+                activity.record("pc.notice", {"what": notice["what"]}, Decision.AUTO, {"ok": True},
+                                int((time.monotonic() - now) * 1000))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("sensing the PC failed")
+
+
+def senses_path() -> Path:
+    return config.state_dir().parent / "senses.json"
+
+
 def run(app: bool = False) -> int:
     tls.client_context()
     mutex = _single_instance()
@@ -384,6 +432,10 @@ def run(app: bool = False) -> int:
     executor.may_notify = may_notify
     probes = watches.Probes(sessions_dir())
     watcher = watches.Watcher(watches_dir(), probes, platform.node() or "PC")
+    # Y lo que el dueño mandó vigilar siempre: Muse lo cuenta; solo actúa si el dueño lo encendió.
+    watching = senses.Senses(senses_path(), lambda sense: permissions.mode("sense." + sense) == "allow",
+                             pc_name=platform.node() or "PC",
+                             may_act=lambda: permissions.mode("sense.act") == "allow")
     # Con la app, el dueño puede responder a los permisos desde el chat cuando no está en el PC.
     chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id,
                          admin=lambda: permissions.mode("chat.approve.admin") == "allow") if link else None
@@ -452,7 +504,8 @@ def run(app: bool = False) -> int:
             link.send({"event": "watches", "watches": watcher.listing()})
             link.start()
         activity = service.activity
-        tasks = [asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send))]
+        tasks = [asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
+                 asyncio.ensure_future(sense_pc(service, watching, may_notify, activity))]
         if send is not None:
             tasks.append(asyncio.ensure_future(watch_sessions(send)))
         try:

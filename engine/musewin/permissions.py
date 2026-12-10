@@ -39,11 +39,19 @@ MODES = {
     # Y que eso valga también para system.admin. Aparte, porque un «sí» en el chat a lo que Muse
     # cuenta es entonces lo único que hay entre él y el sistema entero donde Windows no avisa.
     "chat.approve.admin": (ALLOW, DENY),
+    # Lo que el PC vigila por su cuenta para contárselo a Muse (senses.py), cada cosa con su interruptor.
+    "sense.disk": (ALLOW, DENY),
+    "sense.crash": (ALLOW, DENY),
+    "sense.downloads": (ALLOW, DENY),
+    "sense.restart": (ALLOW, DENY),
+    # Y si ante esos avisos Muse puede arreglarlo él, en vez de contarlo y esperar al dueño.
+    "sense.act": (ALLOW, DENY),
 }
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
     "device.health": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
     "chat.approve.admin": DENY,
+    "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
 }
 
 
