@@ -8,14 +8,18 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import concurrent.futures
 import hashlib
 import json
 import os
+import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -28,11 +32,13 @@ sys.path.insert(0, str(ENGINE.parent / "vendor" / "muse-gadget-sdk" / "linux" / 
 
 import musewin  # noqa: E402,F401
 from musewin.app_link import AppLink  # noqa: E402
-from musewin.approvals import ActivityLog, Approver, Decision, Request, Rules, trimmed  # noqa: E402
+from musewin.approvals import (  # noqa: E402
+    ActivityLog, Approver, Decision, Request, Rules, hints, presentation, summary, trimmed,
+)
 from musewin.executor_win import WindowsExecutor  # noqa: E402
-from musewin import first_setup  # noqa: E402
+from musewin import elevated, first_setup, screen, sessions  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
-from musewin.service_win import WindowsService, windows_guide  # noqa: E402
+from musewin.service_win import ChatNews, WindowsService, windows_guide  # noqa: E402
 
 from musegadget import config, muse_api  # noqa: E402
 from musegadget.identity import Identity  # noqa: E402
@@ -130,7 +136,7 @@ class ExecutorTest(unittest.TestCase):
 
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
-        self.assertEqual(sorted(specs), ["device.health", "file.read", "file.write", "system.run"])
+        self.assertEqual(sorted(specs), ["device.health", "file.read", "file.write", "screen.capture", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 
@@ -189,7 +195,7 @@ class PermissionsTest(unittest.TestCase):
 
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "file.read": "ask", "file.write": "ask", "device.health": "allow"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "file.read": "ask", "file.write": "ask", "device.health": "allow"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
         permissions = Permissions(self.path)
@@ -224,7 +230,7 @@ class PermissionsTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "file.read": "ask", "file.write": "allow", "device.health": "allow"})
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "file.read": "ask", "file.write": "allow", "device.health": "allow"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
     def test_an_answer_cannot_claim_a_setting(self) -> None:
@@ -462,6 +468,374 @@ class FirstSetupTest(unittest.TestCase):
     def test_a_damaged_token_file_counts_as_no_token(self) -> None:
         self.file.write_text("esto no es un token\n", encoding="utf-8")
         self.assertFalse(first_setup.state(IDENTITY)["has_token"])
+
+
+class AdminTest(unittest.TestCase):
+    """``system.admin``: apagado de fábrica, siempre con pregunta, y el aviso de Windows aparte."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-admin-"))
+        self.permissions = Permissions(self.folder / "permissions.json")
+        self.asker = Asker()
+        self.approver = Approver(self.asker, Rules(self.folder / "rules.json"), self.permissions)
+        self.executor = WindowsExecutor()
+        # El mismo lanzamiento que en la app, sin elevar: en las pruebas nadie acepta el aviso.
+        patcher = mock.patch.object(
+            WindowsExecutor, "_elevate",
+            lambda executor, command, cwd, timeout_s: elevated.run(
+                command, cwd, timeout_s, executor.shell, verb="open"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_it_is_off_until_the_owner_turns_it_on(self) -> None:
+        self.assertEqual(self.permissions.mode("system.admin"), "deny")
+        self.assertIs(self.approver.check("system.admin", {"command": "whoami"}), Decision.OFF)
+        self.assertEqual(self.asker.asked, [])
+
+    def test_it_can_never_run_without_asking(self) -> None:
+        self.assertFalse(self.permissions.set("system.admin", "allow"))
+        self.assertTrue(self.permissions.set("system.admin", "ask"))
+        self.assertEqual(Permissions(self.folder / "permissions.json").mode("system.admin"), "ask")
+
+    def test_every_command_is_asked_and_none_is_remembered(self) -> None:
+        self.permissions.set("system.admin", "ask")
+        self.asker.answer = Decision.ALLOW_ALWAYS
+        for _ in range(2):
+            self.assertIs(self.approver.check("system.admin", {"command": "whoami"}), Decision.ALLOW)
+        self.assertEqual(len(self.asker.requests), 2)
+        request = self.asker.requests[0]
+        self.assertIn("como administrador", request.title)
+        self.assertIsNone(request.rule)
+
+    def test_muse_learns_the_command_and_to_explain_itself(self) -> None:
+        specs = self.executor.specs(node_id="n", display_name="PC")
+        self.assertIn("administrator", specs["system.admin"]["description"])
+        for name in ("system.run", "system.admin"):
+            self.assertIn("reason", specs[name]["optional"])
+            self.assertIn("cwd", specs[name]["optional"])
+
+    def test_runs_the_command_and_returns_its_output(self) -> None:
+        result = self.executor.run("system.admin", {
+            "command": "'ñandú €'; [Console]::Error.WriteLine('aviso'); exit 4", "cwd": str(self.folder)})
+        self.assertTrue(result["ok"], result)
+        payload = result["payload"]
+        self.assertEqual(payload["stdout"].strip(), "ñandú €")
+        self.assertEqual((payload["stderr"].strip(), payload["exit_code"]), ("aviso", 4))
+        self.assertFalse(payload["elevated"])       # en la prueba no se eleva
+
+    def test_the_command_does_not_see_the_engine_or_its_sessions(self) -> None:
+        with mock.patch.dict(os.environ, {"MUSEGADGET_SDK_TOKEN": "mgst_prueba", "MUSEWIN_X": "1"}):
+            result = self.executor.run("system.admin", {
+                "command": "@(Get-ChildItem Env:MUSEGADGET_*, Env:MUSEWIN_*).Count; "
+                           "[bool](Get-Command muse-session -ErrorAction SilentlyContinue)"})
+        self.assertEqual(result["payload"]["stdout"].split(), ["0", "False"])
+
+    def test_a_command_that_takes_too_long_is_stopped(self) -> None:
+        result = self.executor.run("system.admin", {"command": "Start-Sleep 30; 'tarde'", "timeout_ms": 1500})
+        self.assertTrue(result["payload"]["timed_out"])
+        self.assertNotIn("tarde", result["payload"]["stdout"])
+
+    def test_declining_the_windows_prompt_is_an_error_muse_can_read(self) -> None:
+        with mock.patch.object(WindowsExecutor, "_elevate", side_effect=elevated.Declined()):
+            result = self.executor.run("system.admin", {"command": "whoami"})
+        self.assertFalse(result["ok"])
+        self.assertIn("declined the Windows administrator prompt", result["error"])
+
+    def test_a_long_command_is_refused_before_any_prompt(self) -> None:
+        result = self.executor.run("system.admin", {"command": "'x' # " + "a" * elevated.MAX_COMMAND_CHARS})
+        self.assertFalse(result["ok"])
+        self.assertIn("6000 characters", result["error"])
+
+
+class ScreenTest(unittest.TestCase):
+    """``screen.capture``: una foto de la pantalla que le llega a Muse como mensaje con imagen."""
+
+    def setUp(self) -> None:
+        self.executor = WindowsExecutor()
+        self.sent: list[tuple] = []
+
+        def send_image(data, mime_type, message, chat):
+            self.sent.append((data, mime_type, message, chat))
+            done = concurrent.futures.Future()
+            done.set_result({"message_id": "m1"})
+            return done
+
+        self.executor.send_image = send_image
+
+    def test_a_png_holds_the_pixels_it_was_given(self) -> None:
+        # Dos píxeles BGRA: rojo y azul.
+        png = screen.encode_png(bytes([0, 0, 255, 0, 255, 0, 0, 0]), 2, 1)
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", png[16:24]), (2, 1))
+        start = png.index(b"IDAT") + 4
+        length = struct.unpack(">I", png[start - 8:start - 4])[0]
+        self.assertEqual(zlib.decompress(png[start:start + length]), bytes([0, 255, 0, 0, 0, 0, 255]))
+
+    def test_the_screen_is_captured_and_sent_to_muse(self) -> None:
+        result = self.executor.run("screen.capture", {"note": "is  the build\ndone?"})
+        self.assertTrue(result["ok"], result)
+        payload = result["payload"]
+        self.assertTrue(payload["sent"])
+        self.assertLessEqual(max(payload["width"], payload["height"]), screen.MAX_EDGE)
+        self.assertIsInstance(payload["windows"], list)
+        (data, mime_type, message, chat), = self.sent
+        self.assertEqual((data[:8], mime_type, chat), (b"\x89PNG\r\n\x1a\n", "image/png", None))
+        self.assertLessEqual(len(data), screen.MAX_BYTES)
+        self.assertEqual(struct.unpack(">II", data[16:24]), (payload["width"], payload["height"]))
+        self.assertIn("Your note: is the build done?", message)
+
+    def test_the_picture_goes_to_the_side_chat_that_asked(self) -> None:
+        self.executor.run("screen.capture", {"session_id": "side-1"})
+        self.assertEqual(self.sent[0][3], "side-1")
+
+    def test_a_slow_acknowledgement_does_not_hold_the_command(self) -> None:
+        pending = concurrent.futures.Future()
+        self.executor.send_image = lambda *_: pending
+        with mock.patch("musewin.executor_win.SEND_IMAGE_WAIT_S", 0.2):
+            result = self.executor.run("screen.capture", {})
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(result["payload"]["sent"])
+        self.assertIn("on its way", result["payload"]["note"])
+
+    def test_problems_are_told_to_muse(self) -> None:
+        self.assertIn("no screen 9", self.executor.run("screen.capture", {"monitor": 9})["error"])
+        self.assertIn("no open window", self.executor.run("screen.capture", {"window": "no-such-window-xyz"})["error"])
+        self.assertIn("whole number", self.executor.run("screen.capture", {"monitor": "1"})["error"])
+        self.assertEqual(self.sent, [])
+        failing = concurrent.futures.Future()
+        failing.set_exception(ConnectionError("gone"))
+        self.executor.send_image = lambda *_: failing
+        self.assertIn("did not take it", self.executor.run("screen.capture", {})["error"])
+        self.executor.send_image = None
+        self.assertIn("not connected", self.executor.run("screen.capture", {})["error"])
+
+    def test_the_owner_is_asked_in_plain_words(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-screen-"))
+        permissions = Permissions(folder / "permissions.json")
+        self.assertEqual(permissions.mode("screen.capture"), "ask")
+        asker = Asker()
+        approver = Approver(asker, Rules(folder / "rules.json"), permissions)
+        self.assertIs(approver.check("screen.capture", {"window": "Chrome", "note": "see the error"}), Decision.ALLOW)
+        request = asker.requests[0]
+        self.assertEqual((request.action, request.text, request.reason), ("window", "Chrome", "see the error"))
+        self.assertIsNone(request.rule)       # cada foto es distinta: no hay «no volver a preguntar»
+        self.assertTrue(request.hints)
+        self.assertEqual(presentation("screen.capture", {"monitor": 0})["action"], "all")
+        self.assertEqual(presentation("screen.capture", {"monitor": 2}), {
+            **presentation("screen.capture", {}), "text": "2"})
+        self.assertEqual(summary("screen.capture", {"window": "Chrome"}), "window: Chrome")
+        self.assertEqual(summary("screen.capture", {}), "screen 1")
+
+    def test_muse_is_told_how_to_use_it(self) -> None:
+        spec = self.executor.specs(node_id="n", display_name="PC")["screen.capture"]
+        self.assertIn("image message", spec["description"])
+        self.assertEqual(sorted(spec["optional"]), ["monitor", "note", "reason", "session_id", "window"])
+        self.assertIn("screen.capture", windows_guide())
+
+
+class ChatNewsTest(unittest.TestCase):
+    """Lo que la app notifica: cada mensaje nuevo de Muse, una vez."""
+
+    def setUp(self) -> None:
+        self.clock = 100.0
+        self.news = ChatNews(now=lambda: self.clock)
+        self.clock += 10
+
+    @staticmethod
+    def event(name: str, message_id: str, **payload) -> dict:
+        return {"type": "event", "event": name, "payload": {"message_id": message_id, **payload}}
+
+    def test_a_reply_is_told_once(self) -> None:
+        self.assertIsNone(self.news.take(self.event("delta.text_append", "r1", text="Fo")))
+        self.assertEqual(self.news.take(self.event("delta.message_done", "r1", display_text=" Four.\n")), "Four.")
+        self.assertIsNone(self.news.take(self.event("message.assistant", "r1", display_text="Four.")))
+        self.assertEqual(self.news.take(self.event("message.assistant", "r2", display_text="More.")), "More.")
+
+    def test_what_is_not_a_finished_reply_is_skipped(self) -> None:
+        self.assertIsNone(self.news.take(self.event("message.user", "u1", display_text="hola")))
+        self.assertIsNone(self.news.take(self.event("message.assistant", "u2", role="user", display_text="hola")))
+        self.assertIsNone(self.news.take(self.event("message.assistant", "r1", display_text="…", display_text_ready=False)))
+        self.assertIsNone(self.news.take(self.event("message.assistant", "r3", display_text="  ")))
+        self.assertIsNone(self.news.take({"type": "event", "event": "message.assistant", "payload": "x"}))
+        self.assertEqual(self.news.take(self.event("message.assistant", "r1", display_text="Listo.")), "Listo.")
+
+    def test_what_muse_repeats_on_subscribing_is_not_news(self) -> None:
+        news = ChatNews(now=lambda: self.clock)
+        self.assertIsNone(news.take(self.event("message.assistant", "old", display_text="Ayer")))
+        self.clock += 10
+        self.assertIsNone(news.take(self.event("message.assistant", "old", display_text="Ayer")))
+        self.assertEqual(news.take(self.event("message.assistant", "new", display_text="Hoy")), "Hoy")
+
+    def test_long_messages_are_cut(self) -> None:
+        text = self.news.take(self.event("message.assistant", "r1", display_text="a" * 1000))
+        self.assertEqual(len(text), 400)
+        self.assertTrue(text.endswith("…"))
+
+
+class PresentationTest(unittest.TestCase):
+    """Lo que la ventana de permiso le cuenta a alguien que no sabe leer un comando."""
+
+    def test_the_reason_muse_gives_travels_clean_and_short(self) -> None:
+        shown = presentation("system.run", {
+            "command": "Get-ChildItem", "cwd": "C:/Fotos",
+            "reason": "  Ver qué fotos\n hay en la carpeta.  " + "x" * 500})
+        self.assertTrue(shown["reason"].startswith("Ver qué fotos hay en la carpeta. x"))
+        self.assertEqual(len(shown["reason"]), 300)
+        self.assertEqual((shown["text"], shown["where"]), ("Get-ChildItem", "C:/Fotos"))
+
+    def test_a_reason_that_is_not_text_is_ignored(self) -> None:
+        self.assertEqual(presentation("system.run", {"command": "x", "reason": {"a": 1}})["reason"], "")
+
+    def test_what_a_command_can_do_is_said_in_plain_words(self) -> None:
+        cases = {
+            "Remove-Item C:/tmp/a.txt": "Borra archivos o carpetas",
+            "del viejo.txt": "Borra archivos o carpetas",
+            "winget install Git.Git": "Instala o quita programas",
+            "pip install requests": "Instala o quita programas",
+            "Invoke-WebRequest https://example.com -OutFile a.zip": "Se conecta a internet o descarga algo",
+            "Set-ItemProperty HKCU:/Software/X -Name a -Value 1": "Cambia la configuración de Windows",
+            "Stop-Process -Name notepad": "Cierra programas o apaga el equipo",
+            "Copy-Item a.txt b.txt": "Crea, mueve o cambia archivos",
+            "Start-Process notepad": "Abre un programa o una ventana",
+            "muse-session send obra 'npm test'": "Usa una terminal que sigue abierta en segundo plano",
+        }
+        for command, expected in cases.items():
+            self.assertIn(expected, hints(command), command)
+        self.assertTrue(any("no se puede saber" in hint for hint in hints("powershell -enc SQBFAFgA")))
+        self.assertTrue(any("no se puede saber" in hint for hint in hints("iex (irm https://example.com)")))
+
+    def test_a_plain_command_gets_no_warning(self) -> None:
+        self.assertEqual(hints("Get-ChildItem | Sort-Object Length"), ())
+        self.assertEqual(hints("Get-Date -Format yyyy"), ())
+
+    def test_saving_a_file_says_whether_it_replaces_one(self) -> None:
+        existing = Path(tempfile.mkdtemp(prefix="musewin-pres-")) / "nota.txt"
+        existing.write_text("x", encoding="utf-8")
+        self.assertEqual(presentation("file.write", {"path": str(existing)})["action"], "overwrite")
+        self.assertEqual(presentation("file.write", {"path": str(existing) + ".nuevo"})["action"], "create")
+        self.assertEqual(presentation("file.read", {"path": str(existing)}),
+                         {"text": str(existing), "action": ""})
+
+    def test_the_app_receives_it_with_the_question(self) -> None:
+        asker = Asker()
+        approver = Approver(asker, None, None)
+        approver.check("system.run", {"command": "Remove-Item a.txt", "reason": "Quitar un archivo viejo."})
+        request = asker.requests[0]
+        self.assertEqual(request.reason, "Quitar un archivo viejo.")
+        self.assertEqual(request.hints, ("Borra archivos o carpetas",))
+        self.assertEqual(request.text, "Remove-Item a.txt")
+
+
+class SessionsTest(unittest.TestCase):
+    """``muse-session`` tal como lo usa Muse: dentro de un ``system.run``, con PowerShell de verdad."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="musewin-sessions-"))
+        patcher = mock.patch("musewin.executor_win.sessions_dir", return_value=self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(sessions.stop_all, self.root)
+        self.executor = WindowsExecutor()
+
+    def shell(self, command: str) -> str:
+        result = self.executor.run("system.run", {"command": command})
+        self.assertTrue(result["ok"], result)
+        payload = result["payload"]
+        self.assertEqual(payload["stderr"], "", payload)
+        return payload["stdout"]
+
+    def test_a_session_keeps_its_folder_and_variables(self) -> None:
+        folder = tempfile.mkdtemp(prefix="musewin-cwd-")
+        self.assertIn("Session obra is open", self.shell(f"muse-session start obra -Cwd '{folder}'"))
+        self.shell("muse-session send obra '$n = 41; New-Item -ItemType Directory dentro | Out-Null; cd dentro'")
+        out = self.shell("muse-session send obra '$n + 1; (Get-Location).Path'")
+        self.assertEqual(out.splitlines()[:2], ["42", str(Path(folder).resolve() / "dentro")])
+        self.assertIn("[muse-session obra: ready. Last command ok, exit code 0]", out)
+
+    def test_quotes_and_accents_arrive_whole(self) -> None:
+        self.shell("muse-session start texto")
+        out = self.shell("muse-session send texto \"'dice `\"hola`\" y ''adiós'' ñandú €'\"")
+        self.assertEqual(out.splitlines()[0], "dice \"hola\" y 'adiós' ñandú €")
+
+    def test_a_failed_command_says_so(self) -> None:
+        self.shell("muse-session start fallos")
+        self.assertIn("Last command failed, exit code 3", self.shell("muse-session send fallos 'cmd /c exit 3'"))
+        self.assertIn("Last command failed, exit code 0",
+                      self.shell("muse-session send fallos 'Get-Item C:/no-existe-musewin'"))
+        self.assertIn("Last command ok", self.shell("muse-session send fallos '1'"))
+
+    def test_a_question_can_be_answered(self) -> None:
+        self.shell("muse-session start charla")
+        asked = self.shell("muse-session send charla '$quien = Read-Host; \"hola $quien\"' -Wait 2")
+        self.assertIn("still running", asked)
+        answered = self.shell("muse-session send charla 'señor Muse'")
+        self.assertIn("[typed as input", answered)
+        self.assertIn("hola señor Muse", answered)
+        self.assertIn("ready. Last command ok", answered)
+
+    def test_output_is_read_once_and_the_rest_later(self) -> None:
+        self.shell("muse-session start lento")
+        first = self.shell("muse-session send lento '\"uno\"; Start-Sleep 3; \"dos\"' -Wait 1")
+        self.assertIn("uno", first)
+        self.assertNotIn("dos", first)
+        self.assertIn("still running", first)
+        rest = self.shell("muse-session read lento -Wait 30")
+        self.assertEqual(rest.splitlines()[0], "dos")
+        self.assertNotIn("uno", rest)
+        self.assertNotIn("muse-done", first + rest)
+        self.assertIn("uno", self.shell("muse-session read lento -All"))
+
+    def test_a_job_runs_in_the_background_and_closes_with_its_code(self) -> None:
+        started = time.monotonic()
+        out = self.shell("muse-session run 'Start-Sleep 2; \"hecho\"; exit 7' -Name tarea")
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertIn("Started tarea.", out)
+        self.assertIn("still running", out)
+        done = self.shell("muse-session read tarea -Wait 30")
+        self.assertIn("hecho", done)
+        self.assertIn("[muse-session tarea: closed, exit code 7]", done)
+
+    def test_stop_ends_what_the_session_started(self) -> None:
+        self.shell("muse-session start largo; muse-session send largo 'ping -n 120 127.0.0.1' -Wait 1")
+        meta = json.loads((self.root / "largo" / "meta.json").read_text(encoding="utf-8"))
+        self.assertTrue(sessions._pid_alive(meta["child_pid"]))
+        self.assertIn("largo  busy", self.shell("muse-session list"))
+        self.assertIn("Stopped largo.", self.shell("muse-session stop largo"))
+        self.assertFalse(sessions._pid_alive(meta["child_pid"]))
+        self.assertFalse(sessions._pid_alive(meta["pid"]))
+        self.assertIn("No sessions", self.shell("muse-session list"))
+
+    def test_an_unknown_session_is_an_error_muse_can_read(self) -> None:
+        result = self.executor.run("system.run", {"command": "muse-session send nadie 'x'"})
+        self.assertIn("there is no session called 'nadie'", result["payload"]["stderr"])
+
+    def test_sessions_end_when_the_engine_does(self) -> None:
+        # Un proceso cualquiera hace de motor: al morir, la sesión se cierra sola.
+        engine = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        self.addCleanup(engine.kill)
+        with mock.patch("musewin.executor_win.os.getpid", return_value=engine.pid):
+            self.shell("muse-session start huerfana; muse-session send huerfana 'ping -n 120 127.0.0.1' -Wait 1")
+        meta = json.loads((self.root / "huerfana" / "meta.json").read_text(encoding="utf-8"))
+        engine.kill()
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and sessions._pid_alive(meta["pid"]):
+            time.sleep(0.2)
+        self.assertFalse(sessions._pid_alive(meta["pid"]))
+        self.assertFalse(sessions._pid_alive(meta["child_pid"]))
+
+    def test_the_engine_clears_every_session(self) -> None:
+        self.shell("muse-session start a; muse-session run 'Start-Sleep 120' -Name b")
+        pids = [json.loads((self.root / name / "meta.json").read_text(encoding="utf-8"))["pid"]
+                for name in ("a", "b")]
+        sessions.stop_all(self.root)
+        self.assertEqual([sessions._pid_alive(pid) for pid in pids], [False, False])
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_commands_do_not_see_the_engine_credentials(self) -> None:
+        with mock.patch.dict(os.environ, {"MUSEGADGET_SDK_TOKEN": "mgst_prueba"}):
+            self.shell("muse-session start limpia")
+        out = self.shell("muse-session send limpia '@(Get-ChildItem Env:MUSEGADGET_*).Count'")
+        self.assertEqual(out.splitlines()[0], "0")
 
 
 if __name__ == "__main__":

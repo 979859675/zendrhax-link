@@ -30,6 +30,29 @@
                               Toggled="OnTrayToggled" />
             </controls:SettingCard>
 
+            <controls:SettingCard Description="Un aviso de Windows cuando Muse te escribe y no tienes su chat delante."
+                                  Glyph="&#xEA8F;"
+                                  Header="Avisarme cuando Muse me escriba">
+                <ToggleSwitch x:Name="NotifySwitch"
+                              MinWidth="0"
+                              AutomationProperties.Name="Avisarme cuando Muse me escriba"
+                              OffContent="No"
+                              OnContent="Sí"
+                              Toggled="OnNotifyToggled" />
+            </controls:SettingCard>
+            <controls:SettingCard Description="El idioma de esta app. El chat de Muse tiene el suyo."
+                                  Glyph="&#xF2B7;"
+                                  Header="Idioma">
+                <ComboBox x:Name="LanguageBox"
+                          MinWidth="220"
+                          AutomationProperties.Name="Idioma"
+                          SelectionChanged="OnLanguageChanged">
+                    <ComboBoxItem Content="Automático (el de Windows)" Tag="auto" />
+                    <ComboBoxItem Content="Español" Tag="es" />
+                    <ComboBoxItem Content="English" Tag="en" />
+                </ComboBox>
+            </controls:SettingCard>
+
             <TextBlock Margin="0,24,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Conexión con Muse" />
             <controls:SettingCard x:Name="ConnectionCard" Glyph="&#xE774;" Header="Este PC">
                 <Button Click="OnReconnect" Content="Volver a conectar" />

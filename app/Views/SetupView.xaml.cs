@@ -23,6 +23,7 @@ public sealed partial class SetupView : UserControl
     public SetupView()
     {
         InitializeComponent();
+        Loc.Apply(Content);
     }
 
     /// <summary>El usuario quiere ir al chat de Muse.</summary>
@@ -43,11 +44,11 @@ public sealed partial class SetupView : UserControl
     private void Show()
     {
         var ready = _engine.SetupKnown;
-        IntroText.Text = !ready
+        IntroText.Text = Loc.T(!ready
             ? "Un momento, la app está arrancando…"
             : _engine.NeedsSetup
                 ? "Dos pasos para que Muse pueda usar este PC. Solo se hacen una vez."
-                : "Este PC ya está listo. Desde aquí puedes cambiar el token.";
+                : "Este PC ya está listo. Desde aquí puedes cambiar el token.");
 
         // Paso 1
         var editing = ready && (!_engine.HasToken || _changingToken);
@@ -71,8 +72,8 @@ public sealed partial class SetupView : UserControl
         PairProblem.Message = _pairProblem;
         PairProblem.IsOpen = _pairProblem.Length > 0;
         PairDoneText.Text = _engine.State == LinkState.Connected
-            ? $"Vinculado. {_engine.StatusText}."
-            : "Este PC ya está vinculado con tu Muse.";
+            ? Loc.T("Vinculado. {0}.", _engine.StatusText)
+            : Loc.T("Este PC ya está vinculado con tu Muse.");
     }
 
     private void OnSetupChanged()
@@ -82,7 +83,7 @@ public sealed partial class SetupView : UserControl
             _checking = false;
             _pairProblem = _engine.Paired
                 ? ""
-                : "Este PC todavía no aparece vinculado. Si acabas de hacerlo, revisa el último paso de la guía.";
+                : Loc.T("Este PC todavía no aparece vinculado. Si acabas de hacerlo, revisa el último paso de la guía.");
         }
         Show();
     }
@@ -154,9 +155,10 @@ public sealed partial class SetupView : UserControl
         }
         else
         {
-            TokenError.Message = problem == "not_saved"
+            var notSaved = problem == "not_saved";
+            TokenError.Message = Loc.T(notSaved
                 ? "No se pudo guardar el token en este PC. Inténtalo de nuevo."
-                : "Eso no parece un token de Muse. Cópialo entero desde la página de tokens (empieza por mgst_) y pégalo otra vez.";
+                : "Eso no parece un token de Muse. Cópialo entero desde la página de tokens (empieza por mgst_) y pégalo otra vez.");
             TokenError.IsOpen = true;
         }
         Show();

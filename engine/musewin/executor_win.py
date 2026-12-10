@@ -8,10 +8,18 @@ Hereda del ``Executor`` del SDK y cambia solo lo que depende de Linux:
 - Los archivos se leen y escriben en este mismo proceso con ``fileops`` del
   SDK: aquí el motor ya corre como el usuario, no hay otra cuenta a la que bajar.
 - ``device.health`` consulta Windows en lugar de ``/proc``.
+- Cada comando tiene a mano ``muse-session`` (ver ``sessions``): terminales que
+  siguen abiertas entre un comando y el siguiente.
+- ``system.admin`` ejecuta un comando como administrador, con el aviso de
+  Windows por medio (ver ``elevated``). No existe en el SDK.
+- ``screen.capture`` hace una foto de la pantalla o de una ventana (ver
+  ``screen``) y se la manda a Muse como mensaje con imagen. Tampoco existe en
+  el SDK.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import ctypes
 import getpass
 import logging
@@ -20,11 +28,13 @@ import platform
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
-from musegadget import __version__, fileops
+from musegadget import __version__, config, fileops
+from musewin import elevated, screen
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -36,14 +46,33 @@ log = logging.getLogger(__name__)
 
 # El límite de la línea de comandos de Windows es 32767 caracteres.
 MAX_COMMAND_CHARS = 30000
+SEND_IMAGE_WAIT_S = 8      # lo que screen.capture espera el acuse de Muse antes de responder
 # Salida en UTF-8 y sin barras de progreso, que en la salida redirigida son ruido.
-_PRELUDE = (
+_ENCODING = (
     "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
     "$OutputEncoding = [Console]::OutputEncoding; "
-    "$ProgressPreference = 'SilentlyContinue'\n"
+    "$ProgressPreference = 'SilentlyContinue'"
 )
+_PRELUDE = (
+    _ENCODING + "; "
+    # muse-session: los argumentos viajan en JSON para que las comillas lleguen enteras.
+    "function muse-session { $env:MUSEWIN_SESSION_ARGS = "
+    "ConvertTo-Json -InputObject @($args | ForEach-Object { \"$_\" }) -Compress; "
+    "try { & $env:MUSEWIN_PYTHON -I $env:MUSEWIN_SESSION_TOOL } "
+    "finally { Remove-Item Env:MUSEWIN_SESSION_ARGS -ErrorAction SilentlyContinue } }\n"
+)
+SESSION_TOOL = Path(__file__).with_name("sessions.py")
 _SHELL_FLAGS = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]
 _PATH_HINT = r"Absolute Windows path, such as C:\Users\name\file.txt."
+# Lo que el dueño lee en la ventana de permiso, antes que el comando.
+_REASON = {
+    "type": "string",
+    "description": (
+        "One short sentence in the owner's language, without technical words, "
+        "saying what this does and why. The owner reads it to decide whether "
+        "to allow the command, so always give it."
+    ),
+}
 
 COMMAND_SPECS = {
     **base.COMMAND_SPECS,
@@ -52,10 +81,45 @@ COMMAND_SPECS = {
         "description": (
             "Run a PowerShell command on this Windows PC and return its stdout, "
             "stderr and exit code. The owner approves it on the PC first. Output "
-            "over 96 KiB per stream is truncated."
+            "over 96 KiB per stream is truncated. Each call is a fresh shell; "
+            "`muse-session help` shows how to keep one open, run background "
+            "jobs and answer prompts."
         ),
         "required": {
             "command": {"type": "string", "description": "PowerShell command line to run."},
+        },
+        "optional": {**base.COMMAND_SPECS["system.run"]["optional"], "reason": _REASON},
+    },
+    "system.admin": {
+        **base.COMMAND_SPECS["system.run"],
+        "description": (
+            "Run a PowerShell command as administrator on this Windows PC. Off "
+            "unless the owner turned it on in the app. The owner approves every "
+            "command in the app and then in Windows' own prompt, so expect a "
+            "wait. Use it only for what needs administrator rights. Returns "
+            "stdout, stderr and exit code like system.run; no muse-session."
+        ),
+        "required": {
+            "command": {"type": "string", "description": "PowerShell command line to run, 6000 characters at most."},
+        },
+        "optional": {**base.COMMAND_SPECS["system.run"]["optional"], "reason": _REASON},
+    },
+    "screen.capture": {
+        "description": (
+            "Take a picture of the owner's screen, or of one window, so you can "
+            "see what is on it. The owner approves it first. The picture does "
+            "not come in this result: it arrives right after as an image "
+            "message from this device, with your note. The result gives the "
+            "picture's size, the screen area it covers and the titles of the "
+            "open windows."
+        ),
+        "required": {},
+        "optional": {
+            "monitor": {"type": "integer", "description": "Which screen, from 1. Default 1, the main one. 0: all screens in one picture."},
+            "window": {"type": "string", "description": "Part of a window's title: capture only that window."},
+            "note": {"type": "string", "description": "What you want to look for in the picture. It comes back with it, so you can continue from there."},
+            "session_id": {"type": "string", "description": "The side chat you are in, if any, so the picture arrives there. Omit it for the main chat."},
+            "reason": _REASON,
         },
     },
     "file.read": {
@@ -76,6 +140,10 @@ COMMAND_SPECS = {
 }
 
 
+def sessions_dir() -> Path:
+    return config.state_dir().parent / "sessions"
+
+
 def current_account() -> Account:
     return Account(getpass.getuser(), 0, 0, str(Path.home()))
 
@@ -85,10 +153,20 @@ def find_shell() -> str:
     return shutil.which("pwsh") or shutil.which("powershell") or "powershell.exe"
 
 
+def _log_late_image(sending) -> None:
+    problem = None if sending.cancelled() else sending.exception()
+    if problem is not None:
+        log.warning("screen.capture: the picture did not reach Muse: %s", type(problem).__name__)
+
+
 class WindowsExecutor(base.Executor):
     def __init__(self, account: Account | None = None, drop_ins=(), shell: str | None = None) -> None:
         super().__init__(account or current_account(), drop_ins)
         self.shell = shell or find_shell()
+        # Lo pone el servicio mientras hay conexión: manda una imagen a Muse.
+        # Recibe los bytes, el tipo, el texto que la acompaña y el chat (o None),
+        # y devuelve un ``concurrent.futures.Future`` con el acuse de Muse.
+        self.send_image = None
 
     def specs(self, *, node_id: str = "", display_name: str = "", version: str = __version__,
               model_id: str = DEFAULT_MODEL_ID, model_name: str = DEFAULT_MODEL_NAME,
@@ -122,12 +200,30 @@ class WindowsExecutor(base.Executor):
             except Exception as exc:
                 log.exception("device.health failed")
                 return error(f"{type(exc).__name__}: {exc}")
+        if command == "system.admin":
+            try:
+                return self.system_admin(params, timeout_ms)
+            except Exception as exc:
+                log.exception("system.admin failed")
+                return error(f"{type(exc).__name__}: {exc}")
+        if command == "screen.capture":
+            try:
+                return self.screen_capture(params)
+            except Exception as exc:
+                log.exception("screen.capture failed")
+                return error(f"{type(exc).__name__}: {exc}")
         return super().run(command, params, timeout_ms)
 
     def _child_options(self) -> dict:
         # El proceso hijo hereda el entorno del usuario, sin las credenciales del motor.
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MUSEGADGET_")}
         env["NO_COLOR"] = "1"
+        # Lo que necesita muse-session para encontrar sus sesiones y a este motor.
+        env["MUSEWIN_PYTHON"] = sys.executable
+        env["MUSEWIN_SESSION_TOOL"] = str(SESSION_TOOL)
+        env["MUSEWIN_SESSIONS_DIR"] = str(sessions_dir())
+        env["MUSEWIN_ENGINE_PID"] = str(os.getpid())
+        env["MUSEWIN_SHELL"] = self.shell
         return {
             "env": env,
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
@@ -159,6 +255,76 @@ class WindowsExecutor(base.Executor):
             "truncated": out_cut or err_cut,
             "duration_ms": int((time.monotonic() - started) * 1000),
         })
+
+    def system_admin(self, params: dict, timeout_ms: int | None) -> dict:
+        """Como ``system_run``, elevado: Windows pide confirmación al dueño cada vez."""
+        command = params.get("command")
+        if not isinstance(command, str) or not command.strip():
+            return error("command is required")
+        requested = params.get("timeout_ms") or timeout_ms
+        timeout_s = min(int(requested) / 1000 if requested else base.DEFAULT_TIMEOUT_S, base.MAX_TIMEOUT_S)
+        cwd = params.get("cwd") or self.account.home
+        log.info("system.admin (timeout %ss): waiting for the Windows prompt", timeout_s)
+        started = time.monotonic()
+        try:
+            result = self._elevate(_ENCODING + "\n" + command, cwd, timeout_s)
+        except elevated.Declined:
+            return error("the owner declined the Windows administrator prompt; "
+                         "do not retry it, ask them first")
+        except elevated.Failed as exc:
+            return error(str(exc))
+        return ok({
+            "stdout": result.get("stdout", ""),
+            "stderr": result.get("stderr", ""),
+            "exit_code": result.get("exit_code", -1),
+            "timed_out": bool(result.get("timed_out")),
+            "truncated": bool(result.get("truncated")),
+            "elevated": bool(result.get("elevated")),
+            "duration_ms": int((time.monotonic() - started) * 1000),
+        })
+
+    def screen_capture(self, params: dict) -> dict:
+        """Una foto de la pantalla o de una ventana, enviada a Muse como mensaje con imagen."""
+        monitor, window = params.get("monitor"), params.get("window")
+        if monitor is not None and (isinstance(monitor, bool) or not isinstance(monitor, int)):
+            return error("monitor must be a whole number")
+        if window is not None and (not isinstance(window, str) or not window.strip()):
+            return error("window must be part of a window's title")
+        if self.send_image is None:
+            return error("this PC is not connected to Muse right now, so the picture cannot be sent")
+        try:
+            shot = screen.capture(monitor, window.strip() if window else None)
+        except screen.CaptureError as exc:
+            return error(str(exc))
+        note = params.get("note")
+        note = " ".join(note.split())[:500] if isinstance(note, str) else ""
+        message = (f"Screenshot of {shot.what} on the owner's Windows PC, taken at "
+                   f"{time.strftime('%H:%M:%S')} because you asked for it with screen.capture."
+                   + (f" Your note: {note}" if note else ""))
+        chat = params.get("session_id")
+        sending = self.send_image(shot.png, "image/png", message, chat if isinstance(chat, str) and chat else None)
+        # Muse puede no acusar recibo hasta acabar este comando: no se le espera más que un momento.
+        try:
+            sending.result(timeout=SEND_IMAGE_WAIT_S)
+            sent = True
+        except concurrent.futures.TimeoutError:
+            sent = False
+            sending.add_done_callback(_log_late_image)
+        except Exception as exc:
+            log.warning("screen.capture: could not send the picture: %s", type(exc).__name__)
+            return error(f"the picture was taken but Muse did not take it ({type(exc).__name__}: {exc})")
+        log.info("screen.capture: %s %s, %dx%d, %d bytes", "sent" if sent else "sending",
+                 shot.what, shot.width, shot.height, len(shot.png))
+        return ok({
+            "sent": sent, "what": shot.what, "width": shot.width, "height": shot.height,
+            "area": shot.area, "scale": round(shot.scale, 4), "windows": screen.window_titles(),
+            "note": ("The picture arrives as an image message from this device, not in this result."
+                     if sent else
+                     "The picture is on its way: it arrives as an image message from this device once this command ends."),
+        })
+
+    def _elevate(self, command: str, cwd: str, timeout_s: float) -> dict:
+        return elevated.run(command, cwd, timeout_s, self.shell)
 
     def _run_child(self, argv: list, cwd: str, timeout_s: float,
                    stdin: bytes | None = None) -> tuple[bytes, bytes, int, bool]:

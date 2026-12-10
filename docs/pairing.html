@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pairing this PC with Muse</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.55; max-width: 760px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 1.7rem; margin-bottom: 0.2em; }
+  h2 { font-size: 1.15rem; margin-top: 2em; }
+  code, pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.92em; }
+  pre { padding: 12px 14px; border-radius: 6px; overflow-x: auto; background: rgba(127, 127, 127, 0.15); }
+  .aviso { border-left: 4px solid #c27c00; padding: 10px 16px; border-radius: 4px; background: rgba(194, 124, 0, 0.12); }
+  .nota { opacity: 0.8; font-size: 0.93em; }
+  li { margin-bottom: 0.5em; }
+</style>
+</head>
+<body>
+
+<h1>Pairing this PC with Muse</h1>
+<p class="nota">You do this once per PC. After that, Muse for Windows works by itself.</p>
+
+<h2>Why the app cannot do it</h2>
+<p>The Muse app on your phone looks for new devices over Bluetooth and only recognizes a signal
+with one specific format. Windows does not let applications send that signal. Linux does, so
+pairing is done with the Linux that Windows offers as an option (WSL), lending it the Bluetooth
+adapter for a moment.</p>
+
+<div class="aviso">
+<p><strong>Read this before you start.</strong></p>
+<ul>
+  <li>This is an advanced step: you have to type commands in a terminal.</li>
+  <li>While it lasts, Windows has no Bluetooth: a Bluetooth mouse, keyboard, headphones or controller
+      stop working. Keep a wired mouse and keyboard at hand.</li>
+  <li>On some PCs the adapter gets stuck when it is handed back and Bluetooth does not return. The
+      fix is to shut the computer down, cut the power (the switch on the power supply, or unplug it;
+      on a laptop, a full shutdown) for a minute and turn it on again. A plain restart may not be
+      enough.</li>
+  <li>If none of this sounds familiar, ask someone who is comfortable with a terminal.</li>
+</ul>
+</div>
+
+<h2>What you need</h2>
+<ul>
+  <li>The token already saved in Muse for Windows (step 1 of “Getting started”).</li>
+  <li>The Muse app on your phone, signed in to your account.</li>
+  <li>WSL with Ubuntu. If you do not have it, in an administrator terminal: <code>wsl --install -d Ubuntu-24.04</code>
+      (it may ask you to restart).</li>
+  <li><a href="https://github.com/dorssel/usbipd-win/releases">usbipd-win</a>, the tool that lends
+      USB devices to WSL.</li>
+</ul>
+
+<h2>Steps</h2>
+<ol>
+  <li><strong>Find the Bluetooth adapter.</strong> In a Windows terminal:
+    <pre>usbipd list</pre>
+    Note its <code>BUSID</code> (for example <code>1-14</code>).</li>
+
+  <li><strong>Share it.</strong> Only the first time, in an administrator terminal:
+    <pre>usbipd bind --busid 1-14</pre></li>
+
+  <li><strong>Lend it to Linux.</strong> From this moment Windows has no Bluetooth:
+    <pre>usbipd attach --wsl --busid 1-14</pre></li>
+
+  <li><strong>Prepare Linux.</strong> Open Ubuntu and become administrator with <code>sudo -i</code>.
+    The first time, install what is needed:
+    <pre>apt update &amp;&amp; apt install -y bluez python3 python3-dbus python3-gi python3-cryptography curl ca-certificates</pre>
+    Then, replacing <code>YOUR_USER</code> with your Windows user name:
+    <pre>cd "/mnt/c/Users/YOUR_USER/AppData/Local/Programs/MuseWindows/engine/tools/wsl"
+sh setup-bluetooth.sh</pre>
+    <span class="nota">That script is made for Realtek RTL8852 adapters. Another adapter may need
+    different firmware, or none; what matters is that at the end it says
+    <code>bluetooth: active</code> and shows a controller.</span></li>
+
+  <li><strong>Open pairing.</strong> In the same Linux terminal:
+    <pre>sh pair.sh "/mnt/c/Users/YOUR_USER/AppData/Local/MuseWindows/state"</pre>
+    It stays open for ten minutes and shows a name like <code>MuseGadgetXXXXXX</code>.</li>
+
+  <li><strong>On your phone:</strong> Muse app › Settings › Devices › Add device, choose that name
+    and follow the steps. If it does not appear, turn on “Allow community devices” on that screen.
+    When it finishes, the terminal says <code>Emparejado copiado</code> (pairing copied).</li>
+
+  <li><strong>Give Bluetooth back to Windows:</strong>
+    <pre>usbipd detach --busid 1-14</pre></li>
+
+  <li><strong>Go back to Muse for Windows</strong> and press “I did it, check” in “Getting started”.</li>
+</ol>
+
+<h2>Known Bluetooth problems</h2>
+<p>Recorded while developing the app (December 2026, internal Realtek RTL8852CE adapter):</p>
+<ul>
+  <li><strong>Windows cannot send the pairing signal.</strong> With Windows alone, the phone never
+      shows the PC under “Add device”. That is why this guide exists.</li>
+  <li><strong>The adapter can get stuck when it is lent.</strong> When it is taken away from Windows to
+      give it to Linux, the chip sometimes stops answering: Bluetooth does not come back and Device
+      Manager marks it with code 43. It happened twice in testing, and twice it went fine; it is not
+      yet known what it depends on.</li>
+  <li><strong>A restart does not fix it.</strong> Neither does a quick shutdown with the computer plugged
+      in. It took a full shutdown (<code>shutdown /s /t 0</code>), cutting power at the supply, holding
+      the power button for ten seconds and waiting a minute.</li>
+  <li><strong>After “Shut down”, Windows may still show the old error.</strong> With fast startup on, it
+      does not try the adapter again: choose “Restart” once and it will.</li>
+</ul>
+
+<h2>If something goes wrong</h2>
+<ul>
+  <li><strong>Windows Bluetooth does not come back</strong> (Device Manager shows it with code 43):
+      shut the computer down, cut the power for a minute and turn it on.</li>
+  <li><strong>The phone does not see the device:</strong> bring the phone closer, check that its Bluetooth
+      is on and that “Allow community devices” is turned on.</li>
+  <li><strong>“Falta sdk_token”</strong> (the token is missing): save the token in Muse for Windows first.</li>
+  <li><strong>You want to pair again a PC that is already paired:</strong> add <code>--force</code> at the
+      end of the command in step 5.</li>
+</ul>
+
+<p class="nota">Muse for Windows is a community app; it is not an official Meta product.</p>
+
+</body>
+</html>

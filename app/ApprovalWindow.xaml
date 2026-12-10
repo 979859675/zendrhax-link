@@ -8,7 +8,7 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid Padding="24,20,24,20" RowSpacing="14">
+    <Grid Padding="24,22,24,20" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -16,32 +16,139 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock x:Name="TitleText"
-                   Style="{StaticResource SubtitleTextBlockStyle}"
-                   TextWrapping="Wrap" />
-
-        <!-- El comando o la ruta, enteros: con desplazamiento, nunca recortados. -->
-        <Border Grid.Row="1"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="6">
-            <ScrollViewer x:Name="DetailScroll"
-                          Padding="14,12,14,12"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <TextBlock x:Name="DetailText"
-                           FontFamily="Cascadia Mono, Consolas"
-                           FontSize="14"
-                           IsTextSelectionEnabled="True"
+        <!-- Qué quiere hacer Muse, en una frase. -->
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Width="44"
+                    Height="44"
+                    VerticalAlignment="Top"
+                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                    CornerRadius="22">
+                <FontIcon x:Name="KindIcon"
+                          FontSize="20"
+                          Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                <TextBlock x:Name="TitleText"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
                            TextWrapping="Wrap" />
-            </ScrollViewer>
-        </Border>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Tú decides si lo hace."
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </Grid>
 
-        <TextBlock x:Name="CountdownText"
-                   Grid.Row="2"
-                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                   TextWrapping="Wrap" />
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12">
+                <InfoBar x:Name="AdminBar"
+                         Title="Con permisos de administrador"
+                         IsClosable="False"
+                         IsOpen="False"
+                         Message="Podrá cambiar cualquier cosa de este PC. Si lo permites, Windows te pedirá confirmación a continuación."
+                         Severity="Warning" />
+
+                <!-- Para qué lo quiere, con las palabras de Muse. -->
+                <Border x:Name="ReasonCard"
+                        Padding="16,14,16,14"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="ReasonCaption"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Text="Muse dice que es para" />
+                        <TextBlock x:Name="ReasonText"
+                                   FontSize="16"
+                                   IsTextSelectionEnabled="True"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Un archivo (su nombre y dónde está) o lo que se va a ver de la pantalla. -->
+                <Border x:Name="FileCard"
+                        Padding="16,14,16,14"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Visibility="Collapsed">
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon x:Name="FileIcon"
+                                  VerticalAlignment="Top"
+                                  FontSize="24"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                  Glyph="&#xE7C3;" />
+                        <StackPanel Grid.Column="1" Spacing="2">
+                            <TextBlock x:Name="FileNameText"
+                                       FontSize="16"
+                                       FontWeight="SemiBold"
+                                       IsTextSelectionEnabled="True"
+                                       TextWrapping="Wrap" />
+                            <TextBlock x:Name="FileFolderText"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       IsTextSelectionEnabled="True"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Lo que la app reconoce en el comando, dicho sin tecnicismos. -->
+                <StackPanel x:Name="HintsPanel" Spacing="4" Visibility="Collapsed">
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Text="Ten en cuenta" />
+                    <ItemsControl x:Name="HintsList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Grid Margin="0,2,0,2" ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Margin="0,3,0,0"
+                                              VerticalAlignment="Top"
+                                              FontSize="14"
+                                              Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                              Glyph="&#xE7BA;" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind}" TextWrapping="Wrap" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <TextBlock x:Name="WhereText"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           IsTextSelectionEnabled="True"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
+
+                <!-- Lo exacto, entero, para quien quiera leerlo. -->
+                <Expander x:Name="DetailExpander"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch"
+                          Header="Ver el comando exacto">
+                    <TextBlock x:Name="DetailText"
+                               FontFamily="Cascadia Mono, Consolas"
+                               FontSize="13"
+                               IsTextSelectionEnabled="True"
+                               TextWrapping="Wrap" />
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+
+        <CheckBox x:Name="RememberBox"
+                  Grid.Row="2"
+                  Content="No volver a preguntarme por esto mismo" />
 
         <Grid Grid.Row="3" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
@@ -49,21 +156,22 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Button x:Name="AlwaysButton"
-                    Content="Permitir siempre"
-                    Click="OnAlways"
-                    ToolTipService.ToolTip="No volver a preguntar por este mismo comando o archivo" />
+            <TextBlock x:Name="CountdownText"
+                       VerticalAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       TextWrapping="Wrap" />
             <Button x:Name="DenyButton"
                     Grid.Column="1"
-                    MinWidth="110"
-                    Content="Denegar"
-                    Click="OnDeny" />
+                    MinWidth="120"
+                    Click="OnDeny"
+                    Content="No permitir" />
             <Button x:Name="AllowButton"
                     Grid.Column="2"
-                    MinWidth="110"
+                    MinWidth="120"
+                    Click="OnAllow"
                     Content="Permitir"
-                    Style="{StaticResource AccentButtonStyle}"
-                    Click="OnAllow" />
+                    Style="{StaticResource AccentButtonStyle}" />
         </Grid>
     </Grid>
 </Window>

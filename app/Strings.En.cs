@@ -1,0 +1,265 @@
+namespace MuseWindows;
+
+/// <summary>
+/// Cada texto de la app, en español como está escrito en las pantallas y en el
+/// código, con su traducción al inglés. <c>python tools/check_strings.py</c>
+/// avisa si falta o sobra alguno.
+/// </summary>
+internal static class Strings
+{
+    public static readonly Dictionary<string, string> English = new()
+    {
+        // --- Ventana principal y bandeja ---
+        ["Muse para Windows"] = "Muse for Windows",
+        ["Primeros pasos"] = "Getting started",
+        ["Actividad"] = "Activity",
+        ["Permisos"] = "Permissions",
+        ["Recargar Muse"] = "Reload Muse",
+        ["Configuración"] = "Settings",
+        ["Abrir Muse"] = "Open Muse",
+        ["Cerrar Muse"] = "Quit Muse",
+
+        // --- Estado de la conexión ---
+        ["Iniciando…"] = "Starting…",
+        ["No se encuentra el motor"] = "The engine is missing",
+        ["Sin emparejar con Muse"] = "Not paired with Muse",
+        ["Conectando con Muse…"] = "Connecting to Muse…",
+        ["Conectado a {0}"] = "Connected to {0}",
+        ["Sin conexión; reintentando…"] = "No connection; trying again…",
+        ["Motor detenido; reiniciando…"] = "Engine stopped; restarting…",
+
+        // --- Actividad ---
+        ["Todo lo que Muse ha pedido hacer en este PC y qué pasó, de lo más reciente a lo más antiguo."] =
+            "Everything Muse has asked to do on this PC and what happened, newest first.",
+        ["Muse todavía no ha pedido nada a este PC."] = "Muse has not asked this PC for anything yet.",
+        ["Lo denegaste"] = "You said no",
+        ["No respondiste a tiempo"] = "You did not answer in time",
+        ["Desactivado en Permisos"] = "Turned off in Permissions",
+        ["Permitido, pero falló"] = "Allowed, but it failed",
+        ["Permitido siempre"] = "Always allowed",
+        ["Permitido (ya lo habías aceptado)"] = "Allowed (you had already accepted it)",
+        ["Permitido sin preguntar"] = "Allowed without asking",
+        ["Lo permitiste"] = "You allowed it",
+        ["Ejecutar un comando"] = "Run a command",
+        ["Ejecutar un comando como administrador"] = "Run a command as administrator",
+        ["Ver la pantalla"] = "See the screen",
+        ["Leer un archivo"] = "Read a file",
+        ["Guardar un archivo"] = "Save a file",
+        ["Ver el estado del PC"] = "See the PC's status",
+        ["Todas las pantallas"] = "All screens",
+        ["La pantalla principal"] = "The main screen",
+        ["La pantalla {0}"] = "Screen {0}",
+        ["La ventana «{0}»"] = "The window “{0}”",
+
+        // --- Permisos ---
+        ["Elige qué puede hacer Muse en este PC. Los cambios se aplican al momento."] =
+            "Choose what Muse can do on this PC. Changes apply right away.",
+        ["Podrás cambiar los permisos en cuanto la app termine de arrancar."] =
+            "You can change the permissions as soon as the app finishes starting.",
+        ["Sí"] = "Yes",
+        ["Ejecutar comandos"] = "Run commands",
+        ["Abrir programas, buscar y ordenar archivos, cambiar ajustes. Es lo que más cosas le deja hacer a Muse."] =
+            "Open programs, find and tidy files, change settings. This is what lets Muse do the most.",
+        ["Preguntarme antes de cada comando"] = "Ask me before each command",
+        ["Recomendado. Verás el comando exacto y tú decides si se ejecuta."] =
+            "Recommended. You see the exact command and decide whether it runs.",
+        ["Actuar como administrador"] = "Act as administrator",
+        ["Para lo que Windows solo deja hacer a un administrador, como instalar programas. Muse te preguntará cada vez y después Windows te pedirá confirmación."] =
+            "For what Windows only lets an administrator do, such as installing programs. Muse asks you every time, and then Windows asks you to confirm.",
+        ["Hacer una foto de tu pantalla, o de una ventana, para ver lo que tú ves. Muse no puede hacer clic ni escribir en tus programas."] =
+            "Take a picture of your screen, or of one window, to see what you see. Muse cannot click or type in your programs.",
+        ["Preguntarme antes de cada captura"] = "Ask me before each picture",
+        ["Recomendado. Sabrás cada vez que Muse mira tu pantalla y qué va a ver."] =
+            "Recommended. You know every time Muse looks at your screen and what it will see.",
+        ["Leer archivos"] = "Read files",
+        ["Ver el contenido de tus documentos y otros archivos."] = "See what is in your documents and other files.",
+        ["Preguntarme antes de leer cada archivo"] = "Ask me before reading each file",
+        ["Recomendado. Verás qué archivo quiere abrir."] = "Recommended. You see which file it wants to open.",
+        ["Crear y modificar archivos"] = "Create and change files",
+        ["Crear archivos nuevos y cambiar los que ya tienes."] = "Create new files and change the ones you have.",
+        ["Preguntarme antes de guardar cada archivo"] = "Ask me before saving each file",
+        ["Recomendado. Verás qué archivo va a crear o cambiar."] =
+            "Recommended. You see which file it is going to create or change.",
+        ["Memoria, espacio en disco y versión de Windows. No lee tus archivos ni cambia nada."] =
+            "Memory, disk space and Windows version. It does not read your files or change anything.",
+        ["Lo que ya aceptaste para siempre"] = "What you have accepted for good",
+        ["Cuando marcas «No volver a preguntarme por esto mismo», Muse puede repetir esa misma acción sin preguntarte. Aquí puedes quitarla."] =
+            "When you tick “Don't ask me again for this”, Muse can repeat that same action without asking. You can remove it here.",
+        ["Nada todavía."] = "Nothing yet.",
+        ["Quitar"] = "Remove",
+        ["Leer este archivo"] = "Read this file",
+        ["Ejecutar este comando"] = "Run this command",
+        ["En la carpeta {0}"] = "In the folder {0}",
+        ["¿Dejar que Muse actúe como administrador?"] = "Let Muse act as administrator?",
+        ["Como administrador, un comando puede cambiar cualquier cosa de este PC: instalar o quitar " +
+         "programas, cambiar ajustes de Windows o tocar archivos de otras personas que lo usan.\n\n" +
+         "Nada se hará sin ti. Verás cada petición en una ventana de Muse y, si la aceptas, " +
+         "Windows te pedirá confirmación otra vez. Puedes apagarlo cuando quieras."] =
+            "As administrator, a command can change anything on this PC: install or remove " +
+            "programs, change Windows settings or touch the files of other people who use it.\n\n" +
+            "Nothing happens without you. You see each request in a Muse window and, if you accept it, " +
+            "Windows asks you to confirm again. You can turn it off whenever you like.",
+        ["Activar"] = "Turn on",
+        ["Dejarlo apagado"] = "Leave it off",
+        ["¿Dejar de preguntar?"] = "Stop asking?",
+        ["Muse podrá ejecutar cualquier comando en tu PC sin que lo veas antes: " +
+         "abrir programas, borrar archivos o cambiar ajustes."] =
+            "Muse will be able to run any command on your PC without you seeing it first: " +
+            "open programs, delete files or change settings.",
+        ["Muse podrá mirar tu pantalla cuando quiera, sin avisarte antes. Verá lo que tengas a la vista " +
+         "en ese momento, también lo privado."] =
+            "Muse will be able to look at your screen whenever it wants, without telling you first. It sees " +
+            "whatever is on it at that moment, private things included.",
+        ["Muse podrá crear y cambiar cualquier archivo tuyo sin que lo veas antes."] =
+            "Muse will be able to create and change any of your files without you seeing it first.",
+        ["Muse podrá leer cualquier archivo tuyo sin que lo veas antes."] =
+            "Muse will be able to read any of your files without you seeing it first.",
+        ["Todo lo que haga seguirá apareciendo en Actividad, y puedes volver a activar la pregunta cuando quieras."] =
+            "Everything it does still shows up in Activity, and you can turn the question back on whenever you like.",
+        ["Dejar de preguntar"] = "Stop asking",
+        ["Seguir preguntando"] = "Keep asking",
+
+        // --- Configuración ---
+        ["Iniciar con Windows"] = "Start with Windows",
+        ["Muse se abre solo, junto al reloj, al encender el PC. Así tu PC está listo cuando le pidas algo desde el móvil."] =
+            "Muse opens by itself, next to the clock, when the PC starts. That way your PC is ready when you ask for something from your phone.",
+        ["Seguir en segundo plano al cerrar la ventana"] = "Keep running when the window is closed",
+        ["Al cerrar la ventana, tu PC sigue conectado a Muse. Para cerrarlo del todo, usa el icono junto al reloj o el botón de abajo."] =
+            "When you close the window, your PC stays connected to Muse. To quit completely, use the icon next to the clock or the button below.",
+        ["Avisarme cuando Muse me escriba"] = "Notify me when Muse writes to me",
+        ["Un aviso de Windows cuando Muse te escribe y no tienes su chat delante."] =
+            "A Windows notification when Muse writes to you and its chat is not in front of you.",
+        ["Idioma"] = "Language",
+        ["El idioma de esta app. El chat de Muse tiene el suyo."] =
+            "The language of this app. The Muse chat has its own.",
+        ["Automático (el de Windows)"] = "Automatic (same as Windows)",
+        ["¿Reiniciar Muse para cambiar el idioma?"] = "Restart Muse to change the language?",
+        ["El idioma nuevo se aplica al reiniciar la app. Tu PC se desconecta de Muse unos segundos " +
+         "y las terminales que Muse tenga abiertas se cierran."] =
+            "The new language applies when the app restarts. Your PC disconnects from Muse for a few seconds " +
+            "and any terminals Muse has open are closed.",
+        ["Reiniciar ahora"] = "Restart now",
+        ["Más tarde"] = "Later",
+        ["Conexión con Muse"] = "Connection to Muse",
+        ["Este PC"] = "This PC",
+        ["{0} · Dispositivo {1}"] = "{0} · Device {1}",
+        ["Volver a conectar"] = "Reconnect",
+        ["Token y vinculación"] = "Token and pairing",
+        ["Cambiar el token de Muse o ver cómo se vincula este PC."] =
+            "Change the Muse token or see how this PC is paired.",
+        ["Abrir"] = "Open",
+        ["Desvincular este PC"] = "Unpair this PC",
+        ["Este PC deja de estar disponible para Muse hasta que lo vincules otra vez."] =
+            "This PC stops being available to Muse until you pair it again.",
+        ["Desvincular"] = "Unpair",
+        ["¿Desvincular este PC?"] = "Unpair this PC?",
+        ["Muse dejará de poder usar este PC. Para volver a usarlo tendrás que vincularlo otra vez " +
+         "con el móvil.\n\nQuítalo también en la app de Muse: Ajustes › Dispositivos."] =
+            "Muse will no longer be able to use this PC. To use it again you will have to pair it again " +
+            "with your phone.\n\nRemove it in the Muse app too: Settings › Devices.",
+        ["Cancelar"] = "Cancel",
+        ["Este PC todavía no está vinculado a tu cuenta de Muse. Abre «Token y vinculación» para ver cómo se hace."] =
+            "This PC is not paired with your Muse account yet. Open “Token and pairing” to see how.",
+        ["Falta una parte de la aplicación (el motor). Vuelve a instalar Muse para Windows."] =
+            "A part of the app (the engine) is missing. Install Muse for Windows again.",
+        ["Aplicación"] = "App",
+        ["Carpeta de registros"] = "Logs folder",
+        ["Por si necesitas ayuda: aquí se guarda lo que pasa en la app."] =
+            "In case you need help: what happens in the app is kept here.",
+        ["Abrir carpeta"] = "Open folder",
+        ["Cerrar Muse por completo"] = "Quit Muse completely",
+        ["Tu PC se desconecta de Muse hasta que vuelvas a abrir la app."] =
+            "Your PC disconnects from Muse until you open the app again.",
+        ["Muse para Windows {0}. App de la comunidad; no es un producto oficial de Meta."] =
+            "Muse for Windows {0}. A community app; not an official Meta product.",
+
+        // --- Primeros pasos ---
+        ["Un momento, la app está arrancando…"] = "One moment, the app is starting…",
+        ["Dos pasos para que Muse pueda usar este PC. Solo se hacen una vez."] =
+            "Two steps so Muse can use this PC. You only do them once.",
+        ["Este PC ya está listo. Desde aquí puedes cambiar el token."] =
+            "This PC is ready. You can change the token from here.",
+        ["Guarda tu token de Muse"] = "Save your Muse token",
+        ["Token guardado en este PC."] = "Token saved on this PC.",
+        ["Cambiarlo"] = "Change it",
+        ["El token es una clave personal que permite a este PC conectarse a tu cuenta de Muse. Lo creas tú en la web de Muse y lo pegas aquí. No lo compartas con nadie."] =
+            "The token is a personal key that lets this PC connect to your Muse account. You create it on the Muse website and paste it here. Do not share it with anyone.",
+        ["1. Abre la página de tokens, inicia sesión y crea uno."] = "1. Open the tokens page, sign in and create one.",
+        ["Abrir la página de tokens"] = "Open the tokens page",
+        ["2. Cópialo y pégalo aquí."] = "2. Copy it and paste it here.",
+        ["Token de Muse"] = "Muse token",
+        ["Empieza por mgst_"] = "Starts with mgst_",
+        ["Guardar"] = "Save",
+        ["No se pudo guardar el token en este PC. Inténtalo de nuevo."] =
+            "The token could not be saved on this PC. Try again.",
+        ["Eso no parece un token de Muse. Cópialo entero desde la página de tokens (empieza por mgst_) y pégalo otra vez."] =
+            "That does not look like a Muse token. Copy the whole thing from the tokens page (it starts with mgst_) and paste it again.",
+        ["Vincula este PC con tu Muse"] = "Pair this PC with your Muse",
+        ["Vinculado. {0}."] = "Paired. {0}.",
+        ["Este PC ya está vinculado con tu Muse."] = "This PC is already paired with your Muse.",
+        ["Ir al chat"] = "Go to the chat",
+        ["Cómo se vuelve a vincular"] = "How to pair it again",
+        ["Este paso todavía no se puede hacer desde esta app. La app de Muse del móvil solo reconoce una señal Bluetooth que Windows no sabe emitir, así que hay que hacerlo una vez con una herramienta aparte."] =
+            "This step cannot be done from this app yet. The Muse app on your phone only recognizes a Bluetooth signal that Windows cannot send, so it has to be done once with a separate tool.",
+        ["Es un paso avanzado"] = "This is an advanced step",
+        ["Hay que usar una terminal y, en algunos PC, puede dejar el Bluetooth sin funcionar hasta apagar el equipo y desenchufarlo un minuto. Si no te manejas con esto, pide ayuda a alguien que sí."] =
+            "You have to use a terminal and, on some PCs, it can leave Bluetooth not working until you shut the computer down and unplug it for a minute. If you are not comfortable with this, ask someone who is.",
+        ["Guarda antes el token del paso 1: la vinculación lo necesita."] =
+            "Save the token from step 1 first: pairing needs it.",
+        ["Ver la guía"] = "See the guide",
+        ["Ya lo hice, comprobar"] = "I did it, check",
+        ["Este PC todavía no aparece vinculado. Si acabas de hacerlo, revisa el último paso de la guía."] =
+            "This PC does not show as paired yet. If you have just done it, check the last step of the guide.",
+        ["Después de esto, Muse podrá pedir cosas a este PC y tú decides qué permites en la sección Permisos."] =
+            "After this, Muse can ask this PC for things and you decide what to allow in the Permissions section.",
+        ["Volver"] = "Back",
+        ["Guía para vincular este PC"] = "Guide to pairing this PC",
+        ["Abrir en el navegador"] = "Open in the browser",
+
+        // --- Ventana de permiso ---
+        ["Muse pide permiso"] = "Muse asks for permission",
+        ["Tú decides si lo hace."] = "You decide whether it does.",
+        ["Muse quiere ejecutar un comando en tu PC"] = "Muse wants to run a command on your PC",
+        ["Muse quiere hacer un cambio como administrador"] = "Muse wants to make a change as administrator",
+        ["Muse quiere ver tu pantalla"] = "Muse wants to see your screen",
+        ["Muse quiere leer un archivo tuyo"] = "Muse wants to read one of your files",
+        ["Muse quiere reemplazar un archivo tuyo"] = "Muse wants to replace one of your files",
+        ["Muse quiere crear un archivo en tu PC"] = "Muse wants to create a file on your PC",
+        ["Con permisos de administrador"] = "With administrator rights",
+        ["Podrá cambiar cualquier cosa de este PC. Si lo permites, Windows te pedirá confirmación a continuación."] =
+            "It will be able to change anything on this PC. If you allow it, Windows will ask you to confirm next.",
+        ["Muse dice que es para"] = "Muse says it is to",
+        ["Muse no ha explicado para qué lo quiere."] = "Muse has not said what it wants this for.",
+        ["En {0}"] = "In {0}",
+        ["Todas tus pantallas"] = "All your screens",
+        ["Tu pantalla {0}"] = "Your screen {0}",
+        ["Tu pantalla principal"] = "Your main screen",
+        ["Muse recibirá una imagen de lo que se vea en ese momento."] =
+            "Muse will get a picture of what is showing at that moment.",
+        ["Ten en cuenta"] = "Keep in mind",
+        ["El archivo ya existe: lo que tiene ahora se perderá"] = "The file already exists: what it holds now will be lost",
+        ["Se ejecuta en la carpeta {0}"] = "It runs in the folder {0}",
+        ["Ver el comando exacto"] = "See the exact command",
+        ["Ver los detalles"] = "See the details",
+        ["No volver a preguntarme por esto mismo"] = "Don't ask me again for this",
+        ["Si no respondes en {0}, no se hará."] = "If you do not answer within {0}, it will not be done.",
+        ["No permitir"] = "Don't allow",
+        ["Permitir"] = "Allow",
+
+        // --- Avisos que el motor deduce al leer el comando (engine/musewin/approvals.py) ---
+        ["Parte del comando está cifrada o se arma sobre la marcha: no se puede saber bien qué hace"] =
+            "Part of the command is encoded or built on the fly: there is no telling exactly what it does",
+        ["Borra archivos o carpetas"] = "Deletes files or folders",
+        ["Instala o quita programas"] = "Installs or removes programs",
+        ["Se conecta a internet o descarga algo"] = "Connects to the internet or downloads something",
+        ["Cambia la configuración de Windows"] = "Changes Windows settings",
+        ["Cierra programas o apaga el equipo"] = "Closes programs or shuts the computer down",
+        ["Crea, mueve o cambia archivos"] = "Creates, moves or changes files",
+        ["Abre un programa o una ventana"] = "Opens a program or a window",
+        ["Usa una terminal que sigue abierta en segundo plano"] = "Uses a terminal that stays open in the background",
+        ["Verá todo lo que haya a la vista en ese momento, también lo privado: " +
+         "mensajes, correos o contraseñas que estén en pantalla"] =
+            "It will see everything on screen at that moment, private things included: " +
+            "messages, mail or passwords that are showing",
+    };
+}

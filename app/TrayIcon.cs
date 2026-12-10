@@ -14,6 +14,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly Win32.WndProc _procedure;   // el delegado debe vivir tanto como la ventana
     private readonly IntPtr _window;
     private readonly IntPtr _icon;
+    private readonly IntPtr _bigIcon;
     private readonly uint _taskbarCreated;
     private Win32.NOTIFYICONDATA _data;
     private bool _disposed;
@@ -23,6 +24,9 @@ internal sealed class TrayIcon : IDisposable
 
     /// <summary>Clic derecho: quien escucha llama a <see cref="ShowMenu"/>.</summary>
     public event Action? MenuRequested;
+
+    /// <summary>Clic en un aviso de <see cref="Notify"/>.</summary>
+    public event Action? NotificationClicked;
 
     public TrayIcon(string iconPath, string tooltip)
     {
@@ -41,6 +45,9 @@ internal sealed class TrayIcon : IDisposable
         _taskbarCreated = Win32.RegisterWindowMessageW("TaskbarCreated");
         _icon = Win32.LoadImageW(IntPtr.Zero, iconPath, Win32.IMAGE_ICON,
             Win32.GetSystemMetrics(Win32.SM_CXSMICON), Win32.GetSystemMetrics(Win32.SM_CYSMICON),
+            Win32.LR_LOADFROMFILE);
+        _bigIcon = Win32.LoadImageW(IntPtr.Zero, iconPath, Win32.IMAGE_ICON,
+            Win32.GetSystemMetrics(Win32.SM_CXICON), Win32.GetSystemMetrics(Win32.SM_CYICON),
             Win32.LR_LOADFROMFILE);
         _data = new Win32.NOTIFYICONDATA
         {
@@ -65,6 +72,22 @@ internal sealed class TrayIcon : IDisposable
         }
         _data.szTip = Shorten(tooltip);
         Win32.Shell_NotifyIconW(Win32.NIM_MODIFY, ref _data);
+    }
+
+    /// <summary>Un aviso de Windows con el icono de la app. Respeta «No molestar».</summary>
+    public void Notify(string title, string text)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        var notice = _data;
+        notice.uFlags |= Win32.NIF_INFO;
+        notice.szInfoTitle = title.Length <= 63 ? title : title[..63];
+        notice.szInfo = text.Length <= 255 ? text : text[..254] + "…";
+        notice.dwInfoFlags = Win32.NIIF_USER | Win32.NIIF_LARGE_ICON | Win32.NIIF_RESPECT_QUIET_TIME;
+        notice.hBalloonIcon = _bigIcon;
+        Win32.Shell_NotifyIconW(Win32.NIM_MODIFY, ref notice);
     }
 
     /// <summary>Muestra el menú junto al cursor y devuelve el id elegido (0 si se cierra sin elegir).
@@ -104,6 +127,9 @@ internal sealed class TrayIcon : IDisposable
                 case Win32.WM_RBUTTONUP:
                     MenuRequested?.Invoke();
                     break;
+                case Win32.NIN_BALLOONUSERCLICK:
+                    NotificationClicked?.Invoke();
+                    break;
             }
             return IntPtr.Zero;
         }
@@ -128,6 +154,10 @@ internal sealed class TrayIcon : IDisposable
         if (_icon != IntPtr.Zero)
         {
             Win32.DestroyIcon(_icon);
+        }
+        if (_bigIcon != IntPtr.Zero)
+        {
+            Win32.DestroyIcon(_bigIcon);
         }
     }
 }

@@ -22,6 +22,7 @@ import enum
 import json
 import logging
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -61,18 +62,105 @@ class Request:
     detail: str
     # Lo que se guardaría con "permitir siempre"; None si este comando se pregunta siempre.
     rule: dict | None = None
+    # Para la ventana de la app, que lo cuenta sin tecnicismos (ver ``presentation``).
+    text: str = ""                  # el comando o la ruta, exactos
+    reason: str = ""                # para qué lo quiere, según Muse: es su palabra, no una garantía
+    where: str = ""                 # la carpeta en la que se ejecuta
+    hints: tuple[str, ...] = ()     # qué puede hacer el comando, deducido aquí al leerlo
+    action: str = ""                # al guardar un archivo: "create" u "overwrite"
 
 
 Ask = Callable[[Request], Decision]
 
+MAX_REASON_CHARS = 300
+
+# Lo que se reconoce en un comando, dicho para alguien que no lo sabe leer. Son
+# avisos: que no salga ninguno no quiere decir que el comando sea inofensivo.
+_HINTS = [
+    (r"-enc(odedcommand)?\b|frombase64string|\binvoke-expression\b|\biex\b",
+     "Parte del comando está cifrada o se arma sobre la marcha: no se puede saber bien qué hace"),
+    (r"\b(remove-item|rm|ri|del|erase|rd|rmdir|clear-content|clear-recyclebin|format-volume)\b",
+     "Borra archivos o carpetas"),
+    (r"\b(winget|choco|scoop|msiexec|install-module|install-package|add-appxpackage|"
+     r"remove-appxpackage|uninstall-package)\b|\b(pip|pip3|npm|pnpm|yarn)\s+(install|i|add|uninstall)\b"
+     r"|\.msi\b",
+     "Instala o quita programas"),
+    (r"\b(invoke-webrequest|invoke-restmethod|iwr|irm|curl|wget|start-bitstransfer|git\s+(clone|pull|push))\b"
+     r"|downloadfile|downloadstring",
+     "Se conecta a internet o descarga algo"),
+    (r"\b(set-itemproperty|new-itemproperty|remove-itemproperty|set-executionpolicy|set-service|"
+     r"new-service|schtasks|register-scheduledtask|netsh|bcdedit|setx)\b|\bhk(lm|cu):|\breg(\.exe)?\s+(add|delete)\b"
+     r"|\bsc(\.exe)?\s+(config|create|delete|stop)\b",
+     "Cambia la configuración de Windows"),
+    (r"\b(stop-process|taskkill|kill|stop-computer|restart-computer|shutdown|logoff|stop-service)\b",
+     "Cierra programas o apaga el equipo"),
+    (r"\b(move-item|mv|move|rename-item|ren|copy-item|cp|copy|set-content|add-content|out-file|"
+     r"new-item|ni|mkdir|md|expand-archive|compress-archive)\b",
+     "Crea, mueve o cambia archivos"),
+    (r"\b(start-process|saps|invoke-item|ii|explorer)\b|\bstart\s",
+     "Abre un programa o una ventana"),
+    (r"\bmuse-session\s+(start|send|run)\b",
+     "Usa una terminal que sigue abierta en segundo plano"),
+]
+
+_SCREEN_HINT = ("Verá todo lo que haya a la vista en ese momento, también lo privado: "
+                "mensajes, correos o contraseñas que estén en pantalla")
+
+
+def hints(command: str) -> tuple[str, ...]:
+    """Qué puede hacer un comando de PowerShell, en frases para el dueño."""
+    return tuple(text for pattern, text in _HINTS if re.search(pattern, command, re.IGNORECASE))
+
+
+def presentation(name: str, params: dict) -> dict:
+    """Los datos con los que la app explica la petición a alguien que no es técnico."""
+    if name in ("system.run", "system.admin"):
+        command = str(params.get("command", ""))
+        reason = params.get("reason")
+        reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        return {"text": command, "reason": reason, "where": str(params.get("cwd") or ""),
+                "hints": hints(command)}
+    if name in ("file.read", "file.write"):
+        path = str(params.get("path", ""))
+        action = ("overwrite" if os.path.exists(path) else "create") if name == "file.write" else ""
+        return {"text": path, "action": action}
+    if name == "screen.capture":
+        reason = params.get("reason") or params.get("note")
+        reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        return {"text": _capture_target(params), "reason": reason, "action": _capture_kind(params),
+                "hints": (_SCREEN_HINT,)}
+    return {"text": json.dumps(params, ensure_ascii=False, indent=1)}
+
+
+def _capture_kind(params: dict) -> str:
+    """Qué se fotografía: "window", "all" (todas las pantallas) o "screen"."""
+    if isinstance(params.get("window"), str) and params["window"].strip():
+        return "window"
+    return "all" if params.get("monitor") == 0 else "screen"
+
+
+def _capture_target(params: dict) -> str:
+    kind = _capture_kind(params)
+    if kind == "window":
+        return str(params["window"]).strip()
+    monitor = params.get("monitor")
+    return str(monitor) if kind == "screen" and isinstance(monitor, int) and monitor > 1 else ""
+
 
 def describe(name: str, params: dict) -> tuple[str, str]:
     """Título y detalle, completos, que ve el usuario para decidir."""
-    if name == "system.run":
+    if name in ("system.run", "system.admin"):
         detail = str(params.get("command", ""))
         if params.get("cwd"):
             detail += f"\n\nCarpeta: {params['cwd']}"
-        return "Muse quiere ejecutar este comando en tu PC:", detail
+        how = " como administrador" if name == "system.admin" else ""
+        return f"Muse quiere ejecutar este comando{how} en tu PC:", detail
+    if name == "screen.capture":
+        kind, target = _capture_kind(params), _capture_target(params)
+        what = (f"la ventana cuyo título contiene «{target}»" if kind == "window"
+                else "todas tus pantallas" if kind == "all"
+                else f"tu pantalla {target}" if target else "tu pantalla")
+        return "Muse quiere hacer una foto de lo que hay en pantalla:", f"Verá {what}."
     if name == "file.read":
         return "Muse quiere leer este archivo de tu PC:", str(params.get("path", ""))
     if name == "file.write":
@@ -93,10 +181,13 @@ def rule_for(name: str, params: dict) -> dict | None:
 
 def summary(name: str, params: dict) -> str:
     """Una línea para el registro de actividad, sin contenido de archivos."""
-    if name == "system.run":
+    if name in ("system.run", "system.admin"):
         return str(params.get("command", ""))[:500]
     if name in ("file.read", "file.write"):
         return f"{params.get('path', '')} @{int(params.get('offset') or 0)}"
+    if name == "screen.capture":
+        kind, target = _capture_kind(params), _capture_target(params)
+        return {"window": f"window: {target}", "all": "all screens"}.get(kind, f"screen {target or 1}")
     return ""
 
 
@@ -210,7 +301,7 @@ class Approver:
             return Decision.RULE
         title, detail = describe(name, params)
         with self._asking:
-            decision = self._ask(Request(name, title, detail, rule))
+            decision = self._ask(Request(name, title, detail, rule, **presentation(name, params)))
         if decision is Decision.ALLOW_ALWAYS:
             if rule is None:
                 decision = Decision.ALLOW

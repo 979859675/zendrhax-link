@@ -77,6 +77,10 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs i
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
+[Registry]
+; La identidad con la que la app muestra sus notificaciones (la escribe la app al abrirse).
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\MuseWindows.App"; Flags: dontcreatekey uninsdeletekey
+
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:OpenNow}"; Flags: nowait postinstall skipifsilent
 

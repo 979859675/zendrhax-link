@@ -14,6 +14,7 @@ public sealed partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        Loc.Apply(Content);
     }
 
     /// <summary>El usuario quiere abrir «Primeros pasos».</summary>
@@ -25,9 +26,13 @@ public sealed partial class SettingsView : UserControl
         _showing = true;
         StartupSwitch.IsOn = AppSettings.StartWithWindows;
         TraySwitch.IsOn = AppSettings.KeepInTray;
+        NotifySwitch.IsOn = AppSettings.NotifyMessages;
+        LanguageBox.SelectedItem = LanguageBox.Items.OfType<ComboBoxItem>()
+            .First(item => (string)item.Tag == AppSettings.Language);
         _showing = false;
         var version = Assembly.GetExecutingAssembly().GetName().Version;
-        VersionText.Text = $"Muse para Windows {version?.ToString(3)}. App de la comunidad; no es un producto oficial de Meta.";
+        VersionText.Text = Loc.T("Muse para Windows {0}. App de la comunidad; no es un producto oficial de Meta.",
+            version?.ToString(3) ?? "");
         engine.StatusChanged += ShowConnection;
         engine.SetupChanged += ShowConnection;
         ShowConnection();
@@ -37,13 +42,13 @@ public sealed partial class SettingsView : UserControl
     {
         ConnectionCard.Description = string.IsNullOrEmpty(_engine.NodeId)
             ? _engine.StatusText
-            : $"{_engine.StatusText} · Dispositivo {_engine.NodeId}";
+            : Loc.T("{0} · Dispositivo {1}", _engine.StatusText, _engine.NodeId);
         var help = _engine.State switch
         {
-            LinkState.NotPaired =>
-                "Este PC todavía no está vinculado a tu cuenta de Muse. Abre «Token y vinculación» para ver cómo se hace.",
-            LinkState.EngineMissing =>
-                "Falta una parte de la aplicación (el motor). Vuelve a instalar Muse para Windows.",
+            LinkState.NotPaired => Loc.T(
+                "Este PC todavía no está vinculado a tu cuenta de Muse. Abre «Token y vinculación» para ver cómo se hace."),
+            LinkState.EngineMissing => Loc.T(
+                "Falta una parte de la aplicación (el motor). Vuelve a instalar Muse para Windows."),
             _ => "",
         };
         HelpBar.Message = help;
@@ -58,15 +63,16 @@ public sealed partial class SettingsView : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "¿Desvincular este PC?",
+            Title = Loc.T("¿Desvincular este PC?"),
             Content = new TextBlock
             {
-                Text = "Muse dejará de poder usar este PC. Para volver a usarlo tendrás que vincularlo otra vez " +
-                       "con el móvil.\n\nQuítalo también en la app de Muse: Ajustes › Dispositivos.",
+                Text = Loc.T(
+                    "Muse dejará de poder usar este PC. Para volver a usarlo tendrás que vincularlo otra vez " +
+                    "con el móvil.\n\nQuítalo también en la app de Muse: Ajustes › Dispositivos."),
                 TextWrapping = TextWrapping.Wrap,
             },
-            PrimaryButtonText = "Desvincular",
-            CloseButtonText = "Cancelar",
+            PrimaryButtonText = Loc.T("Desvincular"),
+            CloseButtonText = Loc.T("Cancelar"),
             DefaultButton = ContentDialogButton.Close,
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
@@ -93,6 +99,51 @@ public sealed partial class SettingsView : UserControl
         if (!_showing)
         {
             AppSettings.KeepInTray = TraySwitch.IsOn;
+        }
+    }
+
+    private void OnNotifyToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_showing)
+        {
+            AppSettings.NotifyMessages = NotifySwitch.IsOn;
+        }
+    }
+
+    /// <summary>El idioma se elige al arrancar: cambiarlo ofrece reiniciar la app.</summary>
+    private async void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_showing || (LanguageBox.SelectedItem as ComboBoxItem)?.Tag is not string chosen)
+        {
+            return;
+        }
+        AppSettings.Language = chosen;
+        var before = Loc.Language;
+        Loc.Use(chosen);
+        var after = Loc.Language;
+        Loc.Use(before);        // la app sigue en el idioma con el que arrancó hasta reiniciarse
+        if (after == before)
+        {
+            return;
+        }
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Reiniciar Muse para cambiar el idioma?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "El idioma nuevo se aplica al reiniciar la app. Tu PC se desconecta de Muse unos segundos " +
+                    "y las terminales que Muse tenga abiertas se cierran."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Reiniciar ahora"),
+            CloseButtonText = Loc.T("Más tarde"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            ((App)Application.Current).RestartApp();
         }
     }
 

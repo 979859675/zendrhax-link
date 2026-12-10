@@ -16,6 +16,7 @@ public sealed partial class GuideView : UserControl
     public GuideView()
     {
         InitializeComponent();
+        Loc.Apply(Content);
     }
 
     /// <summary>El usuario quiere volver a «Primeros pasos».</summary>

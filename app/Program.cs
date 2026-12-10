@@ -14,7 +14,7 @@ public static class Program
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
         // Una sola app: abrirla otra vez solo trae al frente la que ya está en la bandeja.
-        var main = AppInstance.FindOrRegisterForKey(InstanceKey);
+        var main = AppInstance.FindOrRegisterForKey(Paths.IsSeparateCopy ? InstanceKey + "." + Paths.Data : InstanceKey);
         if (!main.IsCurrent)
         {
             var activation = AppInstance.GetCurrent().GetActivatedEventArgs();

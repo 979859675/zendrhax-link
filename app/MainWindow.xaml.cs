@@ -12,7 +12,14 @@ namespace MuseWindows;
 /// </summary>
 public sealed partial class MainWindow : Window
 {
+    private const string ChatAddress = "https://muse.ai";
+
+    // Lo que tarda en soltarse el chat con la ventana cerrada: reabrirla enseguida no lo recarga.
+    private static readonly TimeSpan ReleaseAfter = TimeSpan.FromSeconds(60);
+
     private readonly EngineClient _engine;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _releaseTimer;
+    private WebView2? _web;
     private bool _closeForReal;
     private bool _setupOffered;
 
@@ -20,6 +27,11 @@ public sealed partial class MainWindow : Window
     {
         _engine = engine;
         InitializeComponent();
+        Loc.Apply(Content);
+        _releaseTimer = DispatcherQueue.CreateTimer();
+        _releaseTimer.Interval = ReleaseAfter;
+        _releaseTimer.IsRepeating = false;
+        _releaseTimer.Tick += (_, _) => ReleaseChat();
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
@@ -59,6 +71,34 @@ public sealed partial class MainWindow : Window
         };
     }
 
+    /// <summary>True si el usuario tiene el chat a la vista: la ventana delante y en la página de Muse.</summary>
+    public bool ChatInFront =>
+        AppWindow.IsVisible && ReferenceEquals(Nav.SelectedItem, ChatItem) &&
+        Win32.GetForegroundWindow() == Win32.Handle(this);
+
+    /// <summary>La ventana se va a mostrar: el chat vuelve si se había soltado.</summary>
+    public void Reveal()
+    {
+        _releaseTimer.Stop();
+        if (_web is null)
+        {
+            _web = new WebView2 { Source = new Uri(ChatAddress) };
+            WebHost.Children.Add(_web);
+        }
+    }
+
+    /// <summary>Suelta el chat (y la memoria de su navegador) mientras la ventana sigue cerrada.</summary>
+    private void ReleaseChat()
+    {
+        if (_web is null || AppWindow.IsVisible)
+        {
+            return;
+        }
+        WebHost.Children.Clear();
+        _web.Close();
+        _web = null;
+    }
+
     /// <summary>Cierra de verdad, al salir de la app.</summary>
     public void CloseForReal()
     {
@@ -76,6 +116,7 @@ public sealed partial class MainWindow : Window
         if (AppSettings.KeepInTray)
         {
             sender.Hide();
+            _releaseTimer.Start();
         }
         else
         {
@@ -86,7 +127,7 @@ public sealed partial class MainWindow : Window
     private void OnSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         var page = (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "chat";
-        Web.Visibility = ShowIf(page == "chat");
+        WebHost.Visibility = ShowIf(page == "chat");
         ActivityPage.Visibility = ShowIf(page == "activity");
         PermissionsPage.Visibility = ShowIf(page == "permissions");
         SettingsPage.Visibility = ShowIf(page == "settings");
@@ -126,7 +167,7 @@ public sealed partial class MainWindow : Window
     {
         if (ReferenceEquals(args.InvokedItemContainer, ReloadItem))
         {
-            Web.Reload();
+            _web?.Reload();
         }
     }
 

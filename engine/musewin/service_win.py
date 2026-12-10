@@ -22,12 +22,14 @@ from typing import Callable
 
 from musegadget import __version__, config, device_guide, identity as identity_module, tls
 from musegadget.executor import error
+from musegadget.link_client import acknowledgement
 from musegadget.service import Service
 
 from musewin import first_setup
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
-from musewin.executor_win import WindowsExecutor
+from musewin import sessions
+from musewin.executor_win import WindowsExecutor, sessions_dir
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -56,6 +58,50 @@ def activity_log_path() -> Path:
 
 def rules_path() -> Path:
     return config.state_dir().parent / "always-allow.json"
+
+
+CHAT_RETRY_S = 15
+MAX_NEWS_CHARS = 400
+
+
+class ChatNews:
+    """De los eventos del chat, saca el texto de cada mensaje nuevo de Muse, una sola vez.
+
+    Al suscribirse, Muse puede repetir lo último que ya dijo: lo que llega en
+    los primeros segundos se da por visto y no se avisa.
+    """
+
+    QUIET_S = 3.0
+
+    def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
+        self._now = now
+        self._started = now()
+        self._seen: dict[str, None] = {}
+
+    def take(self, event: dict) -> str | None:
+        payload = event.get("payload")
+        if not isinstance(payload, dict) or payload.get("role") == "user":
+            return None
+        if event.get("event") not in ("message.assistant", "delta.message_done"):
+            return None
+        if payload.get("display_text_ready") is False:
+            return None     # el texto definitivo llega en otro evento
+        text = next((payload[key] for key in ("display_text", "text", "content")
+                     if isinstance(payload.get(key), str) and payload[key].strip()), None)
+        if text is None:
+            return None
+        message_id = payload.get("message_id") or event.get("message_id") or payload.get("id")
+        if not isinstance(message_id, str) or not message_id:
+            return None
+        if message_id in self._seen:
+            return None
+        self._seen[message_id] = None
+        if len(self._seen) > 512:
+            del self._seen[next(iter(self._seen))]
+        if self._now() - self._started < self.QUIET_S:
+            return None
+        text = " ".join(text.split())
+        return text if len(text) <= MAX_NEWS_CHARS else text[:MAX_NEWS_CHARS - 1] + "…"
 
 
 @dataclass
@@ -92,10 +138,26 @@ class WindowsService(Service):
     async def serve(self, session, vm: dict, stop: asyncio.Event):
         self._status("connecting")
         announcer = asyncio.ensure_future(self._announce(session))
+        loop = asyncio.get_running_loop()
+
+        async def post_image(data: bytes, mime_type: str, message: str, chat: str | None) -> dict:
+            return acknowledgement(await session.send_image(
+                data, mime_type, chat, message=message, filename="screenshot.png"))
+
+        def send_image(data: bytes, mime_type: str, message: str, chat: str | None):
+            """Para ``screen.capture``, que corre en un hilo: manda la imagen por esta sesión."""
+            return asyncio.run_coroutine_threadsafe(post_image(data, mime_type, message, chat), loop)
+
+        self.executor.send_image = send_image
+        # Sin app a la que avisar, no hace falta escuchar el chat.
+        watcher = asyncio.ensure_future(self._watch_chat(session) if self.on_status is not None else asyncio.sleep(0))
         try:
             return await super().serve(session, vm, stop)
         finally:
+            self.executor.send_image = None
             announcer.cancel()
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
             self._status("disconnected")
 
     async def _announce(self, session) -> None:
@@ -106,6 +168,30 @@ class WindowsService(Service):
                 self._status("connected", session.muse_name)
                 return
             await asyncio.sleep(0.5)
+
+    async def _watch_chat(self, session) -> None:
+        """Avisa a la app de cada mensaje nuevo de Muse, para que pueda notificarlo.
+
+        Solo escucha: no manda nada. Si Muse no deja suscribirse, se reintenta
+        más tarde sin molestar a la conexión.
+        """
+        await session.registered.wait()
+        wait = CHAT_RETRY_S
+        while True:
+            news = ChatNews()
+            try:
+                opened = asyncio.Event()
+                async for event in session.subscribe_chat(opened=opened):
+                    wait = CHAT_RETRY_S
+                    text = news.take(event)
+                    if text and self.on_status is not None:
+                        self.on_status({"event": "muse_message", "text": text})
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.info("chat messages: %s; trying again in %ds", type(exc).__name__, wait)
+            await asyncio.sleep(wait)
+            wait = min(wait * 2, 300)
 
     def _status(self, state: str, muse_name: str | None = None) -> None:
         if self.on_status is not None:
@@ -198,8 +284,12 @@ def run(app: bool = False) -> int:
             link.start()
         await service.run()
 
+    # Las sesiones de muse-session viven lo que vive el motor: ni heredadas ni huérfanas.
+    sessions.stop_all(sessions_dir())
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
+    finally:
+        sessions.stop_all(sessions_dir())
     return 0

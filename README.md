@@ -59,6 +59,9 @@ sustituye lo que depende de Linux:
 |---|---|
 | `_bootstrap.py` | Bloqueo de archivos, carpeta de estado, certificados, cuentas de Unix |
 | `executor_win.py` | `system.run` con PowerShell (7 si está, si no 5.1); procesos y `device.health` de Windows |
+| `elevated.py` | No sustituye nada: añade `system.admin`, un comando como administrador con el aviso de Windows por medio |
+| `sessions.py` | No sustituye nada: añade `muse-session`, terminales que siguen abiertas entre comandos |
+| `screen.py` | No sustituye nada: añade `screen.capture`, una foto de la pantalla que se manda a Muse como mensaje con imagen |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
@@ -67,7 +70,8 @@ sustituye lo que depende de Linux:
 Permisos: cada tipo de acción (ejecutar comandos, leer archivos, guardar
 archivos, ver el estado del PC) puede estar desactivado, preguntar cada vez o
 ir sin preguntar. Por defecto todo pregunta, menos el estado del PC, que no lee
-datos. Lo que pregunta muestra el comando o la ruta exactos; sin respuesta en 2
+datos, y actuar como administrador, que viene apagado y no admite "sin
+preguntar". Lo que pregunta muestra el comando o la ruta exactos; sin respuesta en 2
 minutos, no se ejecuta. Aprobar el primer trozo de un archivo cubre los
 siguientes del mismo archivo durante 10 minutos. "Permitir siempre" guarda una
 regla para ese comando exacto en esa carpeta, o para leer ese archivo; guardar
@@ -77,6 +81,95 @@ En `%LOCALAPPDATA%` + `MuseWindows` quedan `permissions.json`,
 `always-allow.json` y `activity.jsonl` (cada comando y cómo acabó).
 
 Con `run` pregunta un cuadro Sí/No de Windows; con `serve` pregunta la app.
+
+### Como administrador (`system.admin`)
+
+El motor corre como el usuario. `system.admin` es un comando propio (no existe
+en el SDK) para lo que necesita privilegios.
+
+- Apagado de fábrica. Se enciende en Permisos › "Actuar como administrador",
+  con una confirmación que explica qué supone.
+- Cada uso pide dos permisos: la ventana de la app y, después, el aviso de
+  Windows (UAC). El aviso de Windows no dice qué comando va a ejecutarse, así
+  que la ventana de la app no se puede quitar ni recordar: no hay "sin
+  preguntar" ni "no volver a preguntarme".
+- El motor lanza un ayudante con el verbo `runas` (`elevated.py`). El comando
+  viaja en la línea de órdenes del ayudante, fijada en el momento del aviso; el
+  resultado vuelve por una conexión local con un número de un solo uso.
+- El ayudante pone el límite de tiempo (el motor no puede matar un proceso
+  elevado) y no hereda las credenciales del motor.
+- Sin `muse-session`: una terminal elevada que aceptara texto de procesos sin
+  privilegios sería una puerta trasera.
+- En una cuenta que no es administradora, Windows pide la contraseña de un
+  administrador y el comando corre con esa otra cuenta.
+- El aviso de Windows muestra "Python" como programa, porque el ayudante es el
+  Python que va con la app.
+
+### Ver la pantalla (`screen.capture`)
+
+Muse no ve el PC. Con este comando pide una foto de la pantalla (o de una sola
+ventana, por una parte de su título) y el motor se la manda.
+
+- La foto no vuelve en el resultado del comando: el protocolo no lleva imágenes
+  ahí. Se envía como **mensaje con imagen del dispositivo** (`send_image` del
+  SDK), así que aparece en el chat como enviada desde este PC, y Muse contesta a
+  ese mensaje. El parámetro `note` vuelve con la imagen, para que Muse sepa qué
+  buscaba. El resultado del comando trae el tamaño, la zona de pantalla que
+  cubre, la escala y los títulos de las ventanas abiertas.
+- `screen.py` usa la API de Windows con `ctypes` y arma el PNG con `zlib`, sin
+  dependencias. Muse acepta imágenes de hasta 2 MiB: la foto se reduce a 1920 px
+  de lado largo y, si aun así pesa más (un fondo de pantalla con mucha textura),
+  se sigue reduciendo. Una ventana sola suele llegar a tamaño real.
+- Permiso propio en la app ("Ver la pantalla"), con pregunta de fábrica. Cada
+  foto es distinta: no hay "no volver a preguntarme" por petición, solo el
+  interruptor general.
+- El aviso de Windows (UAC) y la pantalla de bloqueo no salen en la foto.
+- Muse solo mira: no puede hacer clic ni escribir en las ventanas.
+
+### La ventana de permiso
+
+Está pensada para quien no sabe leer un comando:
+
+- El título dice qué quiere hacer Muse ("ejecutar un comando", "reemplazar un
+  archivo tuyo", "hacer un cambio como administrador").
+- "Muse dice que es para": el parámetro `reason` que Muse manda con el comando,
+  una frase sin tecnicismos. Es la palabra de Muse, no una garantía; si no la
+  manda, la ventana lo dice y enseña el comando abierto.
+- "Ten en cuenta": avisos que el motor deduce del comando (`approvals.hints`):
+  borra archivos, instala programas, descarga de internet, cambia la
+  configuración de Windows, cierra programas, parte cifrada. Que no salga
+  ninguno no significa que sea inofensivo.
+- El comando exacto, entero, está en "Ver el comando exacto".
+- "No volver a preguntarme por esto mismo" guarda la regla de siempre (ese
+  comando exacto en esa carpeta, o leer ese archivo).
+
+### Sesiones (`muse-session`)
+
+`system.run` arranca un PowerShell nuevo cada vez y dura 10 minutos como mucho.
+`muse-session` le da a Muse una terminal que conserva carpeta, variables y
+programas en marcha, trabajos en segundo plano y la forma de contestar a lo que
+un programa pregunte. No añade comandos al protocolo: Muse lo escribe dentro de
+un `system.run` normal, así que pasa por los mismos permisos, la misma ventana
+de aprobación y el mismo registro de actividad.
+
+| Orden | Qué hace |
+|---|---|
+| `muse-session start [nombre] [-Cwd carpeta]` | Abre una sesión |
+| `muse-session send <nombre> '<texto>' [-Wait s]` | Ejecuta el texto; si ya hay algo en marcha, se lo escribe como respuesta |
+| `muse-session run '<comando>' [-Name n] [-Wait s]` | Un comando en segundo plano; la sesión se cierra al acabar |
+| `muse-session read <nombre> [-Wait s] [-All] [-Tail n]` | La salida nueva desde la última lectura |
+| `muse-session list` / `stop <nombre>` / `stop -All` | Ver y cerrar |
+
+- Cada sesión es un proceso suelto (el anfitrión) con un PowerShell dentro; la
+  salida va a `sessions/<nombre>/output.log`, junto a la carpeta de estado.
+- El comando viaja en un archivo y PowerShell avisa al terminarlo: la entrada
+  queda libre para las respuestas y la orden sabe cuándo acabó y con qué código.
+- Las sesiones viven lo que vive el motor: se cierran al salir de la app, al
+  reiniciar el motor y si el motor muere. Ocho abiertas como mucho.
+- No hay consola de verdad: los programas de pantalla completa y las preguntas
+  de contraseña no funcionan.
+- Muse lo aprende de la guía del dispositivo (`data/guide.md`) y de la
+  descripción de `system.run`.
 
 Estado (2026-12-09): el motor conecta y se registra con Muse, y Muse ya ha
 ejecutado comandos aprobados en este PC. Se registra con `platform: "linux"`
@@ -94,24 +187,37 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\MuseWindows.exe
 - Lanza el motor (`engine\.venv\Scripts\python.exe -m musewin serve`) y lo
   reinicia si se cae. Busca `engine/` subiendo desde el `.exe`, o en la
   variable `MUSEWIN_ENGINE_DIR`. Si la app se cierra, el motor se detiene solo.
-- Icono en la bandeja: clic para abrir, clic derecho para el menú. Cerrar la
-  ventana la deja en la bandeja; "Salir" la cierra de verdad. `--tray` arranca
-  sin abrir la ventana.
+- Icono en la bandeja: clic para abrir, clic derecho para el menú (sigue el
+  modo claro u oscuro de Windows). Cerrar la ventana la deja en la bandeja;
+  "Cerrar Muse" la cierra de verdad. `--tray` arranca sin abrir la ventana.
+- Memoria: lo que más ocupa es el navegador del chat (WebView2, 400–600 MB con
+  muse.ai abierto). Con la ventana cerrada un minuto, la app lo suelta y se
+  queda en unos 200 MB entre app y motor; al reabrirla, el chat se vuelve a
+  cargar.
+- Notificaciones: cuando Muse escribe y su chat no está delante, sale un aviso
+  de Windows (se apaga en Configuración). El motor se entera escuchando el chat
+  (`subscribe_chat` del SDK), sin mandar nada. Son notificaciones modernas
+  (`Toasts.cs`): con "No molestar" quedan en el centro de notificaciones.
+- Idioma: español e inglés, a elegir en Configuración (por defecto, el de
+  Windows). Cambiarlo reinicia la app. Las horas van en formato de 12 horas y
+  las fechas en el orden del idioma.
 - Ventana principal, con menú a la izquierda: **Muse** (muse.ai en WebView2,
   sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
   pidió Muse y qué pasó, sin nombres técnicos), **Permisos** (un interruptor
   por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
-  confirmación) y **Configuración** (iniciar con Windows, seguir en segundo
-  plano, volver a conectar, token y vinculación, desvincular, cerrar Muse).
+  confirmación; "Actuar como administrador" viene apagado) y **Configuración** (iniciar con Windows, seguir en segundo
+  plano, avisos de mensajes, idioma, volver a conectar, token y vinculación, desvincular, cerrar Muse).
 - **Primeros pasos**: aparece sola en un PC sin configurar. Paso 1, guardar el
   token SDK (se pega en una casilla oculta; el motor lo valida y lo guarda, no
   se registra). Paso 2, la vinculación: la app no la hace (ver "Emparejado");
-  explica por qué, avisa del riesgo, abre la guía `docs/vincular.html` dentro
-  de la app y tiene "Ya lo hice, comprobar".
+  explica por qué, avisa del riesgo, abre la guía dentro de la app
+  (`docs/vincular.html`, o `docs/pairing.html` en inglés) y tiene "Ya lo hice,
+  comprobar".
 - Iniciar con Windows escribe la app con `--tray` en la clave `Run` del
   usuario; no necesita administrador.
-- Ventana de permiso: siempre encima, con el comando entero, "Denegar",
-  "Permitir" y "Permitir siempre". Cerrarla es denegar.
+- Ventana de permiso: siempre encima, explica la petición sin tecnicismos
+  (ver "La ventana de permiso"), con "No permitir" y "Permitir". Cerrarla es
+  no permitir.
 
 | Archivo | Qué hace |
 |---|---|
@@ -120,10 +226,20 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\MuseWindows.exe
 | `MainWindow.xaml` | Barra de título, menú lateral y el chat |
 | `Views/` | Las páginas Primeros pasos, la guía de vinculación, Actividad, Permisos y Configuración |
 | `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con sus interruptores) |
-| `AppSettings.cs` | Inicio con Windows y segundo plano |
+| `AppSettings.cs` | Inicio con Windows, segundo plano, avisos e idioma |
+| `Loc.cs`, `Strings.En.cs` | El idioma: los textos se escriben en español y `Strings.En.cs` los traduce |
+| `Toasts.cs` | Notificaciones de Windows |
 | `ApprovalWindow.xaml` | La pregunta al usuario |
 | `TrayIcon.cs`, `Win32.cs` | Icono de bandeja con la API de Windows |
 | `tools/make_icon.py` | Genera `Assets/muse.ico` |
+
+**Textos nuevos.** Se escriben en español, en el `.xaml` o con `Loc.T("…")`, y
+se añade su traducción en `Strings.En.cs`. `python tools/check_strings.py`
+(en la raíz) avisa de los que falten o sobren.
+
+**Probar sin tocar la instalación.** Con `MUSEWIN_DATA_DIR` la app usa otra
+carpeta de datos (ajustes, sesión del chat, registros) y puede abrirse junto a
+la instalada.
 
 ## Instalador (`installer/`)
 
@@ -236,6 +352,9 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
 6. Instalador, con Python y el motor dentro. Hecho.
 7. Primeros pasos dentro de la app: token y guía de vinculación. Hecho. La
    vinculación en sí sigue siendo el paso de WSL.
+8. Más capacidades para Muse: terminal persistente (`muse-session`), actuar
+   como administrador y ver la pantalla. Hecho. Pendiente: que pueda hacer clic
+   y escribir en las ventanas.
 
 ## Requisitos
 

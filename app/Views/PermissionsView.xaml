@@ -28,6 +28,23 @@
                                      Glyph="&#xE756;"
                                      Header="Ejecutar comandos" />
 
+            <controls:PermissionCard x:Name="AdminCard"
+                                     Margin="0,8,0,0"
+                                     AlwaysAsks="True"
+                                     Command="system.admin"
+                                     Description="Para lo que Windows solo deja hacer a un administrador, como instalar programas. Muse te preguntará cada vez y después Windows te pedirá confirmación."
+                                     Glyph="&#xE7EF;"
+                                     Header="Actuar como administrador" />
+
+            <controls:PermissionCard x:Name="ScreenCard"
+                                     Margin="0,8,0,0"
+                                     AskDescription="Recomendado. Sabrás cada vez que Muse mira tu pantalla y qué va a ver."
+                                     AskHeader="Preguntarme antes de cada captura"
+                                     Command="screen.capture"
+                                     Description="Hacer una foto de tu pantalla, o de una ventana, para ver lo que tú ves. Muse no puede hacer clic ni escribir en tus programas."
+                                     Glyph="&#xE7F4;"
+                                     Header="Ver la pantalla" />
+
             <controls:PermissionCard x:Name="ReadCard"
                                      Margin="0,8,0,0"
                                      AskDescription="Recomendado. Verás qué archivo quiere abrir."
@@ -57,7 +74,7 @@
             <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Lo que ya aceptaste para siempre" />
             <TextBlock Margin="0,0,0,4"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="Cuando pulsas «Permitir siempre», Muse puede repetir esa misma acción sin preguntarte. Aquí puedes quitarla."
+                       Text="Cuando marcas «No volver a preguntarme por esto mismo», Muse puede repetir esa misma acción sin preguntarte. Aquí puedes quitarla."
                        TextWrapping="Wrap" />
             <TextBlock x:Name="NoRulesText" Text="Nada todavía." />
             <ItemsControl x:Name="RulesList">

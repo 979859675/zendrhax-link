@@ -18,12 +18,15 @@ public partial class App : Application
     private EngineClient _engine = null!;
     private MainWindow _main = null!;
     private TrayIcon _tray = null!;
+    private Toasts? _toasts;
     private bool _quitting;
 
     public App()
     {
         Paths.EnsureDataFolder();
         AppSettings.Load();
+        Loc.Use(AppSettings.Language);
+        Win32.LetMenusFollowTheTheme();
         // muse.ai guarda su sesión aquí, no junto al .exe.
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Paths.WebViewData);
         InitializeComponent();
@@ -35,11 +38,14 @@ public partial class App : Application
         _ui = DispatcherQueue.GetForCurrentThread();
         _engine = new EngineClient(_ui);
         _main = new MainWindow(_engine);
-        _tray = new TrayIcon(Paths.Icon, "Muse para Windows");
+        _tray = new TrayIcon(Paths.Icon, Loc.T("Muse para Windows"));
 
         _tray.Opened += ShowMain;
         _tray.MenuRequested += ShowTrayMenu;
-        _engine.StatusChanged += () => _tray.SetTooltip("Muse para Windows: " + _engine.StatusText);
+        _tray.NotificationClicked += OpenChat;
+        _toasts = Toasts.TryStart(() => _ui.TryEnqueue(OpenChat));
+        _engine.StatusChanged += () => _tray.SetTooltip(Loc.T("Muse para Windows") + ": " + _engine.StatusText);
+        _engine.MuseMessage += OnMuseMessage;
         _engine.Asked += ShowApproval;
         _engine.AskClosed += CloseApproval;
         AppInstance.GetCurrent().Activated += (_, _) => _ui.TryEnqueue(ShowMain);
@@ -53,6 +59,7 @@ public partial class App : Application
 
     private void ShowMain()
     {
+        _main.Reveal();
         _main.AppWindow.Show();
         _main.Activate();
         Win32.SetForegroundWindow(Win32.Handle(_main));
@@ -61,12 +68,12 @@ public partial class App : Application
     private void ShowTrayMenu()
     {
         var choice = _tray.ShowMenu(
-            (1, "Abrir Muse"),
-            (2, "Actividad"),
-            (3, "Permisos"),
-            (4, "Configuración"),
+            (1, Loc.T("Abrir Muse")),
+            (2, Loc.T("Actividad")),
+            (3, Loc.T("Permisos")),
+            (4, Loc.T("Configuración")),
             (0, ""),
-            (9, "Cerrar Muse"));
+            (9, Loc.T("Cerrar Muse")));
         if (choice == 9)
         {
             Quit();
@@ -75,6 +82,29 @@ public partial class App : Application
         {
             _main.Show(choice switch { 2 => "activity", 3 => "permissions", 4 => "settings", _ => "chat" });
             ShowMain();
+        }
+    }
+
+    private void OpenChat()
+    {
+        if (!_quitting)
+        {
+            _main.Show("chat");
+            ShowMain();
+        }
+    }
+
+    /// <summary>Muse ha escrito: se avisa salvo que el usuario ya tenga el chat delante.</summary>
+    private void OnMuseMessage(string text)
+    {
+        if (!AppSettings.NotifyMessages || _quitting || _main.ChatInFront)
+        {
+            return;
+        }
+        var title = string.IsNullOrEmpty(_engine.MuseName) ? "Muse" : _engine.MuseName;
+        if (_toasts?.Show(title, text) != true)
+        {
+            _tray.Notify(title, text);      // un Windows sin notificaciones modernas
         }
     }
 
@@ -98,12 +128,33 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Cierra la app y la vuelve a abrir, para que arranque con el idioma nuevo.</summary>
+    public void RestartApp()
+    {
+        if (_quitting)
+        {
+            return;
+        }
+        Shutdown();
+        var failure = AppInstance.Restart("");
+        // Solo se llega aquí si Windows no pudo reiniciarla.
+        Paths.LogAppError(new InvalidOperationException("no se pudo reiniciar la app: " + failure));
+        Exit();
+    }
+
     public void Quit()
     {
         if (_quitting)
         {
             return;
         }
+        Shutdown();
+        _main.CloseForReal();
+        Exit();
+    }
+
+    private void Shutdown()
+    {
         _quitting = true;
         foreach (var window in _approvals.Values.ToList())
         {
@@ -111,7 +162,5 @@ public partial class App : Application
         }
         _engine.Stop();
         _tray.Dispose();
-        _main.CloseForReal();
-        Exit();
     }
 }

@@ -111,8 +111,9 @@
             </NavigationView.FooterMenuItems>
 
             <Grid>
-                <!-- El chat es la web oficial; al cambiar de página se oculta, no se descarga. -->
-                <WebView2 x:Name="Web" Source="https://muse.ai" />
+                <!-- El chat es la web oficial. Se crea al abrir la ventana y se suelta cuando lleva
+                     un rato en la bandeja: es lo que más memoria ocupa. -->
+                <Grid x:Name="WebHost" />
                 <views:SetupView x:Name="SetupPage" Visibility="Collapsed" />
                 <views:GuideView x:Name="GuidePage" Visibility="Collapsed" />
                 <views:ActivityView x:Name="ActivityPage" Visibility="Collapsed" />

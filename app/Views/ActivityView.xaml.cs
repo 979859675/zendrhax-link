@@ -9,6 +9,7 @@ public sealed partial class ActivityView : UserControl
     public ActivityView()
     {
         InitializeComponent();
+        Loc.Apply(Content);
     }
 
     public void Initialize(EngineClient engine)

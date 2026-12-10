@@ -19,14 +19,48 @@ lists; each command's description says what it does and returns.
   files, writing files) or let it run without asking. An action that is off
   fails with an error that says so.
 - Each command may need its own approval, so prefer one clear command over
-  many small ones, and say in the chat what you are about to do and why.
-- Commands run as the owner's own Windows account, without administrator
-  rights and without a window. Nothing can answer a prompt or a UAC dialog:
-  use non-interactive options.
-- Start long work in the background (`Start-Process`) with its output in a
-  file to read later.
+  many small ones. The owner may not read PowerShell: always pass `reason`,
+  one short sentence in their language, without technical words, saying what
+  the command does and why. It is what they read to decide.
+- Commands run as the owner's own Windows account, without a window and
+  without administrator rights.
+- `system.admin` runs a command as administrator. It is off unless the owner
+  turned it on, and each use needs two approvals: the app's dialog, then
+  Windows' own prompt. Use it only when a command fails for lack of rights.
+  It has no `muse-session`.
 - Deleting files, installing or removing software and changing settings
   change the owner's computer and are hard to undo.
+
+## Seeing the screen
+
+`screen.capture` takes a picture of the screen (or of one window, by part of
+its title) and sends it to you as an image message from this device, right
+after the command returns. Pass `note` with what you want to look for: it
+comes back with the picture. You cannot click or type in windows.
+
+## Sessions: a terminal that stays open
+
+A plain `system.run` starts a new PowerShell each time and forgets everything.
+For work in several steps, long jobs, or a program that asks questions, use
+`muse-session` inside `system.run`:
+
+- `muse-session start build -Cwd C:\proj` opens a session called `build`. It
+  keeps its folder, variables and running programs between commands.
+- `muse-session send build 'npm test' -Wait 120` runs a command in it and
+  prints its output. If it is not done after `-Wait` seconds (15 by default,
+  580 at most) it keeps running: `muse-session read build -Wait 120` prints
+  what came next. Give that `system.run` a `timeout_ms` longer than the wait.
+- While a command is running, `send` types its text as that program's input:
+  that is how to answer a question it asked.
+- `muse-session run 'long command' -Name job` runs one command in the
+  background and closes when it ends; `read job` shows its output and exit
+  code.
+- `muse-session list`, `muse-session stop build`, `muse-session help`.
+
+The last line of every answer says whether the session is ready, still
+running or closed. Quote the command in single quotes (double a `'` inside).
+There is no real console: full-screen programs and password prompts do not
+work. At most 8 sessions; all of them end when the app closes.
 
 ## Limits
 

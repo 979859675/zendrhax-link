@@ -18,7 +18,23 @@ public enum LinkState
 }
 
 /// <summary>Una pregunta del motor: Muse quiere hacer algo y el usuario decide.</summary>
-public sealed record AskRequest(string Id, string Command, string Title, string Detail, bool CanRemember, int TimeoutSeconds);
+public sealed record AskRequest(string Id, string Command, string Title, string Detail, bool CanRemember, int TimeoutSeconds)
+{
+    /// <summary>El comando o la ruta, exactos.</summary>
+    public string Text { get; init; } = "";
+
+    /// <summary>Para qué lo quiere, según Muse. Es su palabra, no una garantía.</summary>
+    public string Reason { get; init; } = "";
+
+    /// <summary>La carpeta en la que se ejecuta un comando.</summary>
+    public string Where { get; init; } = "";
+
+    /// <summary>Qué puede hacer el comando, en frases que el motor deduce al leerlo.</summary>
+    public IReadOnlyList<string> Hints { get; init; } = [];
+
+    /// <summary>Al guardar un archivo: "create" u "overwrite".</summary>
+    public string Action { get; init; } = "";
+}
 
 public sealed class ActivityEntry
 {
@@ -29,21 +45,21 @@ public sealed class ActivityEntry
     public bool Ok { get; init; }
     public string Error { get; init; } = "";
 
-    public string TimeText => DateTimeOffset.TryParse(Time, out var when) ? when.ToLocalTime().ToString("dd/MM HH:mm:ss") : Time;
+    public string TimeText => DateTimeOffset.TryParse(Time, out var when) ? Loc.DayAndTime(when) : Time;
 
     public bool Allowed => Decision is "allow" or "always" or "rule" or "auto";
 
     /// <summary>Qué pasó, como lo diría una persona.</summary>
     public string Outcome => Decision switch
     {
-        "deny" => "Lo denegaste",
-        "timeout" => "No respondiste a tiempo",
-        "off" => "Desactivado en Permisos",
-        _ when !Ok => "Permitido, pero falló",
-        "always" => "Permitido siempre",
-        "rule" => "Permitido (ya lo habías aceptado)",
-        "auto" => "Permitido sin preguntar",
-        _ => "Lo permitiste",
+        "deny" => Loc.T("Lo denegaste"),
+        "timeout" => Loc.T("No respondiste a tiempo"),
+        "off" => Loc.T("Desactivado en Permisos"),
+        _ when !Ok => Loc.T("Permitido, pero falló"),
+        "always" => Loc.T("Permitido siempre"),
+        "rule" => Loc.T("Permitido (ya lo habías aceptado)"),
+        "auto" => Loc.T("Permitido sin preguntar"),
+        _ => Loc.T("Lo permitiste"),
     };
 
     /// <summary>Icono del resultado: hecho, bloqueado o con fallo.</summary>
@@ -52,10 +68,12 @@ public sealed class ActivityEntry
     /// <summary>El tipo de acción, sin nombres técnicos.</summary>
     public string Kind => Command switch
     {
-        "system.run" => "Ejecutar un comando",
-        "file.read" => "Leer un archivo",
-        "file.write" => "Guardar un archivo",
-        "device.health" => "Ver el estado del PC",
+        "system.run" => Loc.T("Ejecutar un comando"),
+        "system.admin" => Loc.T("Ejecutar un comando como administrador"),
+        "screen.capture" => Loc.T("Ver la pantalla"),
+        "file.read" => Loc.T("Leer un archivo"),
+        "file.write" => Loc.T("Guardar un archivo"),
+        "device.health" => Loc.T("Ver el estado del PC"),
         _ => Command,
     };
 
@@ -68,6 +86,17 @@ public sealed class ActivityEntry
             {
                 var at = Summary.LastIndexOf(" @", StringComparison.Ordinal);
                 return at > 0 ? Summary[..at] : Summary;
+            }
+            if (Command == "screen.capture")
+            {
+                return Summary switch
+                {
+                    "all screens" => Loc.T("Todas las pantallas"),
+                    "screen 1" => Loc.T("La pantalla principal"),
+                    _ when Summary.StartsWith("screen ", StringComparison.Ordinal) => Loc.T("La pantalla {0}", Summary[7..]),
+                    _ when Summary.StartsWith("window: ", StringComparison.Ordinal) => Loc.T("La ventana «{0}»", Summary[8..]),
+                    _ => Summary,
+                };
             }
             return Summary;
         }
@@ -103,8 +132,8 @@ public sealed class AllowRule
     public string Text { get; init; } = "";
     public string Cwd { get; init; } = "";
 
-    public string Title => Command == "file.read" ? "Leer este archivo" : "Ejecutar este comando";
-    public string Where => string.IsNullOrEmpty(Cwd) ? "" : "En la carpeta " + Cwd;
+    public string Title => Command == "file.read" ? Loc.T("Leer este archivo") : Loc.T("Ejecutar este comando");
+    public string Where => string.IsNullOrEmpty(Cwd) ? "" : Loc.T("En la carpeta {0}", Cwd);
     public bool HasWhere => !string.IsNullOrEmpty(Cwd);
 }
 
@@ -156,6 +185,9 @@ public sealed class EngineClient
     public event Action<AskRequest>? Asked;
     public event Action<string>? AskClosed;
 
+    /// <summary>Muse ha escrito un mensaje nuevo en el chat; lleva su texto, recortado.</summary>
+    public event Action<string>? MuseMessage;
+
     public EngineClient(DispatcherQueue ui)
     {
         _ui = ui;
@@ -163,13 +195,13 @@ public sealed class EngineClient
 
     public string StatusText => State switch
     {
-        LinkState.Starting => "Iniciando…",
-        LinkState.EngineMissing => "No se encuentra el motor",
-        LinkState.NotPaired => "Sin emparejar con Muse",
-        LinkState.Connecting => "Conectando con Muse…",
-        LinkState.Connected => string.IsNullOrEmpty(MuseName) ? "Conectado a Muse" : $"Conectado a {MuseName}",
-        LinkState.Disconnected => "Sin conexión; reintentando…",
-        _ => "Motor detenido; reiniciando…",
+        LinkState.Starting => Loc.T("Iniciando…"),
+        LinkState.EngineMissing => Loc.T("No se encuentra el motor"),
+        LinkState.NotPaired => Loc.T("Sin emparejar con Muse"),
+        LinkState.Connecting => Loc.T("Conectando con Muse…"),
+        LinkState.Connected => Loc.T("Conectado a {0}", string.IsNullOrEmpty(MuseName) ? "Muse" : MuseName),
+        LinkState.Disconnected => Loc.T("Sin conexión; reintentando…"),
+        _ => Loc.T("Motor detenido; reiniciando…"),
     };
 
     public void Start()
@@ -334,7 +366,23 @@ public sealed class EngineClient
                         ActivityEntry.Text(message, "id"), ActivityEntry.Text(message, "command"),
                         ActivityEntry.Text(message, "title"), ActivityEntry.Text(message, "detail"),
                         message.TryGetProperty("can_remember", out var can) && can.ValueKind == JsonValueKind.True,
-                        message.TryGetProperty("timeout_s", out var seconds) && seconds.TryGetInt32(out var s) ? s : 120));
+                        message.TryGetProperty("timeout_s", out var seconds) && seconds.TryGetInt32(out var s) ? s : 120)
+                    {
+                        Text = ActivityEntry.Text(message, "text"),
+                        Reason = ActivityEntry.Text(message, "reason"),
+                        Where = ActivityEntry.Text(message, "where"),
+                        Action = ActivityEntry.Text(message, "action"),
+                        Hints = message.TryGetProperty("hints", out var hints) && hints.ValueKind == JsonValueKind.Array
+                            ? hints.EnumerateArray().Where(h => h.ValueKind == JsonValueKind.String)
+                                .Select(h => h.GetString() ?? "").ToList()
+                            : [],
+                    });
+                    break;
+                case "muse_message":
+                    if (ActivityEntry.Text(message, "text") is { Length: > 0 } written)
+                    {
+                        MuseMessage?.Invoke(written);
+                    }
                     break;
                 case "ask_closed":
                     AskClosed?.Invoke(ActivityEntry.Text(message, "id"));

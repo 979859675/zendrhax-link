@@ -21,14 +21,21 @@ from typing import Callable
 ASK, ALLOW, DENY = "ask", "allow", "deny"
 
 # Los modos que admite cada tipo. El estado del PC no lee datos ni cambia nada:
-# no tiene sentido preguntar por él, solo permitirlo o no.
+# no tiene sentido preguntar por él, solo permitirlo o no. Como administrador
+# se pregunta siempre: el aviso de Windows no dice qué comando va a ejecutarse,
+# así que la ventana de la app es el único sitio donde el dueño lo ve.
 MODES = {
     "system.run": (ASK, ALLOW, DENY),
+    "system.admin": (ASK, DENY),
+    "screen.capture": (ASK, ALLOW, DENY),
     "file.read": (ASK, ALLOW, DENY),
     "file.write": (ASK, ALLOW, DENY),
     "device.health": (ALLOW, DENY),
 }
-DEFAULTS = {"system.run": ASK, "file.read": ASK, "file.write": ASK, "device.health": ALLOW}
+DEFAULTS = {
+    "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "file.read": ASK, "file.write": ASK,
+    "device.health": ALLOW,
+}
 
 
 def default_mode(command: str) -> str:

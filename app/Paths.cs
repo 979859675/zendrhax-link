@@ -3,9 +3,17 @@ namespace MuseWindows;
 /// <summary>Dónde están los datos de la app y el motor de Python.</summary>
 public static class Paths
 {
-    /// <summary>La misma carpeta que usa el motor: %LOCALAPPDATA%\MuseWindows.</summary>
-    public static string Data { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MuseWindows");
+    /// <summary>
+    /// La misma carpeta que usa el motor: %LOCALAPPDATA%\MuseWindows. MUSEWIN_DATA_DIR la cambia,
+    /// para probar una copia de la app sin tocar los ajustes ni la sesión de la instalada.
+    /// </summary>
+    public static string Data { get; } =
+        Environment.GetEnvironmentVariable("MUSEWIN_DATA_DIR") is { Length: > 0 } chosen
+            ? Path.GetFullPath(chosen)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MuseWindows");
+
+    /// <summary>True si esta copia usa su propia carpeta de datos: puede abrirse junto a la instalada.</summary>
+    public static bool IsSeparateCopy => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MUSEWIN_DATA_DIR"));
 
     public static string WebViewData => Path.Combine(Data, "WebView2");
     public static string ActivityLog => Path.Combine(Data, "activity.jsonl");
@@ -21,8 +29,10 @@ public static class Paths
         {
             return null;
         }
-        var guide = Path.GetFullPath(Path.Combine(engine, "..", "docs", "vincular.html"));
-        return File.Exists(guide) ? guide : null;
+        var docs = Path.GetFullPath(Path.Combine(engine, "..", "docs"));
+        var english = Path.Combine(docs, "pairing.html");
+        var spanish = Path.Combine(docs, "vincular.html");
+        return Loc.IsEnglish && File.Exists(english) ? english : File.Exists(spanish) ? spanish : null;
     }
 
     public static void EnsureDataFolder() => Directory.CreateDirectory(Data);

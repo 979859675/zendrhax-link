@@ -26,10 +26,12 @@ public sealed partial class PermissionCard : UserControl
 
     private bool _showing;
     private bool _canAsk = true;
+    private bool _alwaysAsks;
 
     public PermissionCard()
     {
         InitializeComponent();
+        Loc.Apply(Content);
     }
 
     /// <summary>El nombre del comando en el motor, como "system.run".</summary>
@@ -76,6 +78,17 @@ public sealed partial class PermissionCard : UserControl
         }
     }
 
+    /// <summary>True para lo que, si se permite, se pregunta siempre (actuar como administrador).</summary>
+    public bool AlwaysAsks
+    {
+        get => _alwaysAsks;
+        set
+        {
+            _alwaysAsks = value;
+            ShowAskCard();
+        }
+    }
+
     /// <summary>El modo que muestran ahora los interruptores.</summary>
     public string Mode { get; private set; } = "ask";
 
@@ -100,7 +113,7 @@ public sealed partial class PermissionCard : UserControl
     }
 
     private void ShowAskCard() =>
-        AskCard.Visibility = _canAsk && AllowSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        AskCard.Visibility = _canAsk && !_alwaysAsks && AllowSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
 
     private void OnToggled(object sender, RoutedEventArgs e)
     {
@@ -109,7 +122,7 @@ public sealed partial class PermissionCard : UserControl
             return;
         }
         // Al volver a permitir algo, se empieza siempre preguntando.
-        var askFirst = _canAsk && (AskSwitch.IsOn || ReferenceEquals(sender, AllowSwitch));
+        var askFirst = _alwaysAsks || (_canAsk && (AskSwitch.IsOn || ReferenceEquals(sender, AllowSwitch)));
         var wanted = !AllowSwitch.IsOn ? "deny" : askFirst ? "ask" : "allow";
         ModeRequested?.Invoke(this, wanted);
     }

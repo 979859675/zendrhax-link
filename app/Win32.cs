@@ -15,10 +15,12 @@ internal static class Win32
     public const int WM_APP = 0x8000;
 
     public const int NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2;
-    public const int NIF_MESSAGE = 1, NIF_ICON = 2, NIF_TIP = 4;
+    public const int NIF_MESSAGE = 1, NIF_ICON = 2, NIF_TIP = 4, NIF_INFO = 0x10;
+    public const int NIIF_USER = 4, NIIF_LARGE_ICON = 0x20, NIIF_RESPECT_QUIET_TIME = 0x80;
+    public const int NIN_BALLOONUSERCLICK = 0x0405;
     public const int MF_STRING = 0, MF_SEPARATOR = 0x800;
     public const int TPM_RIGHTBUTTON = 0x2, TPM_NONOTIFY = 0x80, TPM_RETURNCMD = 0x100;
-    public const int IMAGE_ICON = 1, LR_LOADFROMFILE = 0x10, SM_CXSMICON = 49, SM_CYSMICON = 50;
+    public const int IMAGE_ICON = 1, LR_LOADFROMFILE = 0x10, SM_CXSMICON = 49, SM_CYSMICON = 50, SM_CXICON = 11, SM_CYICON = 12;
 
     public delegate IntPtr WndProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
@@ -117,6 +119,31 @@ internal static class Win32
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr GetModuleHandleW(string? name);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    // Sin nombre público en uxtheme.dll: es como el Explorador y el Bloc de notas
+    // ponen sus menús clásicos en oscuro (Windows 10 1903 en adelante).
+    [DllImport("uxtheme.dll", EntryPoint = "#135")]
+    private static extern int SetPreferredAppMode(int mode);
+
+    [DllImport("uxtheme.dll", EntryPoint = "#136")]
+    private static extern void FlushMenuThemes();
+
+    /// <summary>Los menús de Win32 (el del icono junto al reloj) siguen el modo claro u oscuro de Windows.</summary>
+    public static void LetMenusFollowTheTheme()
+    {
+        try
+        {
+            SetPreferredAppMode(1);     // AllowDark: oscuro cuando Windows lo está
+            FlushMenuThemes();
+        }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException)
+        {
+            // Un Windows que no lo trae: el menú se queda claro.
+        }
+    }
 
     public static IntPtr Handle(Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
 
