@@ -65,6 +65,7 @@ sustituye lo que depende de Linux:
 | `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
 | `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
 | `watches.py` | No sustituye nada: añade `muse-watch`, encargos para que el PC le escriba a Muse cuando ocurre algo |
+| `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep` y `file.edit`: leer, buscar y cambiar archivos como un agente de código |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
@@ -182,6 +183,57 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
 - Límite conocido: con "Ejecutar comandos" sin preguntar, un comando de Muse
   corre como el dueño y también podría manejar ventanas o cambiar estos
   permisos; `screen.input` no añade ni quita nada a eso.
+
+### Leer y buscar en archivos (`file.text`, `file.glob`, `file.grep`)
+
+`file.read` del SDK entrega bytes en base64, 64 KiB por llamada y desde una
+posición: vale para copiar un archivo, no para leerlo. `text_files.py` añade
+tres comandos que solo leen:
+
+| Comando | Qué hace |
+|---|---|
+| `file.text` | El texto tal cual, por líneas (`offset`, `limit`, `numbers`). Hasta 2000 líneas por defecto (20000 como mucho) o 192 KiB por respuesta; dice el tamaño, el total de líneas y `next_offset` |
+| `file.glob` | Qué archivos hay, por patrón (`*.pdf`, `**/*.py`, `src/**/*.cs`), los más recientes primero. Hasta 200 rutas (2000 como mucho) |
+| `file.grep` | Dónde aparece un texto o una expresión regular, en un archivo o en una carpeta y sus subcarpetas: `ruta:línea: texto`, con `glob`, `literal`, `ignore_case`, `context` y `files_only` |
+
+- **Permiso:** los tres se rigen por "Leer archivos" (`SAME_AS` en
+  `permissions.py`). Al preguntar, la ventana dice qué se busca y en qué
+  carpeta; "no volver a preguntarme" vale para las búsquedas en esa misma
+  carpeta, y aceptar un archivo vale para leerlo con `file.text` o `file.read`.
+- **Codificaciones:** UTF-8, UTF-16/32 con marca y, si no es UTF-8 válido,
+  Windows-1252. Un archivo con bytes nulos no es texto: se rechaza con el
+  aviso de usar `file.read`.
+- **Lo que se salta al recorrer carpetas:** `.git`, `node_modules`, entornos
+  de Python, `AppData` y, en la carpeta personal, las carpetas que empiezan
+  por punto (`.gradle`, `.nuget`…). Se entra si el patrón las nombra.
+- **Topes:** `file.glob` para a los 15 s y `file.grep` a los 25 s o al llegar
+  al límite de coincidencias; al buscar en una carpeta se saltan los archivos
+  de más de 8 MB. Cuando algo se corta, la respuesta lo dice (`truncated`,
+  `note`) para que Muse acote la búsqueda.
+- Los 192 KiB por respuesta son lo mismo que ya puede devolver `system.run`
+  (96 KiB por flujo). PDF, Word y similares no son texto: Muse los convierte
+  con `system.run`.
+
+### Cambiar un trozo de un archivo (`file.edit`)
+
+Con `file.write` Muse tenía que reescribir el archivo entero para cambiar una
+línea. `file.edit` (también en `text_files.py`) sustituye `old_text` por
+`new_text` y deja el resto como estaba.
+
+- `old_text` debe aparecer una sola vez; si aparece varias, el error dice en
+  qué líneas, y `replace_all` las cambia todas. Si no aparece pero una línea
+  coincide salvo por espacios o sangría, el error lo dice.
+- `edits` lleva hasta 50 cambios que se aplican en orden: o todos o ninguno.
+- Conserva la codificación (y su marca), los finales de línea (`\r\n` aunque
+  Muse escriba `\n`) y los permisos del archivo. Se escribe en un temporal y
+  se cambia de golpe (`os.replace`).
+- Devuelve las líneas cambiadas con tres de contexto, numeradas, para que Muse
+  compruebe sin volver a leer.
+- **Permiso:** el de "Crear y modificar archivos". La ventana enseña el archivo
+  y lo que cambia: lo que se quita (`-`) y lo que se pone (`+`). No se puede
+  recordar: cada cambio se pregunta.
+- No crea archivos (eso es `file.write`) ni toca binarios o archivos de más
+  de 16 MB.
 
 ### El PC avisa a Muse (`muse-watch`)
 
@@ -453,7 +505,9 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
    vinculación en sí sigue siendo el paso de WSL.
 8. Más capacidades para Muse: terminal persistente (`muse-session`), actuar
    como administrador, ver la pantalla (foto o lectura como texto), usar el
-   ratón y el teclado, y avisos del PC a Muse (`muse-watch`). Hecho.
+   ratón y el teclado, avisos del PC a Muse (`muse-watch`) y leer y buscar en
+   archivos (`file.text`, `file.glob`, `file.grep`) y cambiar un trozo de uno
+   (`file.edit`). Hecho.
 
 ## Requisitos
 

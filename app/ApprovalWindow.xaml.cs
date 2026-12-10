@@ -88,7 +88,9 @@ public sealed partial class ApprovalWindow : Window
     private void Explain(AskRequest request)
     {
         var isCommand = request.Command is "system.run" or "system.admin";
-        var isFile = request.Command is "file.read" or "file.write";
+        var isEdit = request.Command == "file.edit";
+        var isFile = isEdit || request.Command is "file.read" or "file.write" or "file.text";
+        var isSearch = request.Command is "file.glob" or "file.grep";
         var isScreen = request.Command is "screen.capture" or "screen.read";
         var isInput = request.Command == "screen.input";
         var admin = request.Command == "system.admin";
@@ -99,15 +101,18 @@ public sealed partial class ApprovalWindow : Window
             "screen.capture" => (Loc.T("Muse quiere ver tu pantalla"), "\uE7F4"),
             "screen.read" => (Loc.T("Muse quiere leer lo que hay en una ventana"), "\uE7F4"),
             "screen.input" => (Loc.T("Muse quiere usar el ratón y el teclado"), "\uE962"),
-            "file.read" => (Loc.T("Muse quiere leer un archivo tuyo"), "\uE8E5"),
+            "file.read" or "file.text" => (Loc.T("Muse quiere leer un archivo tuyo"), "\uE8E5"),
+            "file.glob" => (Loc.T("Muse quiere ver qué archivos tienes"), "\uE721"),
+            "file.grep" => (Loc.T("Muse quiere buscar un texto en tus archivos"), "\uE721"),
             "file.write" when request.Action == "overwrite" => (Loc.T("Muse quiere reemplazar un archivo tuyo"), "\uE70F"),
             "file.write" => (Loc.T("Muse quiere crear un archivo en tu PC"), "\uE70F"),
+            "file.edit" => (Loc.T("Muse quiere cambiar un archivo tuyo"), "\uE70F"),
             _ => (request.Title, "\uE9CE"),
         };
         AdminBar.IsOpen = admin;
 
         // Para qué: la palabra de Muse. Sin ella, lo exacto se enseña abierto.
-        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput);
+        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput || isSearch || isEdit);
         var explained = request.Reason.Length > 0;
         ReasonCaption.Visibility = ShowIf(explained);
         ReasonText.Text = explained ? request.Reason : Loc.T("Muse no ha explicado para qué lo quiere.");
@@ -125,7 +130,23 @@ public sealed partial class ApprovalWindow : Window
             FileFolderText.Text = folder.Length > 0 ? Loc.T("En {0}", folder) : "";
             FileFolderText.Visibility = ShowIf(folder.Length > 0);
         }
-        if (request.Command == "screen.read")
+        if (isSearch)
+        {
+            // Qué busca y dónde: es lo que el dueño necesita para decidir.
+            FileCard.Visibility = Visibility.Visible;
+            FileIcon.Glyph = "\uE721";
+            FileNameText.Text = request.Command == "file.glob"
+                ? Loc.T("Archivos con el nombre «{0}»", request.Text)
+                : Loc.T("El texto «{0}»", request.Text);
+            var oneFile = request.Action == "file";
+            FileFolderText.Text = oneFile
+                ? Loc.T("En el archivo {0}", request.Where)
+                : Loc.T("En la carpeta {0} y las que tiene dentro", request.Where);
+            RememberBox.Content = oneFile
+                ? Loc.T("No volver a preguntarme por búsquedas en este archivo")
+                : Loc.T("No volver a preguntarme por búsquedas en esta carpeta");
+        }
+        else if (request.Command == "screen.read")
         {
             FileCard.Visibility = Visibility.Visible;
             FileIcon.Glyph = "\uE7F4";
@@ -165,12 +186,15 @@ public sealed partial class ApprovalWindow : Window
         WhereText.Visibility = ShowIf(isCommand && request.Where.Length > 0);
 
         // Un archivo ya se ve entero arriba; lo demás guarda aquí su texto exacto.
-        DetailExpander.Visibility = ShowIf(!isFile && !isScreen);
-        DetailExpander.Header = Loc.T(isCommand ? "Ver el comando exacto" : "Ver los detalles");
+        // Un cambio enseña abierto lo que se quita (-) y lo que se pone (+).
+        DetailExpander.Visibility = ShowIf(isEdit || (!isFile && !isScreen && !isSearch));
+        DetailExpander.Header = isEdit ? Loc.T("Lo que cambia: se quita (-) y se pone (+)")
+            : Loc.T(isCommand ? "Ver el comando exacto" : "Ver los detalles");
         DetailExpander.IsExpanded = isInput ? steps.Count == 0 : !isCommand || !explained;
         DetailText.Text = isCommand ? request.Text : request.Detail;
 
-        _height = 400 + (admin ? 90 : 0) + (isScreen ? 20 : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)
+        var changed = isEdit ? Math.Min(request.Detail.Split('\n').Length, 12) : 0;
+        _height = 400 + (admin ? 90 : 0) + (isScreen || isSearch ? 20 : 0) + (isEdit ? 150 + 18 * changed : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)
                   + (isCommand && !explained ? 80 : 0) + (request.CanRemember ? 30 : 0)
                   + (steps.Count > 0 ? 20 + 26 * Math.Min(steps.Count, 8) : 0) + (isInput ? 40 : 0);
     }

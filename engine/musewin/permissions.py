@@ -42,7 +42,11 @@ DEFAULTS = {
 
 
 # Lo que se rige por el permiso de otro comando: leer la pantalla es verla.
-SAME_AS = {"screen.read": "screen.capture"}
+SAME_AS = {"screen.read": "screen.capture",
+           # Leer texto, listar archivos y buscar en ellos es leer archivos.
+           "file.text": "file.read", "file.glob": "file.read", "file.grep": "file.read",
+           # Cambiar un trozo de un archivo es modificarlo.
+           "file.edit": "file.write"}
 
 
 def default_mode(command: str) -> str:

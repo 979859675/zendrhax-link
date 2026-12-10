@@ -80,7 +80,7 @@ def engine_keys() -> set[str]:
             keys.add(ast.literal_eval(node.value))
         if "_INPUT_HINTS" in names:
             keys.update(ast.literal_eval(node.value))
-        if "_READ_HINT" in names or "_INPUT_READ_HINT" in names:
+        if {"_READ_HINT", "_INPUT_READ_HINT", "_GLOB_HINT", "_GREP_HINT"} & set(names):
             keys.add(ast.literal_eval(node.value))
     return keys
 

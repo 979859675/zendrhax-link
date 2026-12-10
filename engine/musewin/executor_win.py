@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
-from musewin import desktop_input, elevated, screen, screen_text
+from musewin import desktop_input, elevated, screen, screen_text, text_files
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -188,7 +188,88 @@ COMMAND_SPECS = {
     },
     "file.read": {
         **base.COMMAND_SPECS["file.read"],
+        "description": (
+            "Raw bytes of a file, base64-encoded, up to 64 KiB per call: for "
+            "binary files and exact copies. Call again with next_offset until "
+            "eof. To read text, use file.text."
+        ),
         "required": {"path": {"type": "string", "description": _PATH_HINT}},
+    },
+    "file.text": {
+        "description": (
+            "Read a text file as plain text, by lines: the way to read code, "
+            "notes, logs and any other text. No base64. Up to 2000 lines or "
+            "192 KiB per call, with the file's size and number of lines; when "
+            "there is more, next_offset says where to go on. For PDF, Word and "
+            "the like, extract the text with system.run; for raw bytes, "
+            "file.read."
+        ),
+        "required": {"path": {"type": "string", "description": _PATH_HINT}},
+        "optional": {
+            "offset": {"type": "integer", "description": "First line to read, from 1. Default 1."},
+            "limit": {"type": "integer", "description": "How many lines, up to 20000. Default 2000."},
+            "numbers": {"type": "boolean", "description": "Put its number before each line. Default false."},
+        },
+    },
+    "file.edit": {
+        "description": (
+            "Change part of a text file: replace old_text with new_text, "
+            "leaving the rest as it is. The way to edit code and notes; no "
+            "need to write the whole file again. old_text must be exactly as "
+            "in the file (copy it from file.text, without line numbers) and "
+            "appear once; add surrounding lines to make it unique, or pass "
+            "replace_all. For several changes at once pass `edits`; all are "
+            "applied or none. Keeps the file's encoding and line endings, and "
+            "returns the changed lines. To create a file, use file.write."
+        ),
+        "required": {"path": {"type": "string", "description": _PATH_HINT}},
+        "optional": {
+            "old_text": {"type": "string", "description": "The exact text to replace."},
+            "new_text": {"type": "string", "description": "What to put in its place. Empty deletes old_text."},
+            "replace_all": {"type": "boolean", "description": "Replace every occurrence. Default false."},
+            "edits": {"type": "array", "description": (
+                "Instead of old_text and new_text: up to 50 changes, each "
+                "{old_text, new_text, replace_all}, applied in order.")},
+            "reason": _REASON,
+        },
+    },
+    "file.glob": {
+        "description": (
+            "Find files by name pattern, newest first, without reading them. "
+            "`*.pdf` looks only in the folder; `**/*.pdf` looks in all its "
+            "subfolders too. Folders such as .git and node_modules are skipped "
+            "unless the pattern names them. It stops after 15 seconds and says "
+            "so: then search a smaller folder."
+        ),
+        "required": {"pattern": {"type": "string", "description": (
+            "Such as **/*.py, src/**/*.cs or informe*.docx. It may start with an absolute folder.")}},
+        "optional": {
+            "path": {"type": "string", "description": "Folder to look in, absolute. Default: the owner's folder."},
+            "limit": {"type": "integer", "description": "How many paths, up to 2000. Default 200."},
+            "reason": _REASON,
+        },
+    },
+    "file.grep": {
+        "description": (
+            "Search inside text files and get the lines that match, as "
+            "`path:line: text`. `path` is one file, or a folder that is "
+            "searched with its subfolders. The pattern is a regular expression "
+            "(Python syntax); pass literal=true for exact text. Narrow it with "
+            "`glob`. Binary files, files over 8 MB and folders such as .git and "
+            "node_modules are skipped. It stops after 25 seconds or at the "
+            "limit and says so."
+        ),
+        "required": {"pattern": {"type": "string", "description": "What to look for."}},
+        "optional": {
+            "path": {"type": "string", "description": "File or folder, absolute. Default: the owner's folder."},
+            "glob": {"type": "string", "description": "Only files like this, such as *.py or src/**/*.ts."},
+            "literal": {"type": "boolean", "description": "The pattern is plain text, not a regular expression."},
+            "ignore_case": {"type": "boolean", "description": "Upper and lower case count as the same."},
+            "context": {"type": "integer", "description": "Lines to show before and after each match, up to 10."},
+            "files_only": {"type": "boolean", "description": "Only which files match, with how many times."},
+            "limit": {"type": "integer", "description": "How many matches, up to 1000. Default 100."},
+            "reason": _REASON,
+        },
     },
     "file.write": {
         **base.COMMAND_SPECS["file.write"],
@@ -296,6 +377,16 @@ class WindowsExecutor(base.Executor):
             except Exception as exc:
                 log.exception("screen.input failed")
                 return error(f"{type(exc).__name__}: {exc}")
+        if command in text_files.OPERATIONS:
+            try:
+                return ok(text_files.OPERATIONS[command](params))
+            except text_files.Problem as exc:
+                return error(str(exc))
+            except OSError as exc:
+                return error(exc.strerror or type(exc).__name__)
+            except Exception as exc:
+                log.exception("%s failed", command)
+                return error(f"{type(exc).__name__}: {exc}")
         return super().run(command, params, timeout_ms)
 
     def objection(self, command: str, params: dict) -> str | None:
@@ -306,6 +397,8 @@ class WindowsExecutor(base.Executor):
                 desktop_input.window_of(params)
             except desktop_input.InputError as exc:
                 return str(exc)
+        if command in text_files.OPERATIONS:
+            return text_files.objection(command, params)
         return None
 
     def _child_options(self) -> dict:

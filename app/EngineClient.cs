@@ -82,8 +82,11 @@ public sealed class ActivityEntry
         "screen.capture" => Loc.T("Ver la pantalla"),
         "screen.read" => Loc.T("Leer una ventana"),
         "screen.input" => Loc.T("Usar el ratón y el teclado"),
-        "file.read" => Loc.T("Leer un archivo"),
+        "file.read" or "file.text" => Loc.T("Leer un archivo"),
+        "file.glob" => Loc.T("Buscar archivos"),
+        "file.grep" => Loc.T("Buscar un texto en archivos"),
         "file.write" => Loc.T("Guardar un archivo"),
+        "file.edit" => Loc.T("Cambiar un archivo"),
         "device.health" => Loc.T("Ver el estado del PC"),
         "pc.notice" => Loc.T("Aviso del PC a Muse"),
         _ => Command,
@@ -94,7 +97,7 @@ public sealed class ActivityEntry
     {
         get
         {
-            if (Command is "file.read" or "file.write")
+            if (Command is "file.read" or "file.write" or "file.text")
             {
                 var at = Summary.LastIndexOf(" @", StringComparison.Ordinal);
                 return at > 0 ? Summary[..at] : Summary;
@@ -159,7 +162,12 @@ public sealed class AllowRule
     public string Text { get; init; } = "";
     public string Cwd { get; init; } = "";
 
-    public string Title => Command == "file.read" ? Loc.T("Leer este archivo") : Loc.T("Ejecutar este comando");
+    public string Title => Command switch
+    {
+        "file.read" => Loc.T("Leer este archivo"),
+        "file.search" => Loc.T("Buscar aquí archivos y textos"),
+        _ => Loc.T("Ejecutar este comando"),
+    };
     public string Where => string.IsNullOrEmpty(Cwd) ? "" : Loc.T("En la carpeta {0}", Cwd);
     public bool HasWhere => !string.IsNullOrEmpty(Cwd);
 }

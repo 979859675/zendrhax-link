@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from musewin import desktop_input, permissions as modes
+from musewin import desktop_input, permissions as modes, text_files
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -110,6 +110,8 @@ _SCREEN_HINT = ("Verá todo lo que haya a la vista en ese momento, también lo p
                 "mensajes, correos o contraseñas que estén en pantalla")
 
 
+_GLOB_HINT = "Verá los nombres de los archivos de esa carpeta y de las que tiene dentro, no su contenido"
+_GREP_HINT = "Verá las líneas donde aparezca ese texto, en cualquier archivo de esa carpeta"
 _READ_HINT = "Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"
 _INPUT_READ_HINT = "Después leerá lo que quede en esa ventana, para comprobar el resultado"
 _INPUT_HINTS = (
@@ -131,10 +133,22 @@ def presentation(name: str, params: dict) -> dict:
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
         return {"text": command, "reason": reason, "where": str(params.get("cwd") or ""),
                 "hints": hints(command)}
-    if name in ("file.read", "file.write"):
+    if name in ("file.read", "file.write", "file.text"):
         path = str(params.get("path", ""))
         action = ("overwrite" if os.path.exists(path) else "create") if name == "file.write" else ""
         return {"text": path, "action": action}
+    if name == "file.edit":
+        reason = params.get("reason")
+        reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        return {"text": str(params.get("path", "")), "reason": reason, "action": "edit"}
+    if name in ("file.glob", "file.grep"):
+        reason = params.get("reason")
+        reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        folder = text_files.where(name, params)
+        one_file = name == "file.grep" and os.path.isfile(folder)
+        return {"text": str(params.get("pattern", ""))[:300], "reason": reason, "where": folder,
+                "action": "file" if one_file else "folder",
+                "hints": () if one_file else (_GLOB_HINT if name == "file.glob" else _GREP_HINT,)}
     if name == "screen.capture":
         reason = params.get("reason") or params.get("note")
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
@@ -195,8 +209,16 @@ def describe(name: str, params: dict) -> tuple[str, str]:
         return ("Muse quiere usar el ratón y el teclado en tu PC:",
                 json.dumps({key: params[key] for key in ("window", "steps") if key in params},
                            ensure_ascii=False, indent=1))
-    if name == "file.read":
+    if name in ("file.read", "file.text"):
         return "Muse quiere leer este archivo de tu PC:", str(params.get("path", ""))
+    if name == "file.edit":
+        return "Muse quiere cambiar este archivo de tu PC:", text_files.changes_shown(params)
+    if name == "file.glob":
+        return ("Muse quiere ver qué archivos tienes:",
+                f"Archivos «{params.get('pattern', '')}» en {text_files.where(name, params)}")
+    if name == "file.grep":
+        return ("Muse quiere buscar un texto en tus archivos:",
+                f"«{params.get('pattern', '')}» en {text_files.where(name, params)}")
     if name == "file.write":
         action = "sobrescribir" if os.path.exists(str(params.get("path", ""))) else "crear"
         return f"Muse quiere {action} este archivo en tu PC:", str(params.get("path", ""))
@@ -208,8 +230,13 @@ def rule_for(name: str, params: dict) -> dict | None:
     """La regla que cubre exactamente esta petición, si se puede recordar."""
     if name == "system.run" and isinstance(params.get("command"), str):
         return {"command": name, "text": params["command"], "cwd": str(params.get("cwd") or "")}
-    if name == "file.read" and isinstance(params.get("path"), str):
-        return {"command": name, "text": os.path.normcase(os.path.normpath(params["path"])), "cwd": ""}
+    if name in ("file.read", "file.text") and isinstance(params.get("path"), str):
+        # Aceptar un archivo para siempre vale para leerlo de las dos formas.
+        return {"command": "file.read", "text": os.path.normcase(os.path.normpath(params["path"])), "cwd": ""}
+    if name in ("file.glob", "file.grep"):
+        # "Esto mismo" es buscar en esa carpeta (o en ese archivo), sea cual sea el texto buscado.
+        folder = text_files.where(name, params)
+        return {"command": "file.search", "text": os.path.normcase(folder), "cwd": ""} if folder else None
     return None
 
 
@@ -217,8 +244,16 @@ def summary(name: str, params: dict) -> str:
     """Una línea para el registro de actividad, sin contenido de archivos."""
     if name in ("system.run", "system.admin"):
         return str(params.get("command", ""))[:500]
-    if name in ("file.read", "file.write"):
-        return f"{params.get('path', '')} @{int(params.get('offset') or 0)}"
+    if name in ("file.read", "file.write", "file.text"):
+        try:
+            offset = int(params.get("offset") or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        return f"{params.get('path', '')} @{offset}"
+    if name in ("file.glob", "file.grep"):
+        return f"{str(params.get('pattern', ''))[:200]} · {text_files.where(name, params)}"
+    if name == "file.edit":
+        return str(params.get("path", ""))
     if name == "pc.notice":
         return str(params.get("what", ""))[:300]
     if name == "screen.capture":
@@ -245,7 +280,7 @@ def trimmed(text: str) -> str:
 
 
 def _continuation_key(name: str, params: dict) -> tuple[str, str] | None:
-    if name not in ("file.read", "file.write"):
+    if name not in ("file.read", "file.write", "file.text"):
         return None
     path = params.get("path")
     if not isinstance(path, str) or not path:
@@ -301,7 +336,7 @@ def _clean_rule(item: object) -> dict | None:
     if not isinstance(item, dict):
         return None
     rule = {key: item.get(key) for key in ("command", "text", "cwd")}
-    if rule["command"] not in ("system.run", "file.read"):
+    if rule["command"] not in ("system.run", "file.read", "file.search"):
         return None
     return rule if all(isinstance(value, str) for value in rule.values()) else None
 

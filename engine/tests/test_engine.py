@@ -38,7 +38,7 @@ from musewin.approvals import (  # noqa: E402
     ActivityLog, Approver, Decision, Request, Rules, hints, presentation, summary, trimmed,
 )
 from musewin.executor_win import WindowsExecutor  # noqa: E402
-from musewin import desktop_input, elevated, first_setup, screen, screen_text, sessions, watches  # noqa: E402
+from musewin import desktop_input, elevated, first_setup, screen, screen_text, sessions, text_files, watches  # noqa: E402
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -140,7 +140,7 @@ class ExecutorTest(unittest.TestCase):
 
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
-        self.assertEqual(sorted(specs), ["device.health", "file.read", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
+        self.assertEqual(sorted(specs), ["device.health", "file.edit", "file.glob", "file.grep", "file.read", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 
@@ -1495,6 +1495,299 @@ class WatchToolTest(unittest.TestCase):
     def test_muse_is_told_it_exists(self) -> None:
         self.assertIn("muse-watch", windows_guide())
         self.assertIn("muse-watch help", self.executor.specs(node_id="n", display_name="PC")["system.run"]["description"])
+
+
+class TextFilesTest(unittest.TestCase):
+    """``file.text``, ``file.glob`` y ``file.grep``: leer y buscar como un agente de código."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="musewin-text-"))
+        files = {
+            "notas.txt": "uno\ndos: año y ñandú\ntres\ncuatro\ncinco\n",
+            "informe.md": "# Título\nTODO: revisar\n",
+            "src/a.py": "import os\n\ndef suma(a, b):\n    return a + b  # TODO: probar\n",
+            "src/sub/b.py": "def resta(a, b):\n    return a - b\n",
+            "src/sub/c.txt": "precio: 3.50 (aprox)\nPRECIO final\n",
+            "node_modules/x/index.js": "// TODO: nada\n",
+        }
+        for at, (name, text) in enumerate(files.items()):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+            os.utime(path, (1_700_000_000 + at * 100, 1_700_000_000 + at * 100))
+        (self.root / "latin.txt").write_bytes("el año pasado\r\nsegunda\r\n".encode("cp1252"))
+        (self.root / "ancho.txt").write_text("primera\nsegunda ñ\n", encoding="utf-16")
+        (self.root / "binario.bin").write_bytes(b"MZ\0\0TODO\0")
+        self.executor = WindowsExecutor()
+
+    def run_ok(self, command: str, **params) -> dict:
+        result = self.executor.run(command, params)
+        self.assertTrue(result["ok"], result)
+        return result["payload"]
+
+    def run_error(self, command: str, **params) -> str:
+        result = self.executor.run(command, params)
+        self.assertFalse(result["ok"], result)
+        return result["error"]
+
+    def paths(self, text: str) -> list[str]:
+        return [str(Path(line).relative_to(self.root)).replace("\\", "/") for line in text.splitlines()]
+
+    def test_text_comes_as_text_with_its_size_and_lines(self) -> None:
+        read = self.run_ok("file.text", path=str(self.root / "notas.txt"))
+        self.assertEqual(read["text"], "uno\ndos: año y ñandú\ntres\ncuatro\ncinco")
+        self.assertEqual((read["total_lines"], read["from"], read["to"], read["eof"], read["encoding"]),
+                         (5, 1, 5, True, "utf-8"))
+        self.assertNotIn("next_offset", read)
+        part = self.run_ok("file.text", path=str(self.root / "notas.txt"), offset=2, limit=2, numbers=True)
+        self.assertEqual(part["text"], "2\tdos: año y ñandú\n3\ttres")
+        self.assertEqual((part["eof"], part["next_offset"], part["total_lines"]), (False, 4, 5))
+        past = self.run_ok("file.text", path=str(self.root / "notas.txt"), offset=9)
+        self.assertEqual((past["text"], past["from"]), ("", None))
+        self.assertIn("the file has 5 lines", past["note"])
+
+    def test_a_big_file_is_read_in_large_parts(self) -> None:
+        big = self.root / "grande.log"
+        big.write_text("".join(f"{n} línea de registro con algo de texto para ocupar sitio\n" for n in range(1, 30001)),
+                       encoding="utf-8", newline="\n")
+        first = self.run_ok("file.text", path=str(big))
+        self.assertEqual((first["to"], first["next_offset"], first["total_lines"]), (2000, 2001, 30000))
+        most = self.run_ok("file.text", path=str(big), limit=20000)
+        size = len(most["text"].encode("utf-8"))
+        self.assertLessEqual(size, text_files.MAX_TEXT_BYTES)
+        self.assertGreater(size, text_files.MAX_TEXT_BYTES - 200)        # llena la respuesta, mucho más que 64 KiB
+        rest = self.run_ok("file.text", path=str(big), offset=most["next_offset"], limit=1)
+        self.assertTrue(rest["text"].startswith(f"{most['to'] + 1} línea"))
+        long_line = self.root / "minificado.js"
+        long_line.write_text("x" * 5000 + "\nfin\n", encoding="utf-8")
+        cut = self.run_ok("file.text", path=str(long_line))["text"].splitlines()
+        self.assertEqual((len(cut[0]), cut[1]), (2000 + len("… [line cut: 5000 characters]"), "fin"))
+
+    def test_other_encodings_and_what_is_not_text(self) -> None:
+        latin = self.run_ok("file.text", path=str(self.root / "latin.txt"))
+        self.assertEqual((latin["text"], latin["encoding"]), ("el año pasado\nsegunda", "cp1252"))
+        wide = self.run_ok("file.text", path=str(self.root / "ancho.txt"))
+        self.assertEqual((wide["text"], wide["encoding"]), ("primera\nsegunda ñ", "utf-16"))
+        self.assertIn("not a text file", self.run_error("file.text", path=str(self.root / "binario.bin")))
+        self.assertIn("that is a folder", self.run_error("file.text", path=str(self.root)))
+        self.assertIn("absolute", self.run_error("file.text", path="notas.txt"))
+        self.assertTrue(self.run_error("file.text", path=str(self.root / "no-existe.txt")))
+        self.assertIn("limit must be", self.run_error("file.text", path=str(self.root / "notas.txt"), limit=0))
+
+    def test_glob_finds_files_newest_first(self) -> None:
+        here = self.run_ok("file.glob", pattern="*.txt", path=str(self.root))
+        self.assertEqual(sorted(self.paths(here["text"])), ["ancho.txt", "latin.txt", "notas.txt"])
+        deep = self.run_ok("file.glob", pattern="**/*.py", path=str(self.root))
+        self.assertEqual((self.paths(deep["text"]), deep["count"], deep["truncated"]),
+                         (["src/sub/b.py", "src/a.py"], 2, False))                # el más reciente primero
+        self.assertEqual(self.paths(self.run_ok("file.glob", pattern="src/**/*.TXT", path=str(self.root))["text"]),
+                         ["src/sub/c.txt"])
+        absolute = self.run_ok("file.glob", pattern=str(self.root / "src" / "*.py"))
+        self.assertEqual((self.paths(absolute["text"]), absolute["folder"]), (["src/a.py"], str(self.root / "src")))
+        self.assertEqual(self.run_ok("file.glob", pattern="**/*.js", path=str(self.root))["count"], 0)
+        named = self.run_ok("file.glob", pattern="node_modules/**/*.js", path=str(self.root))
+        self.assertEqual(self.paths(named["text"]), ["node_modules/x/index.js"])
+        few = self.run_ok("file.glob", pattern="**/*", path=str(self.root), limit=2)
+        self.assertEqual((len(few["text"].splitlines()), few["truncated"], few["count"]), (2, True, 8))
+        self.assertIn("Nothing matches", self.run_ok("file.glob", pattern="*.pdf", path=str(self.root))["note"])
+        inside = self.run_ok("file.glob", pattern="src/sub/*", path=str(self.root))      # solo se recorre esa carpeta
+        self.assertEqual((inside["folder"], inside["pattern"], inside["count"]), (str(self.root / "src" / "sub"), "*", 2))
+
+    def test_program_folders_in_the_owners_folder_are_skipped(self) -> None:
+        home = self.root / "casa"
+        for name in (".gradle/caches/x.txt", "AppData/Local/y.txt", "Documents/z.txt", "Documents/.github/w.txt"):
+            (home / name).parent.mkdir(parents=True, exist_ok=True)
+            (home / name).write_text("hola", encoding="utf-8")
+        with mock.patch.object(text_files.Path, "home", return_value=home):
+            everything = self.run_ok("file.glob", pattern="**/*.txt")
+            named = self.run_ok("file.glob", pattern=".gradle/**/*.txt")
+            found = self.run_ok("file.grep", pattern="hola", files_only=True)
+        self.assertEqual(sorted(Path(line).name for line in everything["text"].splitlines()), ["w.txt", "z.txt"])
+        self.assertEqual(named["count"], 1)
+        self.assertEqual(found["files"], 2)
+        self.assertIn("no folder", self.run_error("file.glob", pattern="*", path=str(self.root / "nada")))
+        self.assertIn("pattern is required", self.run_error("file.glob", pattern=" "))
+
+    def test_grep_says_where_a_text_appears(self) -> None:
+        found = self.run_ok("file.grep", pattern="TODO", path=str(self.root))
+        self.assertEqual(sorted(found["text"].splitlines()),
+                         ["informe.md:2: TODO: revisar", "src/a.py:4:     return a + b  # TODO: probar"])
+        self.assertEqual((found["matches"], found["files"], found["truncated"]), (2, 2, False))
+        self.assertEqual(self.run_ok("file.grep", pattern="todo", path=str(self.root), glob="*.py",
+                                     ignore_case=True)["text"], "src/a.py:4:     return a + b  # TODO: probar")
+        self.assertEqual(self.run_ok("file.grep", pattern=r"def \w+\(a, b\)", path=str(self.root),
+                                     glob="src/**/*.py", files_only=True)["text"].splitlines().__len__(), 2)
+        exact = self.run_ok("file.grep", pattern="3.50 (aprox)", path=str(self.root), literal=True)
+        self.assertEqual(exact["text"], "src/sub/c.txt:1: precio: 3.50 (aprox)")
+        self.assertIn("not a valid regular expression", self.run_error("file.grep", pattern="(aprox", path=str(self.root)))
+        one = self.run_ok("file.grep", pattern="tres", path=str(self.root / "notas.txt"), context=1)
+        self.assertEqual(one["text"], "2- dos: año y ñandú\n3: tres\n4- cuatro")
+        around = self.run_ok("file.grep", pattern="uno|cinco", path=str(self.root), glob="notas.txt", context=1)
+        self.assertEqual(around["text"].splitlines(),
+                         ["notas.txt:1: uno", "notas.txt-2- dos: año y ñandú", "--",
+                          "notas.txt-4- cuatro", "notas.txt:5: cinco"])
+        capped = self.run_ok("file.grep", pattern="o", path=str(self.root / "notas.txt"), limit=2)
+        self.assertEqual((capped["matches"], capped["truncated"]), (2, True))
+        self.assertIn("limit of 2 matches", capped["note"])
+        self.assertIn("no ", self.run_error("file.grep", pattern="x", path=str(self.root / "nada")))
+        self.assertIn("not a text file", self.run_error("file.grep", pattern="TODO", path=str(self.root / "binario.bin")))
+
+    def test_they_follow_the_permission_to_read_files(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-text-perm-"))
+        permissions = Permissions(folder / "permissions.json")
+        asker = Asker(Decision.ALLOW_ALWAYS)
+        approver = Approver(asker, Rules(folder / "rules.json"), permissions)
+        notes = str(self.root / "notas.txt")
+        self.assertIs(approver.check("file.text", {"path": notes}), Decision.ALLOW_ALWAYS)
+        self.assertEqual((asker.requests[0].text, asker.requests[0].title), (notes, "Muse quiere leer este archivo de tu PC:"))
+        self.assertIs(approver.check("file.read", {"path": notes}), Decision.RULE)      # aceptado para las dos formas
+        search = {"pattern": "TODO", "path": str(self.root), "reason": "ver qué queda por hacer"}
+        self.assertIs(approver.check("file.grep", search), Decision.ALLOW_ALWAYS)
+        asked = asker.requests[1]
+        self.assertEqual((asked.text, asked.where, asked.reason, asked.action),
+                         ("TODO", str(self.root), "ver qué queda por hacer", "folder"))
+        self.assertEqual(len(asked.hints), 1)
+        self.assertIs(approver.check("file.glob", {"pattern": "**/*.py", "path": str(self.root)}), Decision.RULE)
+        self.assertIs(approver.check("file.grep", {"pattern": "x", "path": str(self.root / "src")}), Decision.ALLOW_ALWAYS)
+        permissions.set("file.read", "deny")
+        for command in ("file.text", "file.glob", "file.grep"):
+            self.assertIs(approver.check(command, {"path": notes, "pattern": "x"}), Decision.OFF)
+        permissions.set("file.read", "allow")
+        self.assertIs(approver.check("file.grep", {"pattern": "x"}), Decision.AUTO)
+        self.assertEqual(summary("file.text", {"path": notes, "offset": 2001}), f"{notes} @2001")
+        self.assertEqual(summary("file.grep", search), f"TODO · {self.root}")
+        self.assertEqual(summary("file.glob", {"pattern": "**/*.py"}), f"**/*.py · {Path.home()}")
+
+    def test_more_of_an_approved_file_is_not_asked_again(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-text-more-"))
+        asker = Asker()
+        approver = Approver(asker, Rules(folder / "rules.json"), Permissions(folder / "permissions.json"))
+        notes = str(self.root / "notas.txt")
+        self.assertIs(approver.check("file.text", {"path": notes}), Decision.ALLOW)
+        self.assertIs(approver.check("file.text", {"path": notes, "offset": 2001}), Decision.ALLOW)
+        self.assertEqual(len(asker.requests), 1)
+
+    def test_a_bad_request_is_answered_without_asking_the_owner(self) -> None:
+        self.assertIn("pattern is required", self.executor.objection("file.grep", {"path": str(self.root)}))
+        self.assertIn("absolute", self.executor.objection("file.text", {"path": "notas.txt"}))
+        self.assertIn("context must be", self.executor.objection("file.grep", {"pattern": "x", "context": 99}))
+        self.assertIsNone(self.executor.objection("file.glob", {"pattern": "**/*.py"}))
+
+    def test_muse_is_told_to_use_them(self) -> None:
+        specs = self.executor.specs(node_id="n", display_name="PC")
+        self.assertIn("use file.text", specs["file.read"]["description"])
+        self.assertIn("No base64", specs["file.text"]["description"])
+        self.assertIn("file.grep", windows_guide())
+
+
+class EditTest(unittest.TestCase):
+    """``file.edit``: cambiar un trozo de un archivo sin reescribirlo entero."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="musewin-edit-"))
+        self.code = self.root / "app.py"
+        self.code.write_bytes(b"import os\n\ndef suma(a, b):\n    return a - b\n\ndef resta(a, b):\n    return a - b\n")
+        self.executor = WindowsExecutor()
+
+    def run_ok(self, **params) -> dict:
+        result = self.executor.run("file.edit", params)
+        self.assertTrue(result["ok"], result)
+        return result["payload"]
+
+    def run_error(self, **params) -> str:
+        result = self.executor.run("file.edit", params)
+        self.assertFalse(result["ok"], result)
+        return result["error"]
+
+    def test_one_piece_changes_and_the_rest_stays(self) -> None:
+        done = self.run_ok(path=str(self.code), old_text="def suma(a, b):\n    return a - b", new_text="def suma(a, b):\n    return a + b")
+        self.assertEqual(self.code.read_bytes(),
+                         b"import os\n\ndef suma(a, b):\n    return a + b\n\ndef resta(a, b):\n    return a - b\n")
+        self.assertEqual((done["replacements"], done["total_lines"], done["size"]), (1, 7, 79))
+        self.assertEqual(done["text"].splitlines(), ["1\timport os", "2\t", "3\tdef suma(a, b):", "4\t    return a + b",
+                                                     "5\t", "6\tdef resta(a, b):", "7\t    return a - b"])
+        self.run_ok(path=str(self.code), old_text="import os\n\n", new_text="")       # vacío: borrar
+        self.assertTrue(self.code.read_bytes().startswith(b"def suma"))
+
+    def test_text_that_is_not_unique_or_not_there_changes_nothing(self) -> None:
+        before = self.code.read_bytes()
+        twice = self.run_error(path=str(self.code), old_text="    return a - b", new_text="    return 0")
+        self.assertIn("appears 2 times (lines 4, 7)", twice)
+        missing = self.run_error(path=str(self.code), old_text="def suma(a, b):\n  return a - b", new_text="x")
+        self.assertIn("line 3 matches except for spaces or indentation", missing)
+        self.assertIn("was not found in the file", self.run_error(path=str(self.code), old_text="nada de esto", new_text="x"))
+        self.assertEqual(self.code.read_bytes(), before)
+        done = self.run_ok(path=str(self.code), old_text="    return a - b", new_text="    return 0", replace_all=True)
+        self.assertEqual((done["replacements"], self.code.read_bytes().count(b"return 0")), (2, 2))
+
+    def test_several_changes_are_all_or_nothing(self) -> None:
+        before = self.code.read_bytes()
+        error = self.run_error(path=str(self.code), edits=[{"old_text": "import os", "new_text": "import sys"},
+                                                           {"old_text": "no está", "new_text": "x"}])
+        self.assertIn("edit 2: old_text was not found", error)
+        self.assertEqual(self.code.read_bytes(), before)
+        done = self.run_ok(path=str(self.code), edits=[
+            {"old_text": "def resta(a, b):\n    return a - b", "new_text": "def resta(a, b):\n    # b de a\n    return a - b"},
+            {"old_text": "import os", "new_text": "import os\nimport sys"}])
+        self.assertEqual(self.code.read_bytes(), b"import os\nimport sys\n\ndef suma(a, b):\n    return a - b\n\n"
+                                                 b"def resta(a, b):\n    # b de a\n    return a - b\n")
+        self.assertEqual(done["replacements"], 2)
+        self.assertIn("2\timport sys", done["text"])
+        self.assertIn("8\t    # b de a", done["text"])
+        self.assertEqual([path.name for path in self.root.iterdir()], ["app.py"])     # sin archivos temporales
+
+    def test_encoding_and_line_endings_are_kept(self) -> None:
+        windows = self.root / "windows.txt"
+        windows.write_bytes(b"\xef\xbb\xbfuno\r\ndos\r\ntres\r\n")
+        self.run_ok(path=str(windows), old_text="dos\ntres", new_text="dos y medio\ntres ñ")   # Muse lo leyó con \n
+        self.assertEqual(windows.read_bytes(), "uno\r\ndos y medio\r\ntres ñ\r\n".encode("utf-8-sig"))
+        latin = self.root / "latin.txt"
+        latin.write_bytes("el año pasado\r\n".encode("cp1252"))
+        self.run_ok(path=str(latin), old_text="pasado", new_text="próximo")
+        self.assertEqual(latin.read_bytes(), "el año próximo\r\n".encode("cp1252"))
+        self.assertIn("cannot hold", self.run_error(path=str(latin), old_text="próximo", new_text="日本"))
+        self.assertEqual(latin.read_bytes(), "el año próximo\r\n".encode("cp1252"))
+        wide = self.root / "ancho.txt"
+        wide.write_text("primera\nsegunda\n", encoding="utf-16")
+        self.run_ok(path=str(wide), old_text="segunda", new_text="última")
+        self.assertEqual(wide.read_text(encoding="utf-16"), "primera\núltima\n")
+
+    def test_what_cannot_be_edited(self) -> None:
+        binary = self.root / "foto.bin"
+        binary.write_bytes(b"MZ\0\0hola")
+        self.assertIn("not a text file", self.run_error(path=str(binary), old_text="hola", new_text="x"))
+        self.assertIn("no such file", self.run_error(path=str(self.root / "nuevo.txt"), old_text="a", new_text="b"))
+        self.assertIn("that is a folder", self.run_error(path=str(self.root), old_text="a", new_text="b"))
+        for params, said in (({"path": "app.py", "old_text": "a", "new_text": "b"}, "absolute"),
+                             ({"path": str(self.code), "new_text": "b"}, "old_text is required"),
+                             ({"path": str(self.code), "old_text": "a"}, "new_text is required"),
+                             ({"path": str(self.code), "old_text": "a", "new_text": "a"}, "the same as old_text"),
+                             ({"path": str(self.code), "old_text": "a", "new_text": "b", "edits": []}, "not both"),
+                             ({"path": str(self.code), "edits": []}, "1 to 50")):
+            self.assertIn(said, self.executor.objection("file.edit", params))
+            self.assertIn(said, self.executor.run("file.edit", params)["error"])
+        self.assertIsNone(self.executor.objection("file.edit", {"path": str(self.code), "old_text": "a", "new_text": "b"}))
+
+    def test_it_follows_the_permission_to_change_files(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-edit-perm-"))
+        permissions = Permissions(folder / "permissions.json")
+        asker = Asker(Decision.ALLOW_ALWAYS)
+        approver = Approver(asker, Rules(folder / "rules.json"), permissions)
+        params = {"path": str(self.code), "old_text": "return a - b", "new_text": "return a + b\n# listo",
+                  "replace_all": True, "reason": "Arreglar la suma."}
+        self.assertIs(approver.check("file.edit", params), Decision.ALLOW)        # un cambio no se recuerda
+        asked = asker.requests[0]
+        self.assertEqual((asked.title, asked.text, asked.action, asked.reason, asked.rule),
+                         ("Muse quiere cambiar este archivo de tu PC:", str(self.code), "edit", "Arreglar la suma.", None))
+        self.assertEqual(asked.detail, "(× todas · all)\n- return a - b\n+ return a + b\n+ # listo")
+        self.assertIs(approver.check("file.edit", params), Decision.ALLOW)
+        self.assertEqual(len(asker.requests), 2)
+        permissions.set("file.write", "deny")
+        self.assertIs(approver.check("file.edit", params), Decision.OFF)
+        permissions.set("file.write", "allow")
+        self.assertIs(approver.check("file.edit", params), Decision.AUTO)
+        self.assertEqual(summary("file.edit", params), str(self.code))
+        self.assertIn("file.edit", windows_guide())
 
 
 if __name__ == "__main__":
