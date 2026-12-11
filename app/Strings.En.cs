@@ -390,8 +390,8 @@ internal static class Strings
         ["Continuar"] = "Continue",
         ["Preparar este PC"] = "Set up this PC",
         ["Preparar Windows"] = "Get Windows ready",
-        ["Instala o actualiza WSL, el Linux integrado de Windows. Pide permiso de administrador y, si no lo tenías, reiniciar el PC."] =
-            "Installs or updates WSL, the Linux built into Windows. It asks for administrator permission and, if you did not have it, a restart.",
+        ["Instala o actualiza WSL, el Linux integrado de Windows. Pide permiso de administrador y, si Windows lo necesita, reiniciar el PC."] =
+            "Installs or updates WSL, the Linux built into Windows. It asks for administrator permission and, if Windows needs it, a restart.",
         ["Descargar un Linux pequeño"] = "Download a small Linux",
         ["Un Ubuntu aparte, solo para vincular: no toca tus archivos ni otros Linux que tengas. Es una descarga de varios cientos de MB."] =
             "A separate Ubuntu, only for pairing: it does not touch your files or any other Linux you have. It is a download of several hundred MB.",

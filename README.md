@@ -613,7 +613,7 @@ el usuario pulsa el botón:
 
 | Paso | Qué hace | Pide |
 |---|---|---|
-| `wsl` | `wsl --install --no-distribution`; si eso no lo instala, baja el `.msi` oficial de github.com/microsoft/WSL (unos 350 MB), comprueba que lo firma Microsoft y lo instala. `wsl --update` si es anterior a 2.6 | Administrador; reiniciar si no había WSL |
+| `wsl` | `wsl --install --no-distribution`; si eso no lo instala, baja el `.msi` oficial de github.com/microsoft/WSL (unos 350 MB), comprueba que lo firma Microsoft y lo instala. `wsl --update` si es anterior a 2.6 | Administrador; reiniciar solo si Windows deja pendiente su componente `VirtualMachinePlatform` (o no se puede saber) |
 | `linux` | `wsl --install Ubuntu-24.04 --name MuseVincular --no-launch`: un Ubuntu propio, que no toca los del usuario | Una descarga de varios cientos de MB |
 | `usbipd` | `winget install dorssel.usbipd-win` | El aviso de Windows del instalador |
 | `share` | `usbipd bind --busid <el del adaptador Bluetooth>` | Administrador |
@@ -651,7 +651,8 @@ corregidas, sin volver a probar allí. Con el Linux despierto, allí mismo se
 prestó el adaptador y se preparó el Bluetooth, y la vinculación paró en los
 certificados antiguos (corregido también). Con los certificados al día, ese
 PC quedó vinculado el mismo día: es la primera vinculación completa hecha
-desde el asistente; la instalación del `.msi` no se ha
+desde el asistente, sin reiniciar (WSL se instaló allí a mano, con
+`wsl --install` en una consola); la instalación del `.msi` no se ha
 ejecutado nunca (sí la búsqueda del instalador y la comprobación de firma). La vinculación a mano con estos mismos scripts sí
 funcionó el 2026-12-09 con el Realtek RTL8852CE.
 

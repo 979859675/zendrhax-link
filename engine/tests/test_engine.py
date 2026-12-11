@@ -2495,6 +2495,7 @@ class FakePairTools:
         self.awake = False                # el Linux de vinculación, en marcha
         self.boots = True                 # ¿arranca? (no, si Windows aún debe reiniciar)
         self.wsl_installs = True          # ¿instala algo el instalador de WSL?
+        self.vm_state = "EnablePending"   # el componente de Windows, tras instalar WSL
         self.held = 0
 
     def wsl_installed(self) -> bool:
@@ -2591,7 +2592,8 @@ class FakePairTools:
         if "--install --no-distribution" in command:
             if not self.wsl_installs:
                 return 0, "The Windows Subsystem for Linux is not installed."
-            self.wsl = (2, 6, 1)        # instalado, pero hasta reiniciar no cuenta
+            self.wsl = (2, 6, 1)
+            return 0, f"The requested operation is successful.\nMUSE_VMP={self.vm_state}"
         elif "--update" in command:
             self.wsl = (2, 6, 1)
         elif " bind " in command:
@@ -2717,6 +2719,14 @@ class PairAssistantTest(unittest.TestCase):
         self.assertFalse((self.folder / pair_assistant.MARKER).exists())
         stages = [seen["stage"] for seen in self.seen if seen["stage"]]
         self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "returning"])
+
+    def test_no_restart_is_asked_when_windows_has_nothing_pending(self) -> None:
+        self.tools.wsl, self.tools.distros, self.tools.vm_state = None, [], "Enabled"
+        state = self.go()
+        self.assertIsNone(state["problem"])
+        self.assertFalse(state["restart"])
+        self.assertEqual((self.steps(state)["wsl"], self.steps(state)["linux"]), ("done", "done"))
+        self.assertTrue(state["ready"])
 
     def test_an_installer_that_installs_nothing_is_a_failure_not_a_restart(self) -> None:
         self.tools.wsl, self.tools.wsl_installs = None, False

@@ -82,8 +82,14 @@ if (-not (Test-Path $real)) {
 }
 if (-not (Test-Path $real)) { 'WSL sigue sin instalarse.'; exit 23 }
 & $real --install --no-distribution
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+try { 'MUSE_VMP=' + (Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform -ErrorAction Stop).State }
+catch { 'MUSE_VMP=Unknown' }
+exit $code
 """.strip() % WSL_RELEASE
+# La última línea dice cómo queda el componente de Windows que WSL necesita: «Enabled» es que ya
+# funciona; «EnablePending», que falta reiniciar. Cualquier otra cosa se trata como pendiente.
+_VM_STATE = re.compile(r"MUSE_VMP=(\w+)")
 
 LOG_LINES = 400
 # Firmware que se sabe que pide cada adaptador (VID:PID), para no recargar el controlador de más.
@@ -521,12 +527,15 @@ class Assistant:
     def _do_wsl(self) -> None:
         installed = self._facts["wsl"]["installed"]
         code, out = self.tools.admin("wsl.exe --update" if installed else _INSTALL_WSL, 3600)
-        self._say(out)
+        found = _VM_STATE.search(out)
+        state = found.group(1) if found else ""
+        self._say(_VM_STATE.sub("", out))
         # Que el instalador diga que acabó no basta: se mira si WSL está de verdad.
-        if code != 0 or not self.tools.wsl_installed():
+        if not self.tools.wsl_installed() or (code != 0 and (installed or state not in ("Enabled", "EnablePending"))):
             raise Problem("wsl_failed", self._tail(4))
-        if not installed:
-            # Windows activa sus componentes al reiniciar: hasta entonces WSL no arranca.
+        if not installed and state != "Enabled":
+            # Windows termina de activar sus componentes al reiniciar: hasta entonces WSL no arranca.
+            # Solo se pide si lo tiene pendiente (o no se sabe): en muchos PC ya estaban activos.
             self._restart = True
             raise Problem("restart_needed")
 
