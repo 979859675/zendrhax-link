@@ -613,7 +613,7 @@ el usuario pulsa el botón:
 
 | Paso | Qué hace | Pide |
 |---|---|---|
-| `wsl` | `wsl --install --no-distribution`, o `wsl --update` si es anterior a 2.6 | Administrador; reiniciar si no había WSL |
+| `wsl` | `wsl --install --no-distribution`; si eso no lo instala, baja el `.msi` oficial de github.com/microsoft/WSL (unos 350 MB), comprueba que lo firma Microsoft y lo instala. `wsl --update` si es anterior a 2.6 | Administrador; reiniciar si no había WSL |
 | `linux` | `wsl --install Ubuntu-24.04 --name MuseVincular --no-launch`: un Ubuntu propio, que no toca los del usuario | Una descarga de varios cientos de MB |
 | `usbipd` | `winget install dorssel.usbipd-win` | El aviso de Windows del instalador |
 | `share` | `usbipd bind --busid <el del adaptador Bluetooth>` | Administrador |
@@ -631,15 +631,28 @@ el usuario pulsa el botón:
 - **Sin restos.** La copia de la identidad y del token que la vinculación deja
   en el Linux se borra al terminar. El Linux se puede quitar desde la app.
 - `setup-bluetooth.sh` instala lo que el SDK necesita (los paquetes de su
-  instalador) y baja de kernel.org el firmware que el núcleo eche en falta,
+  instalador), pone `ca-certificates` al día (el SDK no conecta con la lista
+  de 2024 que trae un Ubuntu recién descargado) y baja de kernel.org el firmware que el núcleo eche en falta,
   no solo el del Realtek.
 - El Bluetooth tiene que ser un adaptador USB (interno o externo): es lo único
   que usbipd sabe prestar. Si no lo es, la app lo dice.
+- usbipd solo presta el adaptador a un Linux en marcha, y WSL apaga el que no
+  tiene nada abierto: el asistente lo mantiene despierto mientras dura la
+  vinculación y lo apaga al devolver el adaptador (`wsl --terminate`, solo el
+  suyo). Si el Linux no arranca, lo dice y no presta nada.
 
 Probado: la lógica, con un PC simulado (`PairAssistantTest`), y la pantalla,
 con ese mismo PC simulado. **Sin probar en un PC de verdad:** instalar WSL,
 descargar el Linux propio, instalar usbipd y el paso de prestar el Bluetooth
-tal como lo lanza la app. La vinculación a mano con estos mismos scripts sí
+tal como lo lanza la app. En un PC nuevo (2026-12-11) el `wsl.exe` de fábrica
+no instaló WSL (solo dijo que no estaba), la app sí instaló el Linux propio y
+usbipd, y falló al prestar porque el Linux estaba apagado. Las dos cosas están
+corregidas, sin volver a probar allí. Con el Linux despierto, allí mismo se
+prestó el adaptador y se preparó el Bluetooth, y la vinculación paró en los
+certificados antiguos (corregido también). Con los certificados al día, ese
+PC quedó vinculado el mismo día: es la primera vinculación completa hecha
+desde el asistente; la instalación del `.msi` no se ha
+ejecutado nunca (sí la búsqueda del instalador y la comprobación de firma). La vinculación a mano con estos mismos scripts sí
 funcionó el 2026-12-09 con el Realtek RTL8852CE.
 
 ## Problemas conocidos con el Bluetooth

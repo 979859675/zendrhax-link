@@ -9,7 +9,7 @@
 # argumentos, o si falta alguno, se mira qué pide el núcleo y se descarga de
 # kernel.org solo eso.
 #
-# Códigos de salida: 0 listo; 10 no se pudieron instalar los paquetes;
+# Códigos de salida: 0 listo; 10 no se pudieron instalar o actualizar los paquetes;
 # 11 este núcleo de WSL no trae el controlador btusb; 12 el adaptador no
 # apareció; 13 el servicio de Bluetooth no arrancó.
 set -u
@@ -20,13 +20,15 @@ need=""
 for p in bluez python3 python3-dbus python3-gi python3-cryptography curl ca-certificates kmod; do
     dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"
 done
-if [ -n "$need" ]; then
-    echo "instalando:$need"
-    # shellcheck disable=SC2086
-    if ! { apt-get update -qq && apt-get install -y -qq --no-install-recommends $need; }; then
-        echo "ERROR: no se pudieron instalar los paquetes"
-        exit 10
-    fi
+# ca-certificates se pone siempre al día, como hace el instalador del SDK: el
+# SDK se niega a conectar mientras el sistema confíe en una raíz comprometida,
+# y un Ubuntu recién descargado trae la lista de 2024.
+[ -n "$need" ] && echo "instalando:$need"
+echo "poniendo al día los certificados del sistema"
+# shellcheck disable=SC2086
+if ! { apt-get update -qq && apt-get install -y -qq --no-install-recommends $need ca-certificates; }; then
+    echo "ERROR: no se pudieron instalar o actualizar los paquetes"
+    exit 10
 fi
 
 # --- 2. Firmware

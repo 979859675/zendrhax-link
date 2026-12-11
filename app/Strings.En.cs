@@ -434,6 +434,7 @@ internal static class Strings
         ["No se pudo dar permiso para prestar el Bluetooth. Mira «Detalles técnicos»."] =
             "Permission to lend Bluetooth could not be given. See “Technical details”.",
         ["No se pudo prestar el Bluetooth al Linux. Mira «Detalles técnicos»."] = "Bluetooth could not be lent to the Linux. See “Technical details”.",
+        ["El Linux de vinculación no arranca. Reinicia el PC y vuelve a intentarlo; si sigue igual, mira «Detalles técnicos»."] = "The pairing Linux does not start. Restart the PC and try again; if it still fails, see “Technical details”.",
         ["El Linux no pudo instalar lo que necesita. Comprueba la conexión a internet y vuelve a intentarlo."] =
             "The Linux could not install what it needs. Check your internet connection and try again.",
         ["El Linux integrado de este Windows no trae el controlador de Bluetooth. Actualiza WSL y vuelve a intentarlo."] =

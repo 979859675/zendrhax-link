@@ -233,6 +233,7 @@ public sealed partial class SetupView : UserControl
         "not_usb" => Loc.T("El Bluetooth de este PC no va por USB, así que no se puede prestar. Conecta un adaptador Bluetooth USB y pulsa otra vez."),
         "share_failed" => Loc.T("No se pudo dar permiso para prestar el Bluetooth. Mira «Detalles técnicos»."),
         "lend_failed" => Loc.T("No se pudo prestar el Bluetooth al Linux. Mira «Detalles técnicos»."),
+        "linux_asleep" => Loc.T("El Linux de vinculación no arranca. Reinicia el PC y vuelve a intentarlo; si sigue igual, mira «Detalles técnicos»."),
         "packages_failed" => Loc.T("El Linux no pudo instalar lo que necesita. Comprueba la conexión a internet y vuelve a intentarlo."),
         "no_btusb" => Loc.T("El Linux integrado de este Windows no trae el controlador de Bluetooth. Actualiza WSL y vuelve a intentarlo."),
         "no_controller" => Loc.T("El Linux no consiguió poner en marcha este adaptador Bluetooth. Puede que no sea compatible: prueba con otro adaptador USB."),

@@ -2492,6 +2492,10 @@ class FakePairTools:
         self.outcome = "paired"
         self.paired = False
         self.cancel_at_pair = None        # el asistente, si el dueño cancela con el móvil delante
+        self.awake = False                # el Linux de vinculación, en marcha
+        self.boots = True                 # ¿arranca? (no, si Windows aún debe reiniciar)
+        self.wsl_installs = True          # ¿instala algo el instalador de WSL?
+        self.held = 0
 
     def wsl_installed(self) -> bool:
         return self.wsl is not None
@@ -2511,9 +2515,23 @@ class FakePairTools:
     def sleep(self, seconds: float) -> None:
         pass
 
+    def hold(self, argv):
+        self.calls.append("HOLD " + " ".join(argv))
+        self.awake, self.held = self.boots, self.held + 1
+        return object()
+
+    def release(self, held) -> None:
+        if held is not None:
+            self.held -= 1
+
     def run(self, argv, timeout_s=60):
         line = " ".join(argv)
         self.calls.append(line)
+        if argv[:2] == ["wsl.exe", "--list"] and "--running" in argv:
+            return 0, pair_assistant.DISTRO if self.awake else "There are no running distributions."
+        if argv[:2] == ["wsl.exe", "--terminate"]:
+            self.awake = False
+            return 0, ""
         if argv[:2] == ["wsl.exe", "--version"]:
             return 0, "WSL version: %d.%d.%d.0" % self.wsl
         if argv[:2] == ["wsl.exe", "--list"]:
@@ -2532,6 +2550,8 @@ class FakePairTools:
                                     "PersistedGuid": "5fafe6bb" if self.shared else None})
                 return 0, json.dumps({"Devices": devices})
             if argv[1] == "attach":
+                if not self.awake:      # como usbipd 5: solo presta a un Linux en marcha
+                    return 1, "usbipd: error: The selected WSL distribution is not running."
                 self.lent = True
                 return 0, ""
             if argv[1] == "detach":
@@ -2569,6 +2589,8 @@ class FakePairTools:
         if self.decline:
             raise pair_assistant.Declined()
         if "--install --no-distribution" in command:
+            if not self.wsl_installs:
+                return 0, "The Windows Subsystem for Linux is not installed."
             self.wsl = (2, 6, 1)        # instalado, pero hasta reiniciar no cuenta
         elif "--update" in command:
             self.wsl = (2, 6, 1)
@@ -2630,13 +2652,10 @@ class PairAssistantTest(unittest.TestCase):
 
     def test_installing_wsl_asks_for_a_restart_and_stops(self) -> None:
         self.tools.wsl, self.tools.distros = None, []
-        installed = []
-        self.tools.wsl_installed = lambda: bool(installed)   # hasta reiniciar, Windows no lo tiene
         state = self.go(lend=True)
-        self.assertEqual(len(self.called("ADMIN wsl.exe --install --no-distribution")), 1)
+        self.assertEqual(len(self.called("wsl.exe --install --no-distribution")), 1)
         self.assertEqual(state["problem"]["code"], "restart_needed")
         self.assertTrue(state["restart"])
-        self.assertEqual(self.steps(state)["wsl"], "todo")
         self.assertEqual(self.called("wsl.exe --install Ubuntu"), [])
 
     def test_it_does_every_missing_step_in_order(self) -> None:
@@ -2684,6 +2703,11 @@ class PairAssistantTest(unittest.TestCase):
         attach, detach = calls.index(self.called("attach")[0]), calls.index(self.called("detach")[0])
         setup, pair = calls.index(self.called("setup-bluetooth.sh")[0]), calls.index(self.called("pair.sh")[0])
         self.assertTrue(attach < setup < pair < detach)
+        # usbipd solo presta a un Linux en marcha: se le despierta antes y se apaga al devolver.
+        hold, rest = calls.index(self.called("HOLD ")[0]), calls.index(self.called("--terminate")[0])
+        self.assertTrue(hold < attach and detach < rest)
+        self.assertIn(f"-d {pair_assistant.DISTRO} -u root --exec sleep", calls[hold])
+        self.assertEqual((self.tools.held, self.tools.awake), (0, False))
         self.assertIn(f"attach --wsl {pair_assistant.DISTRO} --busid 1-14", calls[attach])
         self.assertIn("/mnt/c/Program Files/Muse/engine/tools/wsl/setup-bluetooth.sh rtl_bt/rtl8852cu_fw_v2.bin",
                       calls[setup])
@@ -2693,6 +2717,22 @@ class PairAssistantTest(unittest.TestCase):
         self.assertFalse((self.folder / pair_assistant.MARKER).exists())
         stages = [seen["stage"] for seen in self.seen if seen["stage"]]
         self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "returning"])
+
+    def test_an_installer_that_installs_nothing_is_a_failure_not_a_restart(self) -> None:
+        self.tools.wsl, self.tools.wsl_installs = None, False
+        state = self.go()
+        self.assertEqual(state["problem"]["code"], "wsl_failed")
+        self.assertIn("not installed", state["problem"]["detail"])
+        self.assertFalse(state["restart"])
+        self.assertEqual(self.steps(state)["wsl"], "failed")
+
+    def test_a_linux_that_does_not_start_is_said_plainly_and_nothing_is_lent(self) -> None:
+        self.tools.boots = False
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "linux_asleep")
+        self.assertEqual(self.called("attach"), [])
+        self.assertEqual((state["bluetooth"], self.tools.held), ("ok", 0))
+        self.assertFalse((self.folder / pair_assistant.MARKER).exists())
 
     def test_pairing_again_is_only_done_when_asked(self) -> None:
         self.tools.paired = True

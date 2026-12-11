@@ -52,6 +52,39 @@ STEPS = ("wsl", "linux", "usbipd", "share", "pair")
 MARKER = "bluetooth-lent.json"
 LINUX_STATE = "/var/lib/musegadget-windows"     # donde pair.sh deja la copia de identidad y token
 BACK_WAIT_S = 60
+AWAKE_S = 3600              # lo más que se mantiene despierto el Linux de vinculación
+
+# Instalar WSL como administrador. El wsl.exe que trae Windows a veces solo dice que no está
+# instalado (visto el 2026-12-11 en un PC nuevo, lanzado sin ventana): si no lo instala él, se
+# baja el instalador oficial de Microsoft, se comprueba su firma y se instala. Sin comillas dobles.
+WSL_RELEASE = "https://api.github.com/repos/microsoft/WSL/releases/latest"
+_INSTALL_WSL = r"""
+$ProgressPreference = 'SilentlyContinue'
+$real = Join-Path $env:ProgramFiles 'WSL\wsl.exe'
+if (-not (Test-Path $real)) { wsl.exe --install --no-distribution }
+if (-not (Test-Path $real)) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+    $asset = (Invoke-RestMethod -UseBasicParsing -Uri '%s').assets |
+        Where-Object { $_.name -like ('wsl.*.' + $arch + '.msi') } | Select-Object -First 1
+    if (-not $asset) { 'No hay instalador de WSL para este equipo.'; exit 21 }
+    'Descargando ' + $asset.name + ' de github.com/microsoft/WSL (' + [int]($asset.size / 1MB) + ' MB)'
+    $msi = Join-Path $env:TEMP $asset.name
+    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $msi
+    $signed = Get-AuthenticodeSignature $msi
+    if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        Remove-Item $msi -Force
+        'El instalador de WSL descargado no lleva la firma de Microsoft: no se instala.'; exit 22
+    }
+    $done = Start-Process msiexec.exe -Wait -PassThru -ArgumentList ('/i ' + [char]34 + $msi + [char]34 + ' /quiet /norestart')
+    Remove-Item $msi -Force -ErrorAction SilentlyContinue
+    'Instalador de WSL: codigo ' + $done.ExitCode
+}
+if (-not (Test-Path $real)) { 'WSL sigue sin instalarse.'; exit 23 }
+& $real --install --no-distribution
+exit $LASTEXITCODE
+""".strip() % WSL_RELEASE
+
 LOG_LINES = 400
 # Firmware que se sabe que pide cada adaptador (VID:PID), para no recargar el controlador de más.
 KNOWN_FIRMWARE = {
@@ -157,6 +190,19 @@ class Tools:
             return child.wait(10)
         except subprocess.TimeoutExpired:
             return -1
+
+    def hold(self, argv: list[str]) -> subprocess.Popen | None:
+        """Deja un programa en marcha, sin esperar por él, hasta ``release``."""
+        try:
+            return subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    stdin=subprocess.DEVNULL, env=self._env(), creationflags=_NO_WINDOW)
+        except OSError:
+            return None
+
+    def release(self, held: subprocess.Popen | None) -> None:
+        if held is not None and held.poll() is None:
+            subprocess.run(["taskkill", "/PID", str(held.pid), "/T", "/F"], capture_output=True,
+                           creationflags=_NO_WINDOW)
 
     def admin(self, command: str, timeout_s: float) -> tuple[int, str]:
         """Una orden de PowerShell como administrador, con el aviso de Windows por medio."""
@@ -474,10 +520,11 @@ class Assistant:
 
     def _do_wsl(self) -> None:
         installed = self._facts["wsl"]["installed"]
-        code, out = self.tools.admin("wsl.exe --update" if installed else "wsl.exe --install --no-distribution", 1800)
+        code, out = self.tools.admin("wsl.exe --update" if installed else _INSTALL_WSL, 3600)
         self._say(out)
-        if code != 0:
-            raise Problem("wsl_failed", self._tail())
+        # Que el instalador diga que acabó no basta: se mira si WSL está de verdad.
+        if code != 0 or not self.tools.wsl_installed():
+            raise Problem("wsl_failed", self._tail(4))
         if not installed:
             # Windows activa sus componentes al reiniciar: hasta entonces WSL no arranca.
             self._restart = True
@@ -530,10 +577,11 @@ class Assistant:
         self.folder.mkdir(parents=True, exist_ok=True)
         (self.folder / MARKER).write_text(json.dumps(
             {"busid": adapter["busid"], "instance": adapter["instance"], "name": adapter["name"]}), encoding="utf-8")
-        outcome = ""
+        outcome, awake = "", None
         try:
             self._stage, self._bluetooth = "lending", "lent"
             self._emit()
+            awake = self._wake_linux()
             code, out = self.tools.run([usbipd, "attach", "--wsl", DISTRO, "--busid", adapter["busid"]], 180)
             self._say(out)
             if code != 0:
@@ -576,8 +624,28 @@ class Assistant:
             self._emit()
             self._clean_linux()
             self._return(adapter["busid"], adapter["instance"])
+            self._rest_linux(awake)
         if self.on_paired is not None:
             self.on_paired()
+
+    def _wake_linux(self):
+        """usbipd solo presta a un Linux en marcha, y WSL apaga el que no tiene nada abierto."""
+        held = self.tools.hold(self._in_linux("sleep", str(AWAKE_S)))
+        for _ in range(30):
+            code, out = self.tools.run(["wsl.exe", "--list", "--running", "--quiet"], 30)
+            if code == 0 and DISTRO.lower() in {line.strip().lower() for line in out.splitlines()}:
+                return held
+            self.tools.sleep(1)
+        # No arranca (lo típico: Windows aún no ha reiniciado tras instalar WSL). Que se vea por qué.
+        code, out = self.tools.run(self._in_linux("true"), 120)
+        self._say(out)
+        self.tools.release(held)
+        raise Problem("linux_asleep", self._tail(4))
+
+    def _rest_linux(self, held=None) -> None:
+        """El Linux de vinculación no se queda encendido: solo es suyo, apagarlo no toca otros."""
+        self.tools.release(held)
+        self.tools.run(["wsl.exe", "--terminate", DISTRO], 60)
 
     def _clean_linux(self) -> None:
         """Nada de la vinculación se queda corriendo ni guardado dentro del Linux."""
@@ -622,9 +690,12 @@ class Assistant:
             return
         self._stage = "returning"
         self._emit()
-        if self._facts["linux"]:
+        linux = self._facts["linux"]
+        if linux:
             self._clean_linux()
         self._return(str(busid), str(instance))
+        if linux:
+            self._rest_linux()
 
     def _remove_linux(self) -> None:
         if self._facts is None:
