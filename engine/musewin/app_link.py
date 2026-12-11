@@ -17,6 +17,10 @@ Del motor a la app:
 - ``{"event": "setup", "has_token", "paired", "node_id", "ble_name", "advertised_name"}``:
   qué falta para que el PC esté listo; al arrancar y cuando cambia.
 - ``{"event": "token", "ok", "problem"}``: resultado de guardar el token SDK.
+- ``{"event": "pairing", "known", "steps": [{"id", "state"}], "busy", "stage", "ready", "problem",
+  "phone_name", "adapter", "restart", "bluetooth", "linux", "paired", "just_paired"}``: cómo va el
+  asistente de vinculación (``pair_assistant.py``). ``{"event": "pairing_log", "lines": [...]}``: su
+  registro técnico.
 
 De la app al motor:
 
@@ -26,6 +30,9 @@ De la app al motor:
 - ``{"op": "set_token", "token": ...}``: guarda el token SDK. Nunca se registra.
 - ``{"op": "unpair"}``: olvida el emparejado de este PC.
 - ``{"op": "setup_state"}``: pide otra vez el evento ``setup`` (tras vincular fuera de la app).
+- ``{"op": "pairing_state"}``, ``{"op": "pairing_start", "lend": bool, "force": bool}``,
+  ``{"op": "pairing_cancel"}``, ``{"op": "pairing_return"}``, ``{"op": "pairing_remove_linux"}``:
+  el asistente de vinculación. ``lend`` es el sí del dueño a prestar el Bluetooth a WSL.
 - ``{"op": "stop"}``
 
 Si la app se cierra, la entrada se acaba: las preguntas pendientes se dan por

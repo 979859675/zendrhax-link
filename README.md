@@ -77,6 +77,7 @@ sustituye lo que depende de Linux:
 | `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
 | `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
 | `watches.py` | No sustituye nada: añade `muse-watch`, encargos para que el PC le escriba a Muse cuando ocurre algo |
+| `pair_assistant.py` | No sustituye nada: el asistente que hace por el usuario los pasos de WSL para vincular (ver "Emparejado") |
 | `senses.py` | No sustituye nada: lo que el PC vigila por su cuenta (discos, programas que fallan, descargas, reinicio pendiente) para contárselo a Muse |
 | `chat_approval.py` | No sustituye nada: si el dueño no está en el PC, Muse le pide el permiso en el chat y el motor lee su respuesta |
 | `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep` y `file.edit`: leer, buscar y cambiar archivos como un agente de código |
@@ -519,10 +520,12 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\MuseWindows.exe
   plano, avisos de mensajes, idioma, volver a conectar, token y vinculación, desvincular, cerrar Muse).
 - **Primeros pasos**: aparece sola en un PC sin configurar. Paso 1, guardar el
   token SDK (se pega en una casilla oculta; el motor lo valida y lo guarda, no
-  se registra). Paso 2, la vinculación: la app no la hace (ver "Emparejado");
-  explica por qué, avisa del riesgo, abre la guía dentro de la app
-  (`docs/vincular.html`, o `docs/pairing.html` en inglés) y tiene "Ya lo hice,
-  comprobar".
+  se registra). Paso 2, la vinculación: un asistente enseña los cinco pasos
+  (WSL, un Linux propio, usbipd, permiso para prestar el Bluetooth y vincular),
+  hace los que falten al pulsar un botón y pide confirmación antes de prestar
+  el Bluetooth (ver "Emparejado"). La guía para hacerlo a mano
+  (`docs/vincular.html`, o `docs/pairing.html` en inglés) y "Ya lo hice a mano,
+  comprobar" siguen ahí.
 - Iniciar con Windows escribe la app con `--tray` en la clave `Run` del
   usuario; no necesita administrador.
 - Ventana de permiso: siempre encima, explica la petición sin tecnicismos
@@ -602,6 +605,43 @@ la misma identidad y token que el motor de Windows:
 La misma guía, escrita para el usuario, está en `docs/vincular.html` y se abre
 desde "Primeros pasos".
 
+### El asistente de la app (`pair_assistant.py`)
+
+Esos pasos los da la app desde "Primeros pasos", comprobando cada uno. El
+motor mira qué hay ya en el PC (sin cambiar nada) y hace lo que falte cuando
+el usuario pulsa el botón:
+
+| Paso | Qué hace | Pide |
+|---|---|---|
+| `wsl` | `wsl --install --no-distribution`, o `wsl --update` si es anterior a 2.6 | Administrador; reiniciar si no había WSL |
+| `linux` | `wsl --install Ubuntu-24.04 --name MuseVincular --no-launch`: un Ubuntu propio, que no toca los del usuario | Una descarga de varios cientos de MB |
+| `usbipd` | `winget install dorssel.usbipd-win` | El aviso de Windows del instalador |
+| `share` | `usbipd bind --busid <el del adaptador Bluetooth>` | Administrador |
+| `pair` | `usbipd attach`, `setup-bluetooth.sh`, `pair.sh` y `usbipd detach` | La confirmación del usuario en la app |
+
+- **Nada sin permiso.** El primer botón solo prepara (pasos 1 a 4). Prestar el
+  Bluetooth es otro botón con su aviso: Windows se queda sin Bluetooth unos
+  minutos y en algunos PC no vuelve hasta apagar del todo.
+- **El adaptador siempre vuelve.** `usbipd detach` se ejecuta al acabar, al
+  fallar y al cancelar. Mientras está prestado hay una marca
+  (`bluetooth-lent.json`); si el motor muere a medias, al arrancar lo devuelve.
+  Si la app se cierra durante la vinculación, espera a que vuelva.
+- **Si no vuelve,** la app lo dice: prestado todavía (botón para devolverlo) o
+  devuelto pero sin arrancar (apagar del todo; ver "Problemas conocidos").
+- **Sin restos.** La copia de la identidad y del token que la vinculación deja
+  en el Linux se borra al terminar. El Linux se puede quitar desde la app.
+- `setup-bluetooth.sh` instala lo que el SDK necesita (los paquetes de su
+  instalador) y baja de kernel.org el firmware que el núcleo eche en falta,
+  no solo el del Realtek.
+- El Bluetooth tiene que ser un adaptador USB (interno o externo): es lo único
+  que usbipd sabe prestar. Si no lo es, la app lo dice.
+
+Probado: la lógica, con un PC simulado (`PairAssistantTest`), y la pantalla,
+con ese mismo PC simulado. **Sin probar en un PC de verdad:** instalar WSL,
+descargar el Linux propio, instalar usbipd y el paso de prestar el Bluetooth
+tal como lo lanza la app. La vinculación a mano con estos mismos scripts sí
+funcionó el 2026-12-09 con el Realtek RTL8852CE.
+
 ## Problemas conocidos con el Bluetooth
 
 Registro de lo probado el 2026-12-09 en este PC (adaptador interno Realtek
@@ -661,8 +701,9 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
    interruptores y arranque con Windows. Hecho.
 5. Ventana de chat con muse.ai incrustado (WebView2). Hecho.
 6. Instalador, con Python y el motor dentro. Hecho.
-7. Primeros pasos dentro de la app: token y guía de vinculación. Hecho. La
-   vinculación en sí sigue siendo el paso de WSL.
+7. Primeros pasos dentro de la app: token y asistente de vinculación. Hecho.
+   La vinculación sigue pasando por WSL, pero la lleva la app. Falta probarla
+   de principio a fin en un PC sin nada instalado y con otros adaptadores.
 8. Más capacidades para Muse: terminal persistente y terminal de verdad
    (`muse-session`, `-Tty`), actuar
    como administrador, ver la pantalla (foto o lectura como texto), usar el

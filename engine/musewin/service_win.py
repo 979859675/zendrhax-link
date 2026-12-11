@@ -32,7 +32,7 @@ from musewin import first_setup
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
-from musewin import senses, sessions, watches
+from musewin import pair_assistant, senses, sessions, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin.permissions import Permissions
 
@@ -440,6 +440,17 @@ def run(app: bool = False) -> int:
     chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id,
                          admin=lambda: permissions.mode("chat.approve.admin") == "allow") if link else None
 
+    # El asistente de vinculación: lo maneja el dueño desde Primeros pasos.
+    pairing = None
+    if link is not None:
+        pairing = pair_assistant.Assistant(
+            pair_assistant.Tools(executor.shell), config.state_dir().parent, config.state_dir(),
+            has_token=lambda: first_setup.token_problem() is None,
+            paired=lambda: config.load_json(config.PAIRING_FILE) is not None,
+            on_change=link.send,
+            on_log=lambda lines: link.send({"event": "pairing_log", "lines": lines}),
+            on_paired=lambda: link.send(first_setup.state(identity)))
+
     async def main() -> None:
         service = WindowsService(
             identity=identity,
@@ -488,6 +499,18 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "setup_state":
                     # La vinculación se hace fuera de la app: aquí solo se vuelve a mirar.
                     link.send(first_setup.state(identity))
+                elif message.get("op") == "pairing_state":
+                    pairing.refresh()
+                elif message.get("op") == "pairing_start":
+                    # ``lend`` solo llega cuando el dueño aceptó quedarse sin Bluetooth unos minutos.
+                    if not pairing.start(lend=message.get("lend") is True, force=message.get("force") is True):
+                        link.send(pairing.snapshot())
+                elif message.get("op") == "pairing_cancel":
+                    pairing.cancel()
+                elif message.get("op") == "pairing_return":
+                    pairing.give_back()
+                elif message.get("op") == "pairing_remove_linux":
+                    pairing.remove_linux()
                 elif message.get("op") == "stop":
                     loop.call_soon_threadsafe(service.stop)
 
@@ -503,6 +526,9 @@ def run(app: bool = False) -> int:
             link.send({"event": "rules", "rules": rules.list()})
             link.send({"event": "watches", "watches": watcher.listing()})
             link.start()
+            # Si el motor murió con el Bluetooth prestado a WSL, se devuelve antes de nada.
+            if not pairing.recover():
+                pairing.refresh()
         activity = service.activity
         tasks = [asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
                  asyncio.ensure_future(sense_pc(service, watching, may_notify, activity))]
@@ -514,6 +540,10 @@ def run(app: bool = False) -> int:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            if pairing is not None:
+                # Si la app se cierra a media vinculación, el Bluetooth vuelve a Windows antes de salir.
+                pairing.cancel()
+                await asyncio.get_running_loop().run_in_executor(None, pairing.wait, 150)
 
     # Las sesiones de muse-session viven lo que vive el motor: ni heredadas ni huérfanas.
     sessions.stop_all(sessions_dir())

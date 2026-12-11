@@ -114,34 +114,81 @@
                             <TextBlock x:Name="PairDoneText" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Click="OnGoToChat" Content="Ir al chat" Style="{StaticResource AccentButtonStyle}" />
-                                <HyperlinkButton x:Name="GuideLink" Click="OnOpenGuide" Content="Cómo se vuelve a vincular" />
+                                <HyperlinkButton Click="OnPairAgain" Content="Volver a vincular" />
+                                <HyperlinkButton x:Name="RemoveLinuxLink" Click="OnRemoveLinux" Content="Quitar el Linux de vinculación" />
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- Sin vincular: se hace fuera de la app -->
+                        <!-- Sin vincular: el asistente -->
                         <StackPanel x:Name="PairIdlePanel" Spacing="12">
-                            <TextBlock Text="Este paso todavía no se puede hacer desde esta app. La app de Muse del móvil solo reconoce una señal Bluetooth que Windows no sabe emitir, así que hay que hacerlo una vez con una herramienta aparte."
+                            <TextBlock Text="La app de Muse del móvil busca los dispositivos nuevos con una señal Bluetooth que Windows no sabe emitir. Este asistente lo resuelve por ti: prepara un Linux pequeño dentro de Windows, le presta el Bluetooth unos minutos para vincular y lo devuelve. Solo se hace una vez."
                                        TextWrapping="Wrap" />
-                            <InfoBar Title="Es un paso avanzado"
-                                     IsClosable="False"
-                                     IsOpen="True"
-                                     Message="Hay que usar una terminal y, en algunos PC, puede dejar el Bluetooth sin funcionar hasta apagar el equipo y desenchufarlo un minuto. Si no te manejas con esto, pide ayuda a alguien que sí."
-                                     Severity="Warning" />
                             <TextBlock x:Name="PairNeedsToken"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="Guarda antes el token del paso 1: la vinculación lo necesita."
                                        TextWrapping="Wrap" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button x:Name="GuideButton"
-                                        Click="OnOpenGuide"
-                                        Content="Ver la guía"
-                                        Style="{StaticResource AccentButtonStyle}" />
-                                <Button x:Name="CheckButton" Click="OnCheckPairing" Content="Ya lo hice, comprobar" />
-                            </StackPanel>
-                            <InfoBar x:Name="PairProblem"
+
+                            <StackPanel x:Name="StepList" Margin="0,4,0,0" Spacing="10" />
+
+                            <InfoBar x:Name="PhoneBar"
+                                     Title="Ahora, en el móvil"
                                      IsClosable="False"
                                      IsOpen="False"
                                      Severity="Informational" />
+                            <InfoBar x:Name="PairProblem"
+                                     IsClosable="False"
+                                     IsOpen="False"
+                                     Severity="Warning" />
+                            <InfoBar x:Name="LentBar"
+                                     IsClosable="False"
+                                     IsOpen="False"
+                                     Message="El Bluetooth de este PC sigue prestado al Linux, así que Windows no lo tiene."
+                                     Severity="Warning">
+                                <InfoBar.ActionButton>
+                                    <Button Click="OnReturnBluetooth" Content="Devolverlo a Windows" />
+                                </InfoBar.ActionButton>
+                            </InfoBar>
+                            <InfoBar x:Name="BrokenBar"
+                                     Title="El Bluetooth no ha vuelto"
+                                     IsClosable="False"
+                                     IsOpen="False"
+                                     Message="Windows tiene el adaptador pero no consigue arrancarlo. Se arregla apagando el PC del todo (Apagar, no Reiniciar), desenchufándolo un minuto y encendiéndolo de nuevo."
+                                     Severity="Error" />
+
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="PairButton"
+                                        Click="OnPairAction"
+                                        Style="{StaticResource AccentButtonStyle}" />
+                                <Button x:Name="CancelPairButton" Click="OnCancelPair" Content="Cancelar" />
+                                <ProgressRing x:Name="PairRing"
+                                              Width="20"
+                                              Height="20"
+                                              IsActive="False" />
+                                <TextBlock x:Name="PairStageText"
+                                           MaxWidth="420"
+                                           VerticalAlignment="Center"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <Expander x:Name="LogExpander"
+                                      HorizontalAlignment="Stretch"
+                                      HorizontalContentAlignment="Stretch"
+                                      Header="Detalles técnicos">
+                                <ScrollViewer x:Name="LogScroll" MaxHeight="220">
+                                    <TextBlock x:Name="LogText"
+                                               FontFamily="Consolas"
+                                               FontSize="12"
+                                               IsTextSelectionEnabled="True"
+                                               TextWrapping="Wrap" />
+                                </ScrollViewer>
+                            </Expander>
+
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <HyperlinkButton x:Name="GuideButton" Click="OnOpenGuide" Content="Hacerlo a mano con la guía" />
+                                <HyperlinkButton x:Name="CheckButton" Click="OnCheckPairing" Content="Ya lo hice a mano, comprobar" />
+                                <HyperlinkButton x:Name="BackLink" Click="OnBackFromPairing" Content="Dejarlo como está" />
+                            </StackPanel>
                         </StackPanel>
                     </StackPanel>
                 </Grid>

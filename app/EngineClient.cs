@@ -209,6 +209,41 @@ public sealed class MuseSession
 /// <summary>Lo que se ve ahora en una sesión de Muse.</summary>
 public sealed record SessionScreen(string Name, bool Gone, bool Open, bool Terminal, IReadOnlyList<string> Lines, long Seq);
 
+/// <summary>
+/// Cómo va el asistente de vinculación del motor (pair_assistant.py). Los pasos son
+/// "wsl", "linux", "usbipd", "share" y "pair"; cada uno "todo", "running", "done" o "failed".
+/// </summary>
+public sealed class PairingState
+{
+    public static readonly string[] StepIds = ["wsl", "linux", "usbipd", "share", "pair"];
+
+    public bool Known { get; init; }
+    public IReadOnlyDictionary<string, string> Steps { get; init; } = new Dictionary<string, string>();
+    public bool Busy { get; init; }
+
+    /// <summary>Dentro del paso "pair": "lending", "preparing", "phone" o "returning".</summary>
+    public string Stage { get; init; } = "";
+    public string Problem { get; init; } = "";
+    public string ProblemDetail { get; init; } = "";
+
+    /// <summary>El nombre que hay que elegir en la app de Muse del móvil, cuando ya se anuncia.</summary>
+    public string PhoneName { get; init; } = "";
+    public string Adapter { get; init; } = "";
+
+    /// <summary>"ok", "lent" (prestado al Linux) o "broken" (Windows no lo arranca).</summary>
+    public string Bluetooth { get; init; } = "ok";
+
+    /// <summary>Existe el Linux propio de la vinculación (se puede quitar para liberar espacio).</summary>
+    public bool Linux { get; init; }
+
+    public string Step(string id) => Steps.TryGetValue(id, out var state) ? state : "todo";
+
+    /// <summary>Todo listo salvo vincular: solo falta que el dueño acepte prestar el Bluetooth.</summary>
+    public bool Prepared => Known && StepIds.Take(4).All(id => Step(id) == "done");
+
+    public string Running => StepIds.FirstOrDefault(id => Step(id) == "running") ?? "";
+}
+
 /// <summary>Algo que Muse le dejó encargado al PC (muse-watch): cuando ocurra, el PC le escribe.</summary>
 public sealed class Watch
 {
@@ -296,6 +331,14 @@ public sealed class EngineClient
     public event Action? StatusChanged;
     public event Action? PermissionsChanged;
     public event Action? SetupChanged;
+
+    /// <summary>Cómo va el asistente de vinculación.</summary>
+    public PairingState Pairing { get; private set; } = new();
+
+    /// <summary>Lo que van diciendo WSL, usbipd y el SDK durante la vinculación (para «Detalles técnicos»).</summary>
+    public List<string> PairingLog { get; } = [];
+    public event Action? PairingChanged;
+    public event Action? PairingLogChanged;
 
     /// <summary>Resultado de guardar el token: si quedó guardado y, si no, el motivo.</summary>
     public event Action<bool, string>? TokenSaved;
@@ -533,6 +576,45 @@ public sealed class EngineClient
                         Restart();
                     }
                     break;
+                case "pairing":
+                    var pairSteps = new Dictionary<string, string>();
+                    if (message.TryGetProperty("steps", out var stepList) && stepList.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var pairStep in stepList.EnumerateArray())
+                        {
+                            pairSteps[ActivityEntry.Text(pairStep, "id")] = ActivityEntry.Text(pairStep, "state");
+                        }
+                    }
+                    var failed = message.TryGetProperty("problem", out var pairProblem) && pairProblem.ValueKind == JsonValueKind.Object;
+                    Pairing = new PairingState
+                    {
+                        Known = Flag(message, "known"),
+                        Steps = pairSteps,
+                        Busy = Flag(message, "busy"),
+                        Stage = ActivityEntry.Text(message, "stage"),
+                        Problem = failed ? ActivityEntry.Text(pairProblem, "code") : "",
+                        ProblemDetail = failed ? ActivityEntry.Text(pairProblem, "detail") : "",
+                        PhoneName = ActivityEntry.Text(message, "phone_name"),
+                        Adapter = ActivityEntry.Text(message, "adapter"),
+                        Bluetooth = ActivityEntry.Text(message, "bluetooth") is { Length: > 0 } bluetooth ? bluetooth : "ok",
+                        Linux = Flag(message, "linux"),
+                    };
+                    PairingChanged?.Invoke();
+                    break;
+                case "pairing_log":
+                    if (message.TryGetProperty("lines", out var logLines) && logLines.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var logLine in logLines.EnumerateArray())
+                        {
+                            PairingLog.Add(logLine.ToString());
+                        }
+                        if (PairingLog.Count > 400)
+                        {
+                            PairingLog.RemoveRange(0, PairingLog.Count - 400);
+                        }
+                        PairingLogChanged?.Invoke();
+                    }
+                    break;
                 case "token":
                     var saved = Flag(message, "ok");
                     TokenSaved?.Invoke(saved, ActivityEntry.Text(message, "problem"));
@@ -699,6 +781,22 @@ public sealed class EngineClient
     /// <summary>Vuelve a mirar si este PC ya está vinculado (la vinculación se hace fuera de la app).</summary>
     public void RefreshSetup() => Send(new { op = "setup_state" });
 
+    public void RefreshPairing() => Send(new { op = "pairing_state" });
+
+    /// <summary>
+    /// Da los pasos que falten para vincular. <paramref name="lend"/> es el sí del dueño a que
+    /// Windows se quede sin Bluetooth unos minutos; sin él, el motor se para justo antes.
+    /// </summary>
+    public void StartPairing(bool lend, bool force) => Send(new { op = "pairing_start", lend, force });
+
+    public void CancelPairing() => Send(new { op = "pairing_cancel" });
+
+    /// <summary>Devuelve a Windows el Bluetooth que se quedó prestado al Linux.</summary>
+    public void ReturnBluetooth() => Send(new { op = "pairing_return" });
+
+    /// <summary>Borra el Linux propio de la vinculación. Se vuelve a descargar si hace falta.</summary>
+    public void RemovePairingLinux() => Send(new { op = "pairing_remove_linux" });
+
     /// <summary>Olvida la vinculación de este PC. El dispositivo sigue en la lista de la app de Muse.</summary>
     public void Unpair() => Send(new { op = "unpair" });
 
@@ -757,7 +855,8 @@ public sealed class EngineClient
         try
         {
             process.StandardInput.Close();
-            if (!process.WaitForExit(3000))
+            // A media vinculación el motor devuelve antes el Bluetooth a Windows: se le da tiempo.
+            if (!process.WaitForExit(Pairing.Busy && Pairing.Bluetooth == "lent" ? 90000 : 3000))
             {
                 process.Kill(entireProcessTree: true);
             }

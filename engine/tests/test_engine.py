@@ -35,6 +35,7 @@ sys.path.insert(0, str(ENGINE.parent / "vendor" / "muse-gadget-sdk" / "linux" / 
 
 import musewin  # noqa: E402,F401
 from musewin.app_link import AppLink  # noqa: E402
+from musewin import pair_assistant  # noqa: E402
 from musewin.approvals import (  # noqa: E402
     ActivityLog, Approver, Decision, Request, Rules, hints, presentation, summary, trimmed,
 )
@@ -2468,6 +2469,320 @@ class TerminalSessionTest(unittest.TestCase):
         self.assertIn("run has no terminal", self.shell("muse-session run 'dir' -Tty", fine=False))
         self.assertIn("muse-session keys <name> <key>", self.shell("muse-session help"))
         self.assertIn("-Tty", windows_guide())
+
+
+class FakePairTools:
+    """Un PC de mentira para el asistente de vinculación: apunta lo que se le pide y no toca nada."""
+
+    INSTANCE = "USB\\VID_13D3&PID_3586\\00E04C000001"
+
+    def __init__(self) -> None:
+        self.shell = "powershell.exe"
+        self.calls: list[str] = []
+        self.wsl: tuple | None = (2, 6, 1)
+        self.distros = ["Ubuntu-24.04", pair_assistant.DISTRO]
+        self.has_usbipd = True
+        self.winget = True
+        self.radio = {"instance": self.INSTANCE, "name": "Realtek Bluetooth Adapter", "status": "OK"}
+        self.shared = True
+        self.lent = False
+        self.back = "OK"                  # cómo vuelve el adaptador a Windows
+        self.decline = False
+        self.setup_code = 0
+        self.outcome = "paired"
+        self.paired = False
+        self.cancel_at_pair = None        # el asistente, si el dueño cancela con el móvil delante
+
+    def wsl_installed(self) -> bool:
+        return self.wsl is not None
+
+    def usbipd(self):
+        return r"C:\Program Files\usbipd-win\usbipd.exe" if self.has_usbipd else None
+
+    def has_winget(self) -> bool:
+        return self.winget
+
+    def radios(self) -> list[dict]:
+        return [] if self.radio is None or self.lent else [dict(self.radio)]
+
+    def status(self, instance: str) -> str:
+        return "Unknown" if self.lent else self.back
+
+    def sleep(self, seconds: float) -> None:
+        pass
+
+    def run(self, argv, timeout_s=60):
+        line = " ".join(argv)
+        self.calls.append(line)
+        if argv[:2] == ["wsl.exe", "--version"]:
+            return 0, "WSL version: %d.%d.%d.0" % self.wsl
+        if argv[:2] == ["wsl.exe", "--list"]:
+            return 0, "\n".join(self.distros)
+        if argv[:2] == ["wsl.exe", "--unregister"]:
+            self.distros.remove(argv[2])
+            return 0, ""
+        if argv[0].endswith("usbipd.exe"):
+            if argv[1] == "state":
+                devices = [{"BusId": "3-1", "ClientIPAddress": None, "Description": "W4DS",
+                            "InstanceId": "USB\\VID_09DA&PID_2700\\SN0001", "PersistedGuid": None}]
+                if self.radio is not None and self.radio["instance"].startswith("USB"):
+                    devices.append({"BusId": "1-14", "Description": "Realtek Bluetooth Adapter",
+                                    "ClientIPAddress": "172.20.0.2" if self.lent else None,
+                                    "InstanceId": self.radio["instance"],
+                                    "PersistedGuid": "5fafe6bb" if self.shared else None})
+                return 0, json.dumps({"Devices": devices})
+            if argv[1] == "attach":
+                self.lent = True
+                return 0, ""
+            if argv[1] == "detach":
+                self.lent = False
+                if self.radio is not None:
+                    self.radio["status"] = self.back
+                return 0, ""
+        return 0, ""
+
+    def stream(self, argv, timeout_s, on_line, stop):
+        line = " ".join(argv)
+        self.calls.append(line)
+        if argv[:2] == ["wsl.exe", "--install"]:
+            self.distros.append(pair_assistant.DISTRO)
+            return 0
+        if argv[0] == "winget":
+            self.has_usbipd = True
+            return 0
+        if "setup-bluetooth.sh" in line:
+            on_line("descargado: rtl_bt/rtl8852cu_fw_v2.bin (1 bytes)")
+            return self.setup_code
+        if "pair.sh" in line:
+            on_line("Configuración abierta 5 minutos como MuseGadget-1A2B3C. Añade el dispositivo en la app de Muse.")
+            if self.cancel_at_pair is not None:
+                self.cancel_at_pair.cancel()
+            if stop.is_set():
+                raise pair_assistant.Stopped()
+            on_line(f"Resultado: {self.outcome}")
+            self.paired = self.outcome == "paired"
+            return 0 if self.paired else 1
+        return 0
+
+    def admin(self, command, timeout_s):
+        self.calls.append("ADMIN " + command)
+        if self.decline:
+            raise pair_assistant.Declined()
+        if "--install --no-distribution" in command:
+            self.wsl = (2, 6, 1)        # instalado, pero hasta reiniciar no cuenta
+        elif "--update" in command:
+            self.wsl = (2, 6, 1)
+        elif " bind " in command:
+            self.shared = True
+        return 0, "ok"
+
+
+class PairAssistantTest(unittest.TestCase):
+    """El asistente de vinculación da los pasos que falten y siempre devuelve el Bluetooth a Windows."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-pairing-"))
+        self.tools = FakePairTools()
+        self.token = True
+        self.seen: list[dict] = []
+        self.told = 0
+        self.assistant = self.make()
+
+    def make(self) -> pair_assistant.Assistant:
+        def told() -> None:
+            self.told += 1
+        return pair_assistant.Assistant(
+            self.tools, self.folder, self.folder / "state", has_token=lambda: self.token,
+            paired=lambda: self.tools.paired, on_change=self.seen.append, on_paired=told,
+            scripts=Path(r"C:\Program Files\Muse\engine\tools\wsl"))
+
+    def go(self, **how) -> dict:
+        self.assertTrue(self.assistant.start(**how))
+        self.assistant.wait(20)
+        return self.assistant.snapshot()
+
+    def steps(self, state: dict) -> dict:
+        return {step["id"]: step["state"] for step in state["steps"]}
+
+    def called(self, text: str) -> list[str]:
+        return [call for call in self.tools.calls if text in call]
+
+    def test_a_windows_path_as_wsl_sees_it(self) -> None:
+        self.assertEqual(pair_assistant.unix_path(Path(r"D:\mis cosas\muse\pair.sh")), "/mnt/d/mis cosas/muse/pair.sh")
+        with self.assertRaises(pair_assistant.Problem):
+            pair_assistant.unix_path(Path(r"\\servidor\carpeta\pair.sh"))
+
+    def test_on_a_prepared_pc_it_only_asks_to_lend_the_bluetooth(self) -> None:
+        state = self.go()
+        self.assertEqual(self.steps(state), {"wsl": "done", "linux": "done", "usbipd": "done", "share": "done",
+                                             "pair": "todo"})
+        self.assertTrue(state["ready"])
+        self.assertIsNone(state["problem"])
+        self.assertEqual(state["adapter"], "Realtek Bluetooth Adapter")
+        self.assertEqual(self.called("attach"), [])         # sin el sí del dueño no se presta nada
+        self.assertEqual(self.called("ADMIN"), [])
+
+    def test_without_the_token_it_does_not_start(self) -> None:
+        self.token = False
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "no_token")
+        self.assertEqual(self.called("attach"), [])
+
+    def test_installing_wsl_asks_for_a_restart_and_stops(self) -> None:
+        self.tools.wsl, self.tools.distros = None, []
+        installed = []
+        self.tools.wsl_installed = lambda: bool(installed)   # hasta reiniciar, Windows no lo tiene
+        state = self.go(lend=True)
+        self.assertEqual(len(self.called("ADMIN wsl.exe --install --no-distribution")), 1)
+        self.assertEqual(state["problem"]["code"], "restart_needed")
+        self.assertTrue(state["restart"])
+        self.assertEqual(self.steps(state)["wsl"], "todo")
+        self.assertEqual(self.called("wsl.exe --install Ubuntu"), [])
+
+    def test_it_does_every_missing_step_in_order(self) -> None:
+        self.tools.wsl, self.tools.distros = (2, 3, 26), ["Ubuntu-24.04"]
+        self.tools.has_usbipd, self.tools.shared = False, False
+        state = self.go()
+        self.assertEqual(self.steps(state), {"wsl": "done", "linux": "done", "usbipd": "done", "share": "done",
+                                             "pair": "todo"})
+        self.assertTrue(state["ready"])
+        order = [call for call in self.tools.calls if call.startswith(("ADMIN", "winget")) or "--install" in call]
+        self.assertEqual(len(order), 4)
+        self.assertIn("wsl.exe --update", order[0])
+        self.assertEqual(order[1], f"wsl.exe --install Ubuntu-24.04 --name {pair_assistant.DISTRO} --no-launch")
+        self.assertIn("dorssel.usbipd-win", order[2])
+        self.assertIn("bind --busid 1-14", order[3])
+        self.assertEqual(self.called("attach"), [])
+
+    def test_declining_the_windows_prompt_stops_without_error(self) -> None:
+        self.tools.shared, self.tools.decline = False, True
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"], {"code": "declined", "detail": "", "step": "share"})
+        self.assertEqual(self.steps(state)["share"], "todo")
+        self.assertEqual(self.called("attach"), [])
+
+    def test_a_bluetooth_that_is_not_usb_cannot_be_lent(self) -> None:
+        self.tools.shared = False
+        self.tools.radio = {"instance": "PCI\\VEN_8086&DEV_A0F0\\3&11583659", "name": "Intel Wireless Bluetooth",
+                            "status": "OK"}
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "not_usb")
+        self.assertEqual(self.steps(state)["share"], "failed")
+        self.tools.radio = None
+        self.assertEqual(self.go(lend=True)["problem"]["code"], "no_bluetooth")
+
+    def test_pairing_lends_prepares_pairs_and_gives_the_bluetooth_back(self) -> None:
+        state = self.go(lend=True)
+        self.assertIsNone(state["problem"])
+        self.assertTrue(state["paired"])
+        self.assertTrue(state["just_paired"])
+        self.assertEqual(state["phone_name"], "MuseGadget-1A2B3C")
+        self.assertEqual(state["bluetooth"], "ok")
+        self.assertEqual(self.steps(state)["pair"], "done")
+        self.assertEqual(self.told, 1)
+        calls = self.tools.calls
+        attach, detach = calls.index(self.called("attach")[0]), calls.index(self.called("detach")[0])
+        setup, pair = calls.index(self.called("setup-bluetooth.sh")[0]), calls.index(self.called("pair.sh")[0])
+        self.assertTrue(attach < setup < pair < detach)
+        self.assertIn(f"attach --wsl {pair_assistant.DISTRO} --busid 1-14", calls[attach])
+        self.assertIn("/mnt/c/Program Files/Muse/engine/tools/wsl/setup-bluetooth.sh rtl_bt/rtl8852cu_fw_v2.bin",
+                      calls[setup])
+        self.assertTrue(calls[pair].endswith("pair.sh " + pair_assistant.unix_path(self.folder / "state")))
+        # La copia del token dentro del Linux se borra antes y después.
+        self.assertEqual(len(self.called("rm -rf " + pair_assistant.LINUX_STATE)), 2)
+        self.assertFalse((self.folder / pair_assistant.MARKER).exists())
+        stages = [seen["stage"] for seen in self.seen if seen["stage"]]
+        self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "returning"])
+
+    def test_pairing_again_is_only_done_when_asked(self) -> None:
+        self.tools.paired = True
+        self.assertFalse(self.go(lend=True)["just_paired"])
+        self.assertEqual(self.called("attach"), [])
+        self.assertTrue(self.go(lend=True, force=True)["just_paired"])
+        self.assertTrue(self.called("pair.sh")[0].endswith("--force"))
+
+    def test_the_bluetooth_comes_back_when_pairing_fails(self) -> None:
+        for outcome, code in (("window_closed", "window_closed"), ("invalid_sdk_token", "invalid_token"),
+                              ("server_rejected", "pair_failed")):
+            self.tools.calls.clear()
+            self.tools.outcome = outcome
+            state = self.go(lend=True)
+            self.assertEqual(state["problem"]["code"], code)
+            self.assertEqual(self.steps(state)["pair"], "failed")
+            self.assertEqual(len(self.called("detach --busid 1-14")), 1)
+            self.assertEqual(state["bluetooth"], "ok")
+            self.assertFalse(self.tools.lent)
+            self.assertEqual(self.told, 0)
+
+    def test_the_bluetooth_comes_back_when_linux_cannot_use_the_adapter(self) -> None:
+        for exit_code, code in ((10, "packages_failed"), (11, "no_btusb"), (12, "no_controller"), (1, "prepare_failed")):
+            self.tools.calls.clear()
+            self.tools.setup_code = exit_code
+            state = self.go(lend=True)
+            self.assertEqual(state["problem"]["code"], code)
+            self.assertEqual(self.called("pair.sh"), [])
+            self.assertEqual(len(self.called("detach")), 1)
+            self.assertFalse(self.tools.lent)
+
+    def test_cancelling_with_the_phone_in_hand_gives_the_bluetooth_back(self) -> None:
+        self.tools.cancel_at_pair = self.assistant
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "cancelled")
+        self.assertEqual(self.steps(state)["pair"], "todo")
+        self.assertEqual(len(self.called("detach")), 1)
+        self.assertEqual(len(self.called("pkill -f pair_wsl.py")), 1)
+        self.assertFalse(self.tools.lent)
+        self.assertFalse(state["busy"])
+
+    def test_a_bluetooth_that_does_not_wake_up_is_reported(self) -> None:
+        self.tools.back = "Error"
+        state = self.go(lend=True)
+        self.assertTrue(state["just_paired"])               # la vinculación sí quedó hecha
+        self.assertEqual(state["bluetooth"], "broken")
+        self.assertFalse((self.folder / pair_assistant.MARKER).exists())
+        self.tools.radio["status"] = "OK"                   # tras apagar el PC del todo
+        self.assistant.refresh()
+        self.assistant.wait(20)
+        self.assertEqual(self.assistant.snapshot()["bluetooth"], "ok")
+
+    def test_an_engine_that_died_while_lending_gives_it_back_on_start(self) -> None:
+        self.assertFalse(self.assistant.recover())          # sin marca no hay nada que devolver
+        self.tools.lent = True
+        (self.folder / pair_assistant.MARKER).write_text(json.dumps(
+            {"busid": "1-14", "instance": FakePairTools.INSTANCE, "name": "Realtek Bluetooth Adapter"}),
+            encoding="utf-8")
+        again = self.make()
+        self.assertEqual(again.look()["adapter"]["lent"], True)
+        self.assertEqual(again.snapshot()["bluetooth"], "lent")
+        self.assertTrue(again.recover())
+        again.wait(20)
+        self.assertEqual(len(self.called("detach --busid 1-14")), 1)
+        self.assertFalse(self.tools.lent)
+        self.assertEqual(again.snapshot()["bluetooth"], "ok")
+        self.assertFalse((self.folder / pair_assistant.MARKER).exists())
+
+    def test_a_marker_that_is_not_a_bus_id_is_never_run(self) -> None:
+        (self.folder / pair_assistant.MARKER).write_text('{"busid": "1-14; calc.exe"}', encoding="utf-8")
+        self.assertFalse(self.assistant.recover())
+        self.assertEqual(self.called("detach"), [])
+
+    def test_only_one_thing_at_a_time(self) -> None:
+        gate = threading.Event()
+        slow = self.tools.radios
+        self.tools.radios = lambda: (gate.wait(10), slow())[1]
+        self.assertTrue(self.assistant.start())
+        self.assertFalse(self.assistant.start(lend=True))
+        self.assertTrue(self.assistant.snapshot()["busy"])
+        gate.set()
+        self.assistant.wait(20)
+        self.assertFalse(self.assistant.snapshot()["busy"])
+        self.assertEqual(self.called("attach"), [])
+
+    def test_removing_the_linux_copy(self) -> None:
+        self.assertTrue(self.assistant.remove_linux())
+        self.assistant.wait(20)
+        self.assertEqual(self.called("--unregister"), [f"wsl.exe --unregister {pair_assistant.DISTRO}"])
+        self.assertFalse(self.assistant.snapshot()["linux"])
 
 
 if __name__ == "__main__":

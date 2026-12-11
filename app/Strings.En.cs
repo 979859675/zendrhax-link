@@ -365,18 +365,98 @@ internal static class Strings
         ["Vinculado. {0}."] = "Paired. {0}.",
         ["Este PC ya está vinculado con tu Muse."] = "This PC is already paired with your Muse.",
         ["Ir al chat"] = "Go to the chat",
-        ["Cómo se vuelve a vincular"] = "How to pair it again",
-        ["Este paso todavía no se puede hacer desde esta app. La app de Muse del móvil solo reconoce una señal Bluetooth que Windows no sabe emitir, así que hay que hacerlo una vez con una herramienta aparte."] =
-            "This step cannot be done from this app yet. The Muse app on your phone only recognizes a Bluetooth signal that Windows cannot send, so it has to be done once with a separate tool.",
-        ["Es un paso avanzado"] = "This is an advanced step",
-        ["Hay que usar una terminal y, en algunos PC, puede dejar el Bluetooth sin funcionar hasta apagar el equipo y desenchufarlo un minuto. Si no te manejas con esto, pide ayuda a alguien que sí."] =
-            "You have to use a terminal and, on some PCs, it can leave Bluetooth not working until you shut the computer down and unplug it for a minute. If you are not comfortable with this, ask someone who is.",
-        ["Guarda antes el token del paso 1: la vinculación lo necesita."] =
-            "Save the token from step 1 first: pairing needs it.",
-        ["Ver la guía"] = "See the guide",
-        ["Ya lo hice, comprobar"] = "I did it, check",
-        ["Este PC todavía no aparece vinculado. Si acabas de hacerlo, revisa el último paso de la guía."] =
-            "This PC does not show as paired yet. If you have just done it, check the last step of the guide.",
+        ["Volver a vincular"] = "Pair again",
+        ["Quitar el Linux de vinculación"] = "Remove the pairing Linux",
+        ["La app de Muse del móvil busca los dispositivos nuevos con una señal Bluetooth que Windows no sabe emitir. Este asistente lo resuelve por ti: prepara un Linux pequeño dentro de Windows, le presta el Bluetooth unos minutos para vincular y lo devuelve. Solo se hace una vez."] =
+            "The Muse app on your phone looks for new devices with a Bluetooth signal that Windows cannot send. This assistant handles it for you: it sets up a small Linux inside Windows, lends it Bluetooth for a few minutes to pair, and gives it back. You only do it once.",
+        ["Guarda antes el token del paso 1: la vinculación lo necesita."] = "Save the token from step 1 first: pairing needs it.",
+        ["Ahora, en el móvil"] = "Now, on your phone",
+        ["Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos."] =
+            "Open the Muse app › Settings › Devices › Add device and choose “{0}”. If it does not show up, turn on “Allow community devices” on that screen. You have a few minutes.",
+        ["El Bluetooth de este PC sigue prestado al Linux, así que Windows no lo tiene."] =
+            "This PC's Bluetooth is still lent to the Linux, so Windows does not have it.",
+        ["Devolverlo a Windows"] = "Give it back to Windows",
+        ["El Bluetooth no ha vuelto"] = "Bluetooth has not come back",
+        ["Windows tiene el adaptador pero no consigue arrancarlo. Se arregla apagando el PC del todo (Apagar, no Reiniciar), desenchufándolo un minuto y encendiéndolo de nuevo."] =
+            "Windows has the adapter but cannot start it. To fix it, shut the PC down completely (Shut down, not Restart), unplug it for a minute and turn it on again.",
+        ["Detalles técnicos"] = "Technical details",
+        ["Hacerlo a mano con la guía"] = "Do it by hand with the guide",
+        ["Ya lo hice a mano, comprobar"] = "I did it by hand, check",
+        ["Dejarlo como está"] = "Leave it as it is",
+        ["Este PC todavía no aparece vinculado. Si acabas de hacerlo a mano, revisa el último paso de la guía."] =
+            "This PC does not show as paired yet. If you have just done it by hand, check the last step of the guide.",
+        ["Comprobando este PC…"] = "Checking this PC…",
+        ["Vincular ahora"] = "Pair now",
+        ["Continuar"] = "Continue",
+        ["Preparar este PC"] = "Set up this PC",
+        ["Preparar Windows"] = "Get Windows ready",
+        ["Instala o actualiza WSL, el Linux integrado de Windows. Pide permiso de administrador y, si no lo tenías, reiniciar el PC."] =
+            "Installs or updates WSL, the Linux built into Windows. It asks for administrator permission and, if you did not have it, a restart.",
+        ["Descargar un Linux pequeño"] = "Download a small Linux",
+        ["Un Ubuntu aparte, solo para vincular: no toca tus archivos ni otros Linux que tengas. Es una descarga de varios cientos de MB."] =
+            "A separate Ubuntu, only for pairing: it does not touch your files or any other Linux you have. It is a download of several hundred MB.",
+        ["Instalar usbipd"] = "Install usbipd",
+        ["El programa gratuito que presta dispositivos USB a ese Linux. Lo instala Windows y puede pedir permiso de administrador."] =
+            "The free program that lends USB devices to that Linux. Windows installs it and may ask for administrator permission.",
+        ["Permitir que se preste el Bluetooth"] = "Allow Bluetooth to be lent",
+        ["Marca «{0}» como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows."] =
+            "Marks “{0}” as lendable. It asks for administrator permission; Bluetooth keeps working in Windows.",
+        ["Marca el adaptador Bluetooth como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows."] =
+            "Marks the Bluetooth adapter as lendable. It asks for administrator permission; Bluetooth keeps working in Windows.",
+        ["Vincular con el móvil"] = "Pair with your phone",
+        ["Presta el Bluetooth al Linux unos minutos, vinculas desde la app de Muse y vuelve a Windows. Antes te pide confirmación."] =
+            "Lends Bluetooth to the Linux for a few minutes, you pair from the Muse app, and it goes back to Windows. It asks you to confirm first.",
+        ["Prestando el Bluetooth al Linux…"] = "Lending Bluetooth to the Linux…",
+        ["Preparando el Bluetooth en el Linux… La primera vez tarda un par de minutos."] =
+            "Getting Bluetooth ready in the Linux… The first time takes a couple of minutes.",
+        ["Esperando a que vincules desde el móvil…"] = "Waiting for you to pair from your phone…",
+        ["Devolviendo el Bluetooth a Windows…"] = "Giving Bluetooth back to Windows…",
+        ["Preparando Windows… Acepta el aviso de administrador."] = "Getting Windows ready… Accept the administrator prompt.",
+        ["Descargando el Linux… Puede tardar varios minutos."] = "Downloading the Linux… It can take several minutes.",
+        ["Instalando usbipd… Acepta el aviso de Windows si aparece."] = "Installing usbipd… Accept the Windows prompt if it appears.",
+        ["Acepta el aviso de administrador de Windows."] = "Accept the Windows administrator prompt.",
+        ["No aceptaste el aviso de administrador de Windows, así que no se cambió nada. Pulsa otra vez cuando quieras."] =
+            "You did not accept the Windows administrator prompt, so nothing was changed. Press again whenever you want.",
+        ["Cancelado."] = "Cancelled.",
+        ["Windows tiene que reiniciarse para terminar de instalar su Linux integrado. Reinicia el PC, abre esta app y pulsa «Continuar»."] =
+            "Windows has to restart to finish installing its built-in Linux. Restart the PC, open this app and press “Continue”.",
+        ["No se pudo instalar o actualizar WSL, el Linux integrado de Windows. Mira «Detalles técnicos»."] =
+            "WSL, the Linux built into Windows, could not be installed or updated. See “Technical details”.",
+        ["No se pudo descargar el Linux de vinculación. Comprueba la conexión a internet y el espacio libre en el disco."] =
+            "The pairing Linux could not be downloaded. Check your internet connection and the free space on the disk.",
+        ["Este Windows no tiene el instalador de aplicaciones (winget). Instala «usbipd-win» a mano desde su página y pulsa «Continuar»."] =
+            "This Windows does not have the app installer (winget). Install “usbipd-win” by hand from its page and press “Continue”.",
+        ["No se pudo instalar usbipd. Mira «Detalles técnicos»."] = "usbipd could not be installed. See “Technical details”.",
+        ["Este PC no tiene Bluetooth, o está desactivado. Actívalo o conecta un adaptador Bluetooth USB y pulsa otra vez."] =
+            "This PC has no Bluetooth, or it is turned off. Turn it on or plug in a USB Bluetooth adapter and press again.",
+        ["El Bluetooth de este PC no va por USB, así que no se puede prestar. Conecta un adaptador Bluetooth USB y pulsa otra vez."] =
+            "This PC's Bluetooth is not a USB device, so it cannot be lent. Plug in a USB Bluetooth adapter and press again.",
+        ["No se pudo dar permiso para prestar el Bluetooth. Mira «Detalles técnicos»."] =
+            "Permission to lend Bluetooth could not be given. See “Technical details”.",
+        ["No se pudo prestar el Bluetooth al Linux. Mira «Detalles técnicos»."] = "Bluetooth could not be lent to the Linux. See “Technical details”.",
+        ["El Linux no pudo instalar lo que necesita. Comprueba la conexión a internet y vuelve a intentarlo."] =
+            "The Linux could not install what it needs. Check your internet connection and try again.",
+        ["El Linux integrado de este Windows no trae el controlador de Bluetooth. Actualiza WSL y vuelve a intentarlo."] =
+            "The Linux built into this Windows does not include the Bluetooth driver. Update WSL and try again.",
+        ["El Linux no consiguió poner en marcha este adaptador Bluetooth. Puede que no sea compatible: prueba con otro adaptador USB."] =
+            "The Linux could not start this Bluetooth adapter. It may not be compatible: try another USB adapter.",
+        ["Se acabó el tiempo sin que el móvil vinculara este PC. Ten la app de Muse abierta en «Añadir dispositivo» y vuelve a intentarlo."] =
+            "Time ran out before the phone paired this PC. Keep the Muse app open on “Add device” and try again.",
+        ["Muse no aceptó el token. Crea uno nuevo, guárdalo en el paso 1 y vuelve a intentarlo."] =
+            "Muse did not accept the token. Create a new one, save it in step 1 and try again.",
+        ["La vinculación no se completó. Vuelve a intentarlo; si se repite, mira «Detalles técnicos»."] =
+            "Pairing did not finish. Try again; if it keeps happening, see “Technical details”.",
+        ["La app está en una carpeta que el Linux no puede leer. Instálala en un disco de este PC."] =
+            "The app is in a folder the Linux cannot read. Install it on a disk of this PC.",
+        ["Algo no salió bien. Mira «Detalles técnicos» y vuelve a intentarlo."] = "Something went wrong. See “Technical details” and try again.",
+        ["¿Prestar el Bluetooth unos minutos?"] = "Lend Bluetooth for a few minutes?",
+        ["Mientras dura la vinculación, Windows se queda sin Bluetooth: un ratón, teclado o auriculares Bluetooth dejarán de funcionar hasta que termine.\n\nTen el móvil a mano, con su Bluetooth encendido y la app de Muse abierta.\n\nEn algunos PC el Bluetooth no vuelve solo al terminar. Si pasa, se arregla apagando el equipo del todo y desenchufándolo un minuto."] =
+            "While pairing lasts, Windows has no Bluetooth: a Bluetooth mouse, keyboard or headphones will stop working until it finishes.\n\nKeep your phone at hand, with its Bluetooth on and the Muse app open.\n\nOn some PCs Bluetooth does not come back by itself afterwards. If that happens, shutting the computer down completely and unplugging it for a minute fixes it.",
+        ["Vincular"] = "Pair",
+        ["Ahora no"] = "Not now",
+        ["¿Quitar el Linux de vinculación?"] = "Remove the pairing Linux?",
+        ["Solo sirve para vincular, así que quitarlo libera espacio y no afecta a la conexión con Muse. Si algún día vuelves a vincular, se descarga otra vez."] =
+            "It is only used for pairing, so removing it frees space and does not affect the connection with Muse. If you ever pair again, it is downloaded again.",
         ["Después de esto, Muse podrá pedir cosas a este PC y tú decides qué permites en la sección Permisos."] =
             "After this, Muse can ask this PC for things and you decide what to allow in the Permissions section.",
         ["Volver"] = "Back",

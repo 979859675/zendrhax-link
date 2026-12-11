@@ -6,9 +6,11 @@ using Microsoft.UI.Xaml.Media;
 namespace MuseWindows.Views;
 
 /// <summary>
-/// La primera configuración: guardar el token de Muse y saber si el PC está
-/// vinculado. La vinculación se hace fuera de la app (ver docs/vincular.html):
-/// Windows no puede emitir el anuncio Bluetooth que la app de Muse busca.
+/// La primera configuración: guardar el token de Muse y vincular el PC.
+/// Windows no puede emitir el anuncio Bluetooth que la app de Muse busca, así
+/// que la vinculación la hace el asistente del motor (pair_assistant.py) con un
+/// Linux dentro de Windows; aquí se enseñan sus pasos y se le dan las órdenes.
+/// Nada se instala ni se presta sin que el dueño pulse el botón.
 /// </summary>
 public sealed partial class SetupView : UserControl
 {
@@ -19,6 +21,8 @@ public sealed partial class SetupView : UserControl
     private bool _savingToken;
     private bool _checking;
     private string _pairProblem = "";
+    private bool _again;            // ya vinculado, pero el dueño quiere vincular otra vez
+    private bool _asked;            // el dueño ya pulsó algo: los problemas que salgan son de ahora
 
     public SetupView()
     {
@@ -38,6 +42,8 @@ public sealed partial class SetupView : UserControl
         engine.SetupChanged += OnSetupChanged;
         engine.StatusChanged += Show;
         engine.TokenSaved += OnTokenSaved;
+        engine.PairingChanged += Show;
+        engine.PairingLogChanged += ShowLog;
         Show();
     }
 
@@ -60,20 +66,263 @@ public sealed partial class SetupView : UserControl
         SaveTokenButton.IsEnabled = !_savingToken && TokenBox.Password.Trim().Length > 0;
 
         // Paso 2
+        var pairing = _engine.Pairing;
         var done = _engine.Paired;
-        var guide = Paths.PairingGuide() is not null;
+        if (done && !pairing.Busy && pairing.Bluetooth == "ok" && pairing.Problem.Length == 0)
+        {
+            _again = false;     // vinculado y sin nada a medias: vuelve la vista de «listo»
+        }
+        var assistant = !done || _again || pairing.Busy || pairing.Bluetooth != "ok";
         Badge(PairBadge, PairBadgeText, "2", done);
-        PairDonePanel.Visibility = ShowIf(ready && done);
-        PairIdlePanel.Visibility = ShowIf(ready && !done);
-        PairNeedsToken.Visibility = ShowIf(!_engine.HasToken);
-        GuideButton.Visibility = ShowIf(guide);
-        GuideLink.Visibility = ShowIf(guide);
-        CheckButton.IsEnabled = !_checking;
-        PairProblem.Message = _pairProblem;
-        PairProblem.IsOpen = _pairProblem.Length > 0;
+        PairDonePanel.Visibility = ShowIf(ready && !assistant);
+        PairIdlePanel.Visibility = ShowIf(ready && assistant);
+        RemoveLinuxLink.Visibility = ShowIf(pairing.Linux);
         PairDoneText.Text = _engine.State == LinkState.Connected
             ? Loc.T("Vinculado. {0}.", _engine.StatusText)
             : Loc.T("Este PC ya está vinculado con tu Muse.");
+        if (ready && assistant)
+        {
+            ShowAssistant(pairing);
+        }
+    }
+
+    // --- Paso 2: el asistente de vinculación ---------------------------------
+
+    private void ShowAssistant(PairingState pairing)
+    {
+        PairNeedsToken.Visibility = ShowIf(!_engine.HasToken);
+        ShowSteps(pairing);
+
+        var phone = pairing.Stage == "phone" && pairing.PhoneName.Length > 0;
+        PhoneBar.Message = phone
+            ? Loc.T("Abre la app de Muse › Ajustes › Dispositivos › Añadir dispositivo y elige «{0}». Si no aparece, activa «Allow community devices» en esa pantalla. Tienes unos minutos.", pairing.PhoneName)
+            : "";
+        Open(PhoneBar, phone);
+
+        var problem = _pairProblem.Length > 0 ? _pairProblem : _asked ? ProblemText(pairing) : "";
+        PairProblem.Message = problem;
+        PairProblem.Severity = pairing.Problem is "declined" or "cancelled" or "restart_needed" || _pairProblem.Length > 0
+            ? InfoBarSeverity.Informational
+            : InfoBarSeverity.Warning;
+        Open(PairProblem, problem.Length > 0 && !pairing.Busy);
+        Open(LentBar, pairing.Bluetooth == "lent" && !pairing.Busy);
+        Open(BrokenBar, pairing.Bluetooth == "broken" && !pairing.Busy);
+
+        var started = PairingState.StepIds.Any(id => pairing.Step(id) is "done" or "failed");
+        PairButton.Content = Loc.T(!pairing.Known
+            ? "Comprobando este PC…"
+            : pairing.Prepared ? "Vincular ahora" : started ? "Continuar" : "Preparar este PC");
+        PairButton.IsEnabled = pairing.Known && !pairing.Busy && _engine.HasToken && pairing.Bluetooth == "ok";
+        CancelPairButton.Visibility = ShowIf(pairing.Busy && pairing.Running.Length > 0);
+        CancelPairButton.IsEnabled = pairing.Stage != "returning";
+        PairRing.IsActive = pairing.Busy;
+        PairRing.Visibility = ShowIf(pairing.Busy);
+        PairStageText.Text = pairing.Busy ? StageText(pairing) : "";
+
+        LogExpander.Visibility = ShowIf(_engine.PairingLog.Count > 0);
+        GuideButton.Visibility = ShowIf(Paths.PairingGuide() is not null && !pairing.Busy);
+        CheckButton.Visibility = ShowIf(!_engine.Paired && !pairing.Busy);
+        CheckButton.IsEnabled = !_checking;
+        BackLink.Visibility = ShowIf(_engine.Paired && _again && !pairing.Busy && pairing.Bluetooth == "ok");
+    }
+
+    /// <summary>Una barra cerrada tampoco ocupa su hueco entre las demás.</summary>
+    private static void Open(InfoBar bar, bool open)
+    {
+        bar.IsOpen = open;
+        bar.Visibility = ShowIf(open);
+    }
+
+    private void ShowSteps(PairingState pairing)
+    {
+        StepList.Children.Clear();
+        foreach (var id in PairingState.StepIds)
+        {
+            var state = pairing.Known ? pairing.Step(id) : "todo";
+            if (id == "pair" && _again && state == "done")
+            {
+                state = "todo";         // vincular otra vez: este paso está por hacer
+            }
+            var (title, detail) = StepText(id, pairing);
+            var row = new Grid { ColumnSpacing = 12 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            FrameworkElement mark = state == "running"
+                ? new ProgressRing { Width = 16, Height = 16, IsActive = true }
+                : new FontIcon
+                {
+                    FontSize = 16,
+                    Glyph = state switch { "done" => "\uE73E", "failed" => "\uE783", _ => "\uEA3A" },
+                    Foreground = (Brush)Application.Current.Resources[state switch
+                    {
+                        "done" => "SystemFillColorSuccessBrush",
+                        "failed" => "SystemFillColorCriticalBrush",
+                        _ => "TextFillColorTertiaryBrush",
+                    }],
+                };
+            mark.VerticalAlignment = VerticalAlignment.Top;
+            mark.Margin = new Thickness(0, 2, 0, 0);
+            var text = new StackPanel { Spacing = 2 };
+            text.Children.Add(new TextBlock
+            {
+                Text = title,
+                TextWrapping = TextWrapping.Wrap,
+                FontWeight = state == "running" ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+            });
+            if (state != "done")
+            {
+                text.Children.Add(new TextBlock
+                {
+                    Text = detail,
+                    TextWrapping = TextWrapping.Wrap,
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                    Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                });
+            }
+            Grid.SetColumn(text, 1);
+            row.Children.Add(mark);
+            row.Children.Add(text);
+            StepList.Children.Add(row);
+        }
+    }
+
+    private static (string Title, string Detail) StepText(string id, PairingState pairing) => id switch
+    {
+        "wsl" => (Loc.T("Preparar Windows"),
+                  Loc.T("Instala o actualiza WSL, el Linux integrado de Windows. Pide permiso de administrador y, si no lo tenías, reiniciar el PC.")),
+        "linux" => (Loc.T("Descargar un Linux pequeño"),
+                    Loc.T("Un Ubuntu aparte, solo para vincular: no toca tus archivos ni otros Linux que tengas. Es una descarga de varios cientos de MB.")),
+        "usbipd" => (Loc.T("Instalar usbipd"),
+                     Loc.T("El programa gratuito que presta dispositivos USB a ese Linux. Lo instala Windows y puede pedir permiso de administrador.")),
+        "share" => (Loc.T("Permitir que se preste el Bluetooth"),
+                    pairing.Adapter.Length > 0
+                        ? Loc.T("Marca «{0}» como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows.", pairing.Adapter)
+                        : Loc.T("Marca el adaptador Bluetooth como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows.")),
+        _ => (Loc.T("Vincular con el móvil"),
+              Loc.T("Presta el Bluetooth al Linux unos minutos, vinculas desde la app de Muse y vuelve a Windows. Antes te pide confirmación.")),
+    };
+
+    private static string StageText(PairingState pairing) => pairing.Stage switch
+    {
+        "lending" => Loc.T("Prestando el Bluetooth al Linux…"),
+        "preparing" => Loc.T("Preparando el Bluetooth en el Linux… La primera vez tarda un par de minutos."),
+        "phone" => Loc.T("Esperando a que vincules desde el móvil…"),
+        "returning" => Loc.T("Devolviendo el Bluetooth a Windows…"),
+        _ => pairing.Running switch
+        {
+            "wsl" => Loc.T("Preparando Windows… Acepta el aviso de administrador."),
+            "linux" => Loc.T("Descargando el Linux… Puede tardar varios minutos."),
+            "usbipd" => Loc.T("Instalando usbipd… Acepta el aviso de Windows si aparece."),
+            "share" => Loc.T("Acepta el aviso de administrador de Windows."),
+            _ => Loc.T("Comprobando este PC…"),
+        },
+    };
+
+    private static string ProblemText(PairingState pairing) => pairing.Problem switch
+    {
+        "" => "",
+        "no_token" => Loc.T("Guarda antes el token del paso 1: la vinculación lo necesita."),
+        "declined" => Loc.T("No aceptaste el aviso de administrador de Windows, así que no se cambió nada. Pulsa otra vez cuando quieras."),
+        "cancelled" => Loc.T("Cancelado."),
+        "restart_needed" => Loc.T("Windows tiene que reiniciarse para terminar de instalar su Linux integrado. Reinicia el PC, abre esta app y pulsa «Continuar»."),
+        "wsl_failed" => Loc.T("No se pudo instalar o actualizar WSL, el Linux integrado de Windows. Mira «Detalles técnicos»."),
+        "linux_failed" => Loc.T("No se pudo descargar el Linux de vinculación. Comprueba la conexión a internet y el espacio libre en el disco."),
+        "no_winget" => Loc.T("Este Windows no tiene el instalador de aplicaciones (winget). Instala «usbipd-win» a mano desde su página y pulsa «Continuar»."),
+        "usbipd_failed" => Loc.T("No se pudo instalar usbipd. Mira «Detalles técnicos»."),
+        "no_bluetooth" => Loc.T("Este PC no tiene Bluetooth, o está desactivado. Actívalo o conecta un adaptador Bluetooth USB y pulsa otra vez."),
+        "not_usb" => Loc.T("El Bluetooth de este PC no va por USB, así que no se puede prestar. Conecta un adaptador Bluetooth USB y pulsa otra vez."),
+        "share_failed" => Loc.T("No se pudo dar permiso para prestar el Bluetooth. Mira «Detalles técnicos»."),
+        "lend_failed" => Loc.T("No se pudo prestar el Bluetooth al Linux. Mira «Detalles técnicos»."),
+        "packages_failed" => Loc.T("El Linux no pudo instalar lo que necesita. Comprueba la conexión a internet y vuelve a intentarlo."),
+        "no_btusb" => Loc.T("El Linux integrado de este Windows no trae el controlador de Bluetooth. Actualiza WSL y vuelve a intentarlo."),
+        "no_controller" => Loc.T("El Linux no consiguió poner en marcha este adaptador Bluetooth. Puede que no sea compatible: prueba con otro adaptador USB."),
+        "window_closed" => Loc.T("Se acabó el tiempo sin que el móvil vinculara este PC. Ten la app de Muse abierta en «Añadir dispositivo» y vuelve a intentarlo."),
+        "invalid_token" => Loc.T("Muse no aceptó el token. Crea uno nuevo, guárdalo en el paso 1 y vuelve a intentarlo."),
+        "pair_failed" => Loc.T("La vinculación no se completó. Vuelve a intentarlo; si se repite, mira «Detalles técnicos»."),
+        "bad_location" => Loc.T("La app está en una carpeta que el Linux no puede leer. Instálala en un disco de este PC."),
+        _ => Loc.T("Algo no salió bien. Mira «Detalles técnicos» y vuelve a intentarlo."),
+    };
+
+    private void ShowLog()
+    {
+        LogExpander.Visibility = ShowIf(_engine.PairingLog.Count > 0);
+        LogText.Text = string.Join("\n", _engine.PairingLog.TakeLast(120));
+        LogScroll.UpdateLayout();
+        LogScroll.ChangeView(null, LogScroll.ScrollableHeight, null, true);
+    }
+
+    private async void OnPairAction(object sender, RoutedEventArgs e)
+    {
+        var pairing = _engine.Pairing;
+        _pairProblem = "";
+        _asked = true;
+        if (!pairing.Prepared)
+        {
+            _engine.StartPairing(lend: false, force: false);     // se para antes de prestar el Bluetooth
+            return;
+        }
+        if (await ConfirmLending())
+        {
+            _engine.StartPairing(lend: true, force: _again);
+        }
+    }
+
+    private async Task<bool> ConfirmLending()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Prestar el Bluetooth unos minutos?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T("Mientras dura la vinculación, Windows se queda sin Bluetooth: un ratón, teclado o auriculares Bluetooth dejarán de funcionar hasta que termine.\n\nTen el móvil a mano, con su Bluetooth encendido y la app de Muse abierta.\n\nEn algunos PC el Bluetooth no vuelve solo al terminar. Si pasa, se arregla apagando el equipo del todo y desenchufándolo un minuto."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Vincular"),
+            CloseButtonText = Loc.T("Ahora no"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private void OnCancelPair(object sender, RoutedEventArgs e) => _engine.CancelPairing();
+
+    private void OnReturnBluetooth(object sender, RoutedEventArgs e) => _engine.ReturnBluetooth();
+
+    private void OnPairAgain(object sender, RoutedEventArgs e)
+    {
+        _again = true;
+        _asked = false;
+        _pairProblem = "";
+        _engine.RefreshPairing();
+        Show();
+    }
+
+    private void OnBackFromPairing(object sender, RoutedEventArgs e)
+    {
+        _again = false;
+        Show();
+    }
+
+    private async void OnRemoveLinux(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Quitar el Linux de vinculación?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T("Solo sirve para vincular, así que quitarlo libera espacio y no afecta a la conexión con Muse. Si algún día vuelves a vincular, se descarga otra vez."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Quitar"),
+            CloseButtonText = Loc.T("Cancelar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            _engine.RemovePairingLinux();
+        }
     }
 
     private void OnSetupChanged()
@@ -83,7 +332,7 @@ public sealed partial class SetupView : UserControl
             _checking = false;
             _pairProblem = _engine.Paired
                 ? ""
-                : Loc.T("Este PC todavía no aparece vinculado. Si acabas de hacerlo, revisa el último paso de la guía.");
+                : Loc.T("Este PC todavía no aparece vinculado. Si acabas de hacerlo a mano, revisa el último paso de la guía.");
         }
         Show();
     }
@@ -164,7 +413,7 @@ public sealed partial class SetupView : UserControl
         Show();
     }
 
-    // --- Paso 2: la vinculación ---------------------------------------------
+    // --- Paso 2: a mano, con la guía -----------------------------------------
 
     private void OnOpenGuide(object sender, RoutedEventArgs e) => GuideRequested?.Invoke();
 
