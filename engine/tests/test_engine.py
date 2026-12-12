@@ -2666,7 +2666,7 @@ class PairAssistantTest(unittest.TestCase):
         return [call for call in self.tools.calls if text in call]
 
     def test_a_windows_path_as_wsl_sees_it(self) -> None:
-        self.assertEqual(pair_assistant.unix_path(Path(r"D:\mis cosas\muse\pair.sh")), "/mnt/d/mis cosas/muse/pair.sh")
+        self.assertEqual(pair_assistant.unix_path(Path(r"D:\una carpeta\muse\pair.sh")), "/mnt/d/una carpeta/muse/pair.sh")
         with self.assertRaises(pair_assistant.Problem):
             pair_assistant.unix_path(Path(r"\\servidor\carpeta\pair.sh"))
 
