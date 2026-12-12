@@ -32,6 +32,10 @@ MODES = {
     "file.read": (ASK, ALLOW, DENY),
     "file.write": (ASK, ALLOW, DENY),
     "device.health": (ALLOW, DENY),
+    # Si el dueño está delante del PC, sin decir con qué (presence.py). No lee datos: se permite o no.
+    "device.presence": (ALLOW, DENY),
+    # Y decir además el nombre del programa que tiene delante (nunca el título de la ventana).
+    "presence.app": (ALLOW, DENY),
     # No es un comando de Muse: es que el PC le escriba cuando ocurre algo que él encargó (muse-watch).
     "pc.notice": (ALLOW, DENY),
     # Tampoco: es que el dueño pueda responder a los permisos desde el chat cuando no está en el PC.
@@ -49,7 +53,7 @@ MODES = {
 }
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
-    "device.health": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
+    "device.health": ALLOW, "device.presence": ALLOW, "presence.app": DENY, "pc.notice": ALLOW, "chat.approve": DENY,
     "chat.approve.admin": DENY,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
 }

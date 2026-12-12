@@ -78,6 +78,28 @@
                                      Glyph="&#xE777;"
                                      Header="Reinicio pendiente" />
 
+            <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Saber si estás en el PC" />
+            <TextBlock Margin="0,0,0,4"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="Para que Muse no te interrumpa en mal momento: no abre ventanas en medio de una partida y, si no estás, te escribe al chat en vez de preguntar en el PC."
+                       TextWrapping="Wrap" />
+
+            <controls:PermissionCard x:Name="PresenceCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="device.presence"
+                                     Description="Muse puede consultar cuánto hace que no tocas el teclado ni el ratón, si el PC está bloqueado y si tienes algo a pantalla completa. No ve qué estás haciendo."
+                                     Glyph="&#xE77B;"
+                                     Header="Decirle a Muse si estás en el PC" />
+
+            <controls:PermissionCard x:Name="PresenceAppCard"
+                                     Margin="0,8,0,0"
+                                     CanAsk="False"
+                                     Command="presence.app"
+                                     Description="Además, el nombre del programa que tienes delante (por ejemplo, el navegador o un juego). Nunca el título de la ventana: ni la página, ni el documento, ni con quién hablas."
+                                     Glyph="&#xE7B3;"
+                                     Header="Decirle también qué programa tienes delante" />
+
             <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Lo que Muse le ha encargado al PC" />
             <TextBlock Margin="0,0,0,4"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"

@@ -16,6 +16,16 @@ internal static class Strings
         ["Permisos"] = "Permissions",
         ["Vigilancia"] = "Monitoring",
         ["Proyectos"] = "Projects",
+        ["Saber si estás en el PC"] = "Knowing whether you are at the PC",
+        ["Para que Muse no te interrumpa en mal momento: no abre ventanas en medio de una partida y, si no estás, te escribe al chat en vez de preguntar en el PC."] =
+            "So that Muse does not interrupt you at a bad moment: it does not open windows in the middle of a game and, if you are away, it writes to you in the chat instead of asking at the PC.",
+        ["Decirle a Muse si estás en el PC"] = "Tell Muse whether you are at the PC",
+        ["Muse puede consultar cuánto hace que no tocas el teclado ni el ratón, si el PC está bloqueado y si tienes algo a pantalla completa. No ve qué estás haciendo."] =
+            "Muse can check how long since you touched the keyboard or mouse, whether the PC is locked and whether you have something full screen. It does not see what you are doing.",
+        ["Decirle también qué programa tienes delante"] = "Also tell it which program you have in front",
+        ["Además, el nombre del programa que tienes delante (por ejemplo, el navegador o un juego). Nunca el título de la ventana: ni la página, ni el documento, ni con quién hablas."] =
+            "Also the name of the program you have in front (for example, the browser or a game). Never the window title: not the page, not the document, not who you are talking to.",
+        ["Ver si estás en el PC"] = "Check whether you are at the PC",
         ["Las carpetas donde trabajas. Muse las ve y sabe dónde está cada cosa sin que le des la ruta en el chat. No lo encierran ahí ni cambian sus permisos."] =
             "The folders you work in. Muse sees them and knows where everything is without you giving it the path in the chat. They do not confine it there or change its permissions.",
         ["Añadir carpeta…"] = "Add folder…",

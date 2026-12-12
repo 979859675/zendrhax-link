@@ -223,6 +223,11 @@ def _overview(state: State) -> str:
     lines = ["What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
     for name, label in _KINDS:
         lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")
+    presence = state.modes.get("device.presence", modes.ALLOW) == modes.ALLOW
+    lines.append("- Whether the owner is at the PC (device.presence): " + (
+        "turned off by the owner" if not presence else
+        "on, including the name of the program in front" if state.modes.get("presence.app") == modes.ALLOW else
+        "on (here, away, locked or busy with something full screen; not what they are doing)"))
     notices = state.modes.get("pc.notice", modes.ALLOW) == modes.ALLOW
     lines.append("- Messages from this PC to you (muse-watch): " + ("on" if notices else "turned off by the owner"))
     lines.append("")

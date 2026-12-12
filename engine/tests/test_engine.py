@@ -44,7 +44,7 @@ from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
                      senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
-from musewin import app_update, chat_approval, file_backup, long_output, projects  # noqa: E402
+from musewin import app_update, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -146,7 +146,7 @@ class ExecutorTest(unittest.TestCase):
 
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
-        self.assertEqual(sorted(specs), ["device.health", "device.help", "file.backups", "file.edit", "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
+        self.assertEqual(sorted(specs), ["device.health", "device.help", "device.presence", "file.backups", "file.edit", "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 
@@ -205,7 +205,7 @@ class PermissionsTest(unittest.TestCase):
 
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny",
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
 
@@ -242,7 +242,7 @@ class PermissionsTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "pc.notice": "allow", "chat.approve": "deny",
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
@@ -2142,6 +2142,111 @@ class LongOutputTest(unittest.TestCase):
         self.assertEqual(len(asker.asked), 1)
         self.assertFalse(service.run_command("file.write", {"path": str(kept), "data_b64": "", "final": True})["ok"])
         self.assertEqual(len(asker.asked), 2)           # escribir ahí sí se pregunta
+
+
+class FakeReader(presence.Reader):
+    """Lo que diría Windows, puesto a mano."""
+
+    def __init__(self, idle=10.0, locked=False, quns=5, front=("juego.exe", False)) -> None:
+        self.idle, self.is_locked, self.quns, self.front = idle, locked, quns, front
+
+    def idle_s(self): return self.idle
+    def locked(self): return self.is_locked
+    def notification_state(self): return self.quns
+    def foreground(self): return self.front
+
+
+class PresenceTest(unittest.TestCase):
+    """Si el dueño está delante del PC, sin decir con qué salvo que él lo encienda."""
+
+    def state(self, detail: bool = False, **facts) -> dict:
+        result = presence.answer(FakeReader(**facts), detail)
+        self.assertTrue(result["ok"], result)
+        return result["payload"]
+
+    def test_here_away_locked_and_busy(self) -> None:
+        here = self.state()
+        self.assertEqual((here["state"], here["idle_seconds"], here["locked"], here["full_screen"]),
+                         ("here", 10, False, False))
+        self.assertIn("at the PC (keyboard and mouse last touched 10 seconds ago)", here["summary"])
+        away = self.state(idle=presence.AWAY_S + 600)
+        self.assertEqual(away["state"], "away")
+        self.assertIn("15 minutes ago", away["summary"])
+        self.assertIn("chat", away["advice"])
+        self.assertEqual(self.state(idle=presence.AWAY_S - 1)["state"], "here")
+        for facts in ({"locked": True}, {"quns": 1}):
+            locked = self.state(idle=2.0, **facts)
+            self.assertEqual((locked["state"], locked["locked"], locked["full_screen"]), ("locked", True, False))
+        for facts in ({"quns": 2}, {"quns": 3}, {"quns": 4}, {"front": ("juego.exe", True)}):
+            busy = self.state(idle=4000.0, **facts)         # viendo una película: sin tocar nada, pero está
+            self.assertEqual((busy["state"], busy["full_screen"]), ("busy", True), facts)
+            self.assertIn("Do not open windows", busy["advice"])
+        self.assertEqual(self.state(locked=True, quns=3)["state"], "locked")    # bloqueado manda
+
+    def test_what_they_are_doing_is_private_unless_the_owner_turns_it_on(self) -> None:
+        private = self.state(front=("navegador.exe", False))
+        self.assertNotIn("program_in_front", private)
+        self.assertNotIn("navegador", json.dumps(private))
+        self.assertIn("Not shared", private["what_they_are_doing"])
+        shown = self.state(detail=True, front=("navegador.exe", False))
+        self.assertEqual(shown["program_in_front"], "navegador.exe")
+        self.assertIn("never its window title", shown["what_they_are_doing"])
+        self.assertNotIn("program_in_front", self.state(detail=True, locked=True))   # bloqueado: nada delante
+        self.assertNotIn("program_in_front", self.state(detail=True, front=None))
+        # El lector de verdad no tiene por dónde dar el título de la ventana.
+        self.assertNotIn("GetWindowText", Path(presence.__file__).read_text(encoding="utf-8"))
+
+    def test_when_windows_cannot_tell(self) -> None:
+        unknown = presence.answer(FakeReader(idle=None, locked=None, quns=None, front=None), True)
+        self.assertFalse(unknown["ok"])
+        partial = self.state(idle=None, locked=None, quns=None, front=("x.exe", False))
+        self.assertEqual(partial["state"], "here")
+        self.assertNotIn("idle_seconds", partial)
+
+        class Broken(FakeReader):
+            def idle_s(self): raise RuntimeError("no")
+        self.assertFalse(presence.answer(Broken(), False)["ok"])
+
+    def test_the_real_reader_answers_on_this_pc(self) -> None:
+        payload = presence.answer(presence.Reader(), True)["payload"]
+        self.assertIn(payload["state"], ("here", "away", "locked", "busy"))
+        self.assertIsInstance(payload["locked"], bool)
+
+    def test_the_service_answers_without_asking_and_obeys_the_switches(self) -> None:
+        from musewin import pc_help
+        folder = Path(tempfile.mkdtemp(prefix="musewin-presence-"))
+        chosen = Permissions(folder / "permissions.json")
+        asker = Asker(Decision.DENY)
+        service = WindowsService(identity=IDENTITY, executor=WindowsExecutor(), display_name="PC",
+                                 approver=Approver(asker, permissions=chosen),
+                                 activity=ActivityLog(folder / "activity.jsonl"),
+                                 presence_reader=FakeReader(front=("navegador.exe", False)))
+        first = service.run_command("device.presence", {})
+        self.assertTrue(first["ok"], first)
+        self.assertNotIn("program_in_front", first["payload"])         # de fábrica no dice con qué
+        self.assertIn("on (here, away, locked or busy", service.run_command("device.help", {})["payload"]["text"])
+        chosen.set("presence.app", "allow")
+        self.assertEqual(service.run_command("device.presence", {})["payload"]["program_in_front"], "navegador.exe")
+        self.assertIn("including the name of the program in front",
+                      service.run_command("device.help", {})["payload"]["text"])
+        chosen.set("device.presence", "deny")
+        off = service.run_command("device.presence", {})
+        self.assertFalse(off["ok"])
+        self.assertIn("turned off", off["error"])
+        self.assertIn("(device.presence): turned off by the owner", pc_help.answer(
+            {}, pc_help.State(modes=chosen.as_dict()))["payload"]["text"])
+        self.assertEqual(asker.asked, [])                               # nunca se pregunta al dueño
+        entries = [json.loads(line) for line in (folder / "activity.jsonl").read_text(encoding="utf-8").splitlines()]
+        decisions = [entry["decision"] for entry in entries if entry["command"] == "device.presence"]
+        self.assertEqual(decisions, ["auto", "auto", "off"])
+        self.assertNotIn("navegador", (folder / "activity.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual((modes_default("device.presence"), modes_default("presence.app")), ("allow", "deny"))
+        self.assertFalse(chosen.set("presence.app", "ask"))
+
+
+def modes_default(name: str) -> str:
+    from musewin import permissions
+    return permissions.DEFAULTS[name]
 
 
 class ProjectsTest(unittest.TestCase):

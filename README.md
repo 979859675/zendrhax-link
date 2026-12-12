@@ -108,6 +108,7 @@ sustituye lo que depende de Linux:
 | `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
 | `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
 | `projects.py` | No sustituye nada: la lista de carpetas de trabajo del dueño, que Muse ve en `device.help` con sus notas y el estado de git |
+| `presence.py` | No sustituye nada: `device.presence` dice si el dueño está delante del PC, ausente, con la sesión bloqueada u ocupado con algo a pantalla completa |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
 | `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
 
@@ -301,6 +302,31 @@ línea. `file.edit` (también en `text_files.py`) sustituye `old_text` por
   recordar: cada cambio se pregunta.
 - No crea archivos (eso es `file.write`) ni toca binarios o archivos de más
   de 16 MB.
+
+### Si estás en el PC (`device.presence`)
+
+Para que Muse elija cuándo y cómo avisar. La consulta no pregunta al dueño ni
+ejecuta nada, y responde uno de cuatro estados:
+
+- **Está** (`here`): alguien tocó el teclado o el ratón hace menos de 5 minutos.
+- **Ocupado** (`busy`): hay algo a pantalla completa (un juego, una película,
+  una presentación). Muse no debe abrir ventanas, quitar el foco ni usar el
+  ratón: lo deja en el chat o espera.
+- **Ausente** (`away`): 5 minutos o más sin tocar nada. Mejor el chat que una
+  ventana en el PC.
+- **Bloqueado** (`locked`): la sesión está bloqueada.
+
+**Privacidad.** Dice si el dueño está, no con qué. Hay dos interruptores en la
+página Vigilancia:
+
+- "Decirle a Muse si estás en el PC": encendido de fábrica.
+- "Decirle también qué programa tienes delante": **apagado** de fábrica. Aun
+  encendido, solo da el nombre del programa; el título de la ventana (la
+  página, el documento, con quién se habla) no sale nunca, y el registro de
+  Actividad tampoco lo guarda.
+
+Límite: quien deja a Muse ejecutar comandos sin preguntar ya le permite listar
+ventanas por su cuenta; la consulta le dice que no lo haga para curiosear.
 
 ### Proyectos (`projects.py`)
 

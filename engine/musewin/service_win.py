@@ -29,7 +29,7 @@ from musegadget.link_client import acknowledgement
 from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
-from musewin import app_update, caution, file_backup, first_setup, long_output, pc_help, projects
+from musewin import app_update, caution, file_backup, first_setup, long_output, pc_help, presence, projects
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -148,6 +148,7 @@ class WindowsService(Service):
     # Lo que la app cuenta de su versión, para ``device.help`` y el aviso de versión nueva.
     app_update: app_update.AppUpdate | None = None
     projects: projects.Projects | None = None
+    presence_reader: presence.Reader = field(default_factory=presence.Reader)
 
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse: se pregunta primero y se anota siempre. Nunca lanza."""
@@ -157,6 +158,16 @@ class WindowsService(Service):
             if self.activity is not None:
                 self.activity.record(name, params, Decision.AUTO, result,
                                      int((time.monotonic() - started) * 1000))
+            return result
+        if name == presence.COMMAND:    # si el dueño está delante: no lee datos ni cambia nada
+            current = self.approver.modes() if self.approver is not None else dict(modes.DEFAULTS)
+            if current.get(presence.COMMAND, modes.ALLOW) == modes.DENY:
+                decision, result = Decision.OFF, error(_REFUSALS[Decision.OFF])
+            else:
+                decision = Decision.AUTO
+                result = presence.answer(self.presence_reader, current.get(presence.DETAIL) == modes.ALLOW)
+            if self.activity is not None:
+                self.activity.record(name, params, decision, result, int((time.monotonic() - started) * 1000))
             return result
         if name == file_backup.LIST:    # solo enseña las copias de lo que el propio Muse cambió
             result = self.executor.run(name, params, timeout_ms)

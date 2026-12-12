@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
-from musewin import desktop_input, elevated, file_backup, long_output, pc_help, screen, screen_text, text_files
+from musewin import desktop_input, elevated, file_backup, long_output, pc_help, presence, screen, screen_text, text_files
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -299,6 +299,7 @@ COMMAND_SPECS = {
         "description": "PC status: Windows version, uptime, memory, disk, software version.",
     },
     pc_help.COMMAND: pc_help.SPEC,
+    presence.COMMAND: presence.SPEC,
     file_backup.LIST: file_backup.LIST_SPEC,
     file_backup.RESTORE: file_backup.RESTORE_SPEC,
 }

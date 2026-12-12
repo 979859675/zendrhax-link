@@ -135,6 +135,7 @@ public sealed class ActivityEntry
         "file.backups" => Loc.T("Ver las copias de archivos guardadas"),
         "device.health" => Loc.T("Ver el estado del PC"),
         "device.help" => Loc.T("Consultar qué puede hacer en este PC"),
+        "device.presence" => Loc.T("Ver si estás en el PC"),
         "pc.notice" => Loc.T("Aviso del PC a Muse"),
         _ => Command,
     };

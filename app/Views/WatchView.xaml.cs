@@ -24,6 +24,8 @@ public sealed partial class WatchView : UserControl
         {
             card.ModeRequested += OnModeRequested;
         }
+        PresenceCard.ModeRequested += OnPresenceRequested;
+        PresenceAppCard.ModeRequested += OnPresenceRequested;
         WatchesList.ItemsSource = engine.Watches;
         engine.Watches.CollectionChanged += (_, _) => ShowWatchesHint();
         engine.PermissionsChanged += ShowModes;
@@ -35,7 +37,7 @@ public sealed partial class WatchView : UserControl
     /// <summary>Mientras el motor no diga otra cosa: los encargos de Muse permitidos y lo demás apagado.</summary>
     private string Saved(PermissionCard card) =>
         _engine.Permissions.TryGetValue(card.Command, out var mode) ? mode
-        : card.Command == "pc.notice" ? "allow" : "deny";
+        : card.Command is "pc.notice" or "device.presence" ? "allow" : "deny";
 
     private void ShowModes()
     {
@@ -43,6 +45,8 @@ public sealed partial class WatchView : UserControl
         {
             card.Show(Saved(card));
         }
+        PresenceCard.Show(Saved(PresenceCard));
+        PresenceAppCard.Show(Saved(PresenceAppCard));
         ShowAvailability();
     }
 
@@ -56,6 +60,9 @@ public sealed partial class WatchView : UserControl
         {
             card.SetEnabled(ready && (telling || ReferenceEquals(card, NoticeCard)));
         }
+        // Qué programa hay delante solo tiene sentido si Muse puede saber si estás.
+        PresenceCard.SetEnabled(ready);
+        PresenceAppCard.SetEnabled(ready && Saved(PresenceCard) != "deny");
         OfflineBar.IsOpen = !ready;
         // Lo arriesgado se ve sin tener que leer el interruptor.
         ActingBar.IsOpen = telling && Saved(ActCard) == "allow";
@@ -69,6 +76,16 @@ public sealed partial class WatchView : UserControl
         if ((sender as FrameworkElement)?.DataContext is Watch watch)
         {
             _engine.CancelWatch(watch);
+        }
+    }
+
+    private void OnPresenceRequested(PermissionCard card, string mode)
+    {
+        card.Show(mode);
+        _engine.SetPermission(card.Command, mode);
+        if (ReferenceEquals(card, PresenceCard))
+        {
+            PresenceAppCard.SetEnabled(mode != "deny");
         }
     }
 
