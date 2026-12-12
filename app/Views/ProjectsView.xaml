@@ -31,6 +31,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Spacing="2">
                                     <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -51,9 +52,14 @@
                                 </StackPanel>
                                 <Button Grid.Column="1"
                                         VerticalAlignment="Center"
+                                        Click="OnOpen"
+                                        Content="{x:Bind OpenLabel}"
+                                        IsEnabled="{x:Bind CanOpen}" />
+                                <Button Grid.Column="2"
+                                        VerticalAlignment="Center"
                                         Click="OnEdit"
                                         Content="{x:Bind EditLabel}" />
-                                <Button Grid.Column="2"
+                                <Button Grid.Column="3"
                                         VerticalAlignment="Center"
                                         Click="OnRemove"
                                         Content="{x:Bind RemoveLabel}" />

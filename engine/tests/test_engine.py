@@ -472,6 +472,28 @@ class ServiceTest(unittest.TestCase):
         entry = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
         self.assertEqual((entry["command"], entry["decision"], entry["ok"]), ("device.help", "auto", True))
 
+    def test_help_has_recipes_that_were_tried(self) -> None:
+        from musewin import pc_help
+        answer = pc_help.answer({"topic": "recipes"}, pc_help.State())
+        self.assertTrue(answer["ok"])
+        text = answer["payload"]["text"]
+        for part in ("git -C 'C:\\path' status --short --branch", "muse-session run 'python -m http.server 8000",
+                     "--headless --disable-gpu --dump-dom", "@(Get-NetTCPConnection -LocalPort 8000 -State Listen",
+                     "Start-Process 'C:\\path\\file.pdf'", "check `device.presence` first",
+                     "Get-FileHash 'C:\\path\\file.zip' -Algorithm SHA256", "Expand-Archive", "Compress-Archive",
+                     "only when the owner asks", "Tell the\nowner before you run a program you downloaded"):
+            self.assertIn(part, text)
+        self.assertNotIn("Users\\", text)                              # ninguna ruta de un PC concreto
+        self.assertLess(len(text.encode("utf-8")), 6000)
+        self.assertIn("recipes", pc_help.SPEC["optional"]["topic"]["description"])
+        self.assertIn("topic `recipes`", pc_help.answer({}, pc_help.State())["payload"]["text"])
+        # Cada línea de comando cierra sus comillas y llaves: una receta rota no se puede copiar.
+        for line in text.splitlines():
+            if line.startswith("  "):
+                self.assertEqual(line.count("'") % 2, 0, line)
+                self.assertEqual(line.count("{"), line.count("}"), line)
+                self.assertEqual(line.count("("), line.count(")"), line)
+
     def test_help_topics_and_where_approvals_are_answered(self) -> None:
         from musewin import pc_help
         for topic in pc_help.TOPICS:

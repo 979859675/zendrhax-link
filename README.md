@@ -356,6 +356,7 @@ Muse llega al PC «desde fuera»: el dueño tenía que darle la ruta en el chat
 cada vez. La página **Proyectos** de la app guarda las carpetas de trabajo,
 cada una con un nombre y una nota corta.
 
+- **Abrir:** cada proyecto tiene un botón que abre su carpeta en el Explorador.
 - **Muse las ve en su ayuda:** `device.help` lista nombre y ruta, y el tema
   `projects` añade la nota del dueño, el archivo de notas y el estado de git
   (rama y cuántos cambios hay sin confirmar).
@@ -512,7 +513,8 @@ en un comando aparte, sin tope, al que apuntan la guía y la descripción de
   y la lista de temas.
 - Con `topic` devuelve instrucciones: `approvals`, `clipboard`, `status`
   (ventanas abiertas, memoria, memoria gráfica por programa, discos),
-  `files`, `screen`, `sessions`, `watch`, `admin` y `limits`.
+  `files`, `projects`, `screen`, `sessions`, `watch`, `recipes`, `admin` y
+  `limits`.
 - Nunca pregunta al dueño ni ejecuta nada en el PC: solo lee los ajustes de
   la app. Queda anotado en Actividad.
 - Es una consulta, no un aviso: si el dueño cambia un permiso, Muse lo ve la
@@ -522,6 +524,16 @@ El portapapeles y el estado detallado del PC no son comandos propios: Muse
 los alcanza con `system.run` (`Get-Clipboard`, `Set-Clipboard`, `Get-Process`,
 contadores de GPU), con el permiso de ejecutar comandos, y la ayuda le dice
 cómo. Leer el portapapeles está probado; escribirlo, no.
+
+El tema `recipes` son comandos de PowerShell para lo que Muse hacía
+improvisando: mirar el estado de git antes de editar, arrancar un sitio web
+local y comprobar que responde (también el texto ya pintado por sus scripts,
+con Edge sin ventana), ver qué programa ocupa un puerto, qué herramientas hay
+instaladas, abrir un archivo o una carpeta en la pantalla del dueño, descargar
+y comprobar la huella, comprimir y descomprimir, y ver qué ocupa espacio. Solo
+entran líneas ejecutadas antes por la vía de Muse (`system.run`) en un PC con
+Windows 11 y PowerShell 7; una prueba automática comprueba que cada línea
+cierra sus comillas y llaves.
 
 El tema `files` explica además cómo mover archivos entre la máquina de Muse y
 el PC, porque el SDK no da un canal de archivo entero: `file.write` y

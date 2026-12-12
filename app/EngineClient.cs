@@ -305,6 +305,10 @@ public sealed class Project
     public Microsoft.UI.Xaml.Visibility NoteVisibility =>
         Note.Length > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
+    public string OpenLabel => Loc.T("Abrir");
+
+    public bool CanOpen => !Missing;
+
     public string EditLabel => Loc.T("Cambiar");
 
     public string RemoveLabel => Loc.T("Quitar");

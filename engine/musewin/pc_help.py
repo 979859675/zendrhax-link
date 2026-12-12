@@ -31,7 +31,7 @@ SPEC = {
     "required": {},
     "optional": {
         "topic": {"type": "string", "description": (
-            "One of: approvals, clipboard, status, files, projects, screen, sessions, watch, admin, limits.")},
+            "One of: approvals, clipboard, status, files, projects, screen, sessions, watch, recipes, admin, limits.")},
     },
 }
 
@@ -196,6 +196,54 @@ watches some things by itself (disk space, crashes, downloads, pending restart) 
 you, if the owner turned that on. These messages only tell you; what to do is still decided
 with the owner unless they said otherwise.
 """,
+    "recipes": """\
+Things PowerShell already does well on this PC. Every line here was tried on a Windows PC
+through `system.run` (PowerShell 7). Put several lines in one command to get it all in one call.
+
+Before you edit a project (git):
+- What is uncommitted, and the branch:   git -C 'C:\\path' status --short --branch
+- The last commits:                      git -C 'C:\\path' log --oneline -5
+- What you changed, after editing:       git -C 'C:\\path' diff --stat        (the lines: git -C 'C:\\path' diff)
+Look before you edit, so you can tell your changes from the owner's. Commit, stash, reset or
+push only when the owner asks.
+
+Try a local website:
+- Start its server as a job that keeps running. Use the project's own command; this one serves a folder:
+  muse-session run 'python -m http.server 8000 --bind 127.0.0.1' -Name web -Cwd 'C:\\path\\site'
+- Wait until it answers:
+  $r = $null; foreach ($i in 1..30) { try { $r = Invoke-WebRequest 'http://127.0.0.1:8000/' -UseBasicParsing -TimeoutSec 2; break } catch { Start-Sleep 1 } }; if ($r) { "$($r.StatusCode), $($r.Content.Length) bytes" } else { 'no answer' }
+- The status of any address (200, 404...):
+  try { (Invoke-WebRequest 'http://127.0.0.1:8000/page' -UseBasicParsing).StatusCode } catch { $_.Exception.Response.StatusCode.value__ }
+- The page as the browser leaves it once its scripts have run, as text and without opening a window:
+  & "${env:ProgramFiles(x86)}\\Microsoft\\Edge\\Application\\msedge.exe" --headless --disable-gpu --dump-dom 'http://127.0.0.1:8000/' 2>$null | Out-String
+- A picture of the page into a file, for the owner (you cannot look at a file):
+  & "${env:ProgramFiles(x86)}\\Microsoft\\Edge\\Application\\msedge.exe" --headless --disable-gpu --window-size=1280,800 --screenshot='C:\\path\\page.png' 'http://127.0.0.1:8000/' 2>$null | Out-Null
+- What the server printed:  muse-session read web        When you finish:  muse-session stop web
+
+Ports and tools:
+- Which program is listening on a port (nothing printed means the port is free):
+  @(Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) | ForEach-Object { Get-Process -Id $_.OwningProcess } | Select-Object Id, ProcessName, Path
+- Which tools are installed, and their versions:
+  Get-Command git, node, npm, python, dotnet -ErrorAction SilentlyContinue | Select-Object Name, Version, Source
+
+Open something on the owner's screen:
+- A file with its own program, or a folder:   Start-Process 'C:\\path\\file.pdf'      Start-Process 'C:\\path\\folder'
+It opens a window in front of the owner: check `device.presence` first, and not while they are busy.
+
+Bring a file from the internet, and archives:
+- Download it:   Invoke-WebRequest 'https://example.com/file.zip' -OutFile 'C:\\path\\file.zip'
+- Its SHA-256, to compare with the one the site publishes:   (Get-FileHash 'C:\\path\\file.zip' -Algorithm SHA256).Hash
+- Unpack:   Expand-Archive 'C:\\path\\file.zip' -DestinationPath 'C:\\path\\folder'
+- Pack:     Compress-Archive -Path 'C:\\path\\folder\\*' -DestinationPath 'C:\\path\\out.zip'
+Download only what the task needs, from the site the owner named or the project's own. Tell the
+owner before you run a program you downloaded.
+
+What takes up space:
+- The biggest files under a folder:
+  Get-ChildItem 'C:\\path' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending | Select-Object -First 15 @{n='MB';e={[math]::Round($_.Length/1MB,1)}}, FullName
+- The size of each folder inside one:
+  Get-ChildItem 'C:\\path' -Directory | ForEach-Object { [pscustomobject]@{ MB = [int]((Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum/1MB); Folder = $_.Name } } | Sort-Object MB -Descending
+""",
     "admin": """\
 `system.admin` runs one PowerShell command as administrator. It is off unless the owner turned
 it on; they approve every use in the app and then in Windows' own prompt, at the PC, so expect
@@ -272,6 +320,8 @@ def _overview(state: State) -> str:
         "`muse-watch list` what you asked this PC to watch (both inside `system.run`).",
         "The clipboard, open windows, graphics memory and anything else PowerShell can reach are available "
         "through `system.run`: see topics `clipboard` and `status`.",
+        "Commands that were tried on a PC like this one (git before editing, testing a local website, ports, "
+        "downloads and archives, what takes up space): topic `recipes`.",
         "Not possible from this PC: attaching a file to the chat (only pictures), or acting while the app is closed.",
         "",
         "Topics (`device.help` with `topic`): " + ", ".join(TOPICS) + ".",

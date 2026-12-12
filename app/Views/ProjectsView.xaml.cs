@@ -80,6 +80,31 @@ public sealed partial class ProjectsView : UserControl
         }
     }
 
+    /// <summary>Abre la carpeta del proyecto en el Explorador.</summary>
+    private void OnOpen(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not Project project)
+        {
+            return;
+        }
+        ProblemBar.IsOpen = false;
+        try
+        {
+            if (!System.IO.Directory.Exists(project.Path))
+            {
+                throw new System.IO.DirectoryNotFoundException(project.Path);
+            }
+            // El Explorador, con la ruta como argumento aparte: nunca se ejecuta lo que haya dentro.
+            System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { project.Path } });
+        }
+        catch (Exception)
+        {
+            ProblemBar.Message = Loc.T("No se pudo abrir esa carpeta: ya no está en ese sitio.");
+            ProblemBar.IsOpen = true;
+        }
+    }
+
     private async void OnEdit(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not Project project)
