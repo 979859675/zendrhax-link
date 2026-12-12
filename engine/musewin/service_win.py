@@ -28,7 +28,7 @@ from musegadget.link_client import acknowledgement
 from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
-from musewin import first_setup
+from musewin import caution, first_setup
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -141,6 +141,8 @@ class WindowsService(Service):
     live: object | None = None
     # Las preguntas de permiso que también se hacen en el chat (``chat_approval``), si la app está.
     chat_approvals: ChatApprovals | None = None
+    # Si ya se le dijo a Muse, en este arranque, que sin preguntas el único filtro es él.
+    reminded: bool = False
 
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse: se pregunta primero y se anota siempre. Nunca lanza."""
@@ -156,6 +158,8 @@ class WindowsService(Service):
                 decision = self.approver.check(name, params)
             if decision.allowed:
                 result = self.executor.run(name, params, timeout_ms)
+                if decision in (Decision.AUTO, Decision.RULE):
+                    self._remind(name, params, result)
             else:
                 log.info("%s not run: %s", name, decision.value)
                 result = error(_REFUSALS[decision] + (_ADMIN_IN_CHAT if (
@@ -167,6 +171,16 @@ class WindowsService(Service):
             self.activity.record(name, params, decision, result,
                                  int((time.monotonic() - started) * 1000))
         return result
+
+    def _remind(self, name: str, params: dict, result: dict) -> None:
+        """Nadie vio este comando antes de ejecutarse: se lo recuerda a Muse en el resultado."""
+        payload = result.get("payload") if isinstance(result, dict) else None
+        if not result.get("ok") or not isinstance(payload, dict):
+            return
+        text = caution.note(name, params, first=not self.reminded)
+        if text:
+            payload["owner_note"] = text
+            self.reminded = self.reminded or name in caution.ACTING
 
     async def serve(self, session, vm: dict, stop: asyncio.Event):
         self._status("connecting")

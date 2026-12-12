@@ -102,6 +102,7 @@ sustituye lo que depende de Linux:
 | `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep` y `file.edit`: leer, buscar y cambiar archivos como un agente de código |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
+| `caution.py` | No sustituye nada: lo que el PC le recuerda a Muse cuando un comando se ejecuta sin que el dueño lo vea |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
 | `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
 
@@ -114,6 +115,22 @@ minutos, no se ejecuta. Aprobar el primer trozo de un archivo cubre los
 siguientes del mismo archivo durante 10 minutos. "Permitir siempre" guarda una
 regla para ese comando exacto en esa carpeta, o para leer ese archivo; guardar
 archivos no admite reglas.
+
+Sin preguntar no significa sin criterio: cuando un comando se ejecuta sin que
+el dueño lo vea (permiso en "sin preguntar" o regla de "permitir siempre"),
+el único filtro es Muse, y la app se lo dice (`caution.py`). No frena ni
+pregunta nada:
+
+- La guía del dispositivo le pide medir las consecuencias de lo que no tiene
+  vuelta atrás (borrar, sobrescribir, desinstalar, ajustes del sistema),
+  preferir el camino reversible, preguntar en el chat si duda y contar después
+  lo que cambió.
+- El primer comando sin revisar de cada arranque devuelve esa misma
+  instrucción junto a su resultado (`owner_note`).
+- Un comando que parece difícil de deshacer (`Remove-Item`, `winget
+  uninstall`, `git reset --hard`, `reg delete`...) devuelve además el aviso de
+  contarle al dueño lo que cambió. Es una pista por el texto del comando, no
+  un filtro: no detecta todo ni impide nada.
 
 En `%LOCALAPPDATA%` + `MuseWindows` quedan `permissions.json`,
 `always-allow.json` y `activity.jsonl` (cada comando y cómo acabó).

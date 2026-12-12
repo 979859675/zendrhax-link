@@ -95,7 +95,8 @@ COMMAND_SPECS = {
         **base.COMMAND_SPECS["system.run"],
         "description": (
             "Run a PowerShell command on this Windows PC and return its stdout, "
-            "stderr and exit code. The owner approves it on the PC first. Output "
+            "stderr and exit code. The owner approves it first, unless they turned "
+            "asking off. Output "
             "over 96 KiB per stream is truncated. Each call is a fresh shell; "
             "`muse-session help` shows how to keep one open, run background "
             "jobs, answer prompts and use a real terminal for full-screen "

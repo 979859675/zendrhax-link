@@ -408,6 +408,40 @@ class ServiceTest(unittest.TestCase):
         entry = json.loads(log.read_text(encoding="utf-8"))
         self.assertEqual((entry["command"], entry["decision"], entry["ok"]), ("system.run", "allow", True))
 
+    def test_a_command_nobody_saw_reminds_muse_to_weigh_it(self) -> None:
+        from musewin import caution
+        log = Path(tempfile.mkdtemp()) / "activity.jsonl"
+        free = Permissions(Path(tempfile.mkdtemp()) / "permissions.json")
+        free.set("system.run", "allow")
+        service, executor = self.service(Asker(), log)
+        service.approver = Approver(Asker(), permissions=free)
+        first = service.run_command("system.run", {"command": "Write-Output hola"})
+        self.assertEqual(first["payload"]["owner_note"], caution.ONLY_CHECK)   # una vez
+        second = service.run_command("system.run", {"command": "Write-Output adios"})
+        self.assertNotIn("owner_note", second["payload"])
+        drastic = service.run_command("system.run", {"command": "Write-Output 'Remove-Item'"})
+        self.assertEqual(drastic["payload"]["owner_note"], caution.HARD_TO_UNDO)
+        self.assertEqual(len(executor.ran), 3)                                  # nada se frena
+
+    def test_a_command_the_owner_approved_carries_no_reminder(self) -> None:
+        log = Path(tempfile.mkdtemp()) / "activity.jsonl"
+        service, _ = self.service(Asker(), log)
+        result = service.run_command("system.run", {"command": "Write-Output 'Remove-Item'"})
+        self.assertNotIn("owner_note", result["payload"])
+
+    def test_what_counts_as_hard_to_undo(self) -> None:
+        from musewin import caution
+        for command in ("rm -r build", "del /s *.log", "winget uninstall Foo", "git reset --hard HEAD~1",
+                        "git push origin main --force", "reg delete HKCU\\Software\\X /f",
+                        "Stop-Process -Name code", "muse-session send b 'Remove-Item out -Recurse'",
+                        "format D: /q", "msiexec /qn /x {GUID}"):
+            self.assertTrue(caution.hard_to_undo("system.run", {"command": command}), command)
+        for command in ("Get-ChildItem", "git status", "npm test", "Write-Output 'information'",
+                        "Get-Content model.txt", "git push origin main", "Format-Table Name"):
+            self.assertFalse(caution.hard_to_undo("system.run", {"command": command}), command)
+        self.assertFalse(caution.hard_to_undo("file.write", {"path": "C:\\x"}))
+        self.assertIn("only check", windows_guide())
+
     def test_registers_with_muse_and_runs_an_approved_command(self) -> None:
         from test_link_client import FakeVm, Pipe
 
