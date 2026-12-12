@@ -425,7 +425,7 @@ def ask_with_dialog(request: Request) -> Decision:
         ctypes.c_uint, ctypes.c_ushort, ctypes.c_ulong,
     ]
     answer = user32.MessageBoxTimeoutW(
-        None, text, "Muse para Windows",
+        None, text, "Zendrhax Link",
         MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST,
         0, ASK_TIMEOUT_S * 1000,
     )

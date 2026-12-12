@@ -1,9 +1,9 @@
-# Monta el instalador de Muse para Windows: la app, su motor y un Python propio,
+# Monta el instalador de Zendrhax Link: la app, su motor y un Python propio,
 # todo en un solo .exe. No descarga nada: usa lo que ya hay en este PC.
 #
 #   powershell -ExecutionPolicy Bypass -File installer\build.ps1
 #
-# Resultado: dist\MuseWindows-Setup-<version>.exe
+# Resultado: dist\ZendrhaxLink-Setup-<version>.exe
 param(
     [switch]$SkipInstaller  # solo prepara build\stage, sin compilar el instalador
 )
@@ -30,7 +30,7 @@ function Copy-Tree($from, $to, [string[]]$skipDirs = @(), [string[]]$skipFiles =
 # --- Versión: los dos primeros números, del proyecto; el tercero, uno más por commit ---
 # Con cambios sin confirmar cuenta el commit que está por venir: así lo que se prueba hoy
 # y lo que se confirme después llevan el mismo número. Sin git queda la del proyecto.
-[xml]$project = Get-Content (Join-Path $root 'app\MuseWindows.csproj')
+[xml]$project = Get-Content (Join-Path $root 'app\ZendrhaxLink.csproj')
 $version = @($project.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
 if (-not $version) { throw 'El proyecto de la app no tiene <Version>.' }
 $before = $ErrorActionPreference
@@ -46,7 +46,7 @@ try {
     $ErrorActionPreference = $before
     $global:LASTEXITCODE = 0
 }
-Step "Muse para Windows $version"
+Step "Zendrhax Link $version"
 
 # --- Python del que se copia: el que creó el entorno del motor --------------
 $home_line = Get-Content (Join-Path $venv 'pyvenv.cfg') | Where-Object { $_ -match '^home\s*=\s*(.+)$' }
@@ -64,8 +64,8 @@ Step 'Publicando la app'
 if ($LASTEXITCODE -ne 0) { throw 'Falló dotnet publish.' }
 Get-ChildItem $stage -Filter *.pdb -Recurse | Remove-Item -Force
 # Las pantallas van dentro de este archivo: sin él la app instalada no abre.
-if (-not (Test-Path (Join-Path $stage 'MuseWindows.pri')) -and -not (Test-Path (Join-Path $stage 'resources.pri'))) {
-    throw 'La app publicada no trae sus pantallas (falta MuseWindows.pri).'
+if (-not (Test-Path (Join-Path $stage 'ZendrhaxLink.pri')) -and -not (Test-Path (Join-Path $stage 'resources.pri'))) {
+    throw 'La app publicada no trae sus pantallas (falta ZendrhaxLink.pri).'
 }
 
 # --- 2. Python, sin lo que el motor no usa ----------------------------------
@@ -102,8 +102,8 @@ $sdk = 'vendor\muse-gadget-sdk'
 Copy-Tree (Join-Path $root "$sdk\linux\src") (Join-Path $stage "$sdk\linux\src") -skipDirs '__pycache__', '*.egg-info' -skipFiles '*.pyc'
 Get-ChildItem (Join-Path $root $sdk) -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|README)' } |
     Copy-Item -Destination (Join-Path $stage $sdk)
-# La licencia de la app y su aviso van con ella.
-Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'NOTICE') -Destination $stage
+# La licencia de la app, su aviso y los avisos de terceros van con ella.
+Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'NOTICE'), (Join-Path $root 'THIRD-PARTY-NOTICES.md') -Destination $stage
 
 # --- 4. Nada privado dentro del paquete -------------------------------------
 $private = Get-ChildItem $stage -Recurse -File | Where-Object {
@@ -138,7 +138,7 @@ $iscc = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Falta Inno Setup 6 (https://jrsoftware.org/isinfo.php).' }
 Step 'Compilando el instalador'
-& $iscc /Qp "/DAppVersion=$version" "/DStage=$stage" "/DOutput=$dist" (Join-Path $PSScriptRoot 'MuseWindows.iss')
+& $iscc /Qp "/DAppVersion=$version" "/DStage=$stage" "/DOutput=$dist" (Join-Path $PSScriptRoot 'ZendrhaxLink.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Falló Inno Setup.' }
-$setup = Get-Item (Join-Path $dist "MuseWindows-Setup-$version.exe")
+$setup = Get-Item (Join-Path $dist "ZendrhaxLink-Setup-$version.exe")
 Step ("Instalador: {0} ({1:N0} MB)" -f $setup.FullName, ($setup.Length / 1MB))

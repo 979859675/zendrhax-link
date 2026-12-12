@@ -6,7 +6,11 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <WindowsSdkPackageVersion>10.0.22621.57</WindowsSdkPackageVersion>
     <RootNamespace>MuseWindows</RootNamespace>
-    <AssemblyName>MuseWindows</AssemblyName>
+    <AssemblyName>ZendrhaxLink</AssemblyName>
+    <!-- Lo que Windows enseña como nombre del programa (Administrador de tareas, propiedades del .exe). -->
+    <Product>Zendrhax Link</Product>
+    <AssemblyTitle>Zendrhax Link</AssemblyTitle>
+    <Company>Zendrhax</Company>
     <Platforms>x64</Platforms>
     <Platform>x64</Platform>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

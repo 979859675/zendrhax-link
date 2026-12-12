@@ -1,4 +1,7 @@
-# Muse para Windows
+# Zendrhax Link
+
+> App de la comunidad para Muse. No la hace, respalda ni mantiene Meta.
+> Antes se llamaba "Muse para Windows".
 
 App de escritorio que convierte este PC en un dispositivo de Muse. Le hablas a
 Muse como siempre, desde el móvil o desde la propia app, y Muse trabaja en el
@@ -16,6 +19,22 @@ lo que hace queda en Actividad.
 
 No reemplaza a Muse: Muse sigue siendo el agente. Esta app solo le da las
 herramientas del PC.
+
+## Antes de instalarla
+
+Esta app deja que una IA use tu PC: ejecutar comandos, cambiar archivos, ver
+la pantalla y manejar el ratón y el teclado, incluso como administrador si lo
+activas.
+
+- De fábrica, ejecutar comandos, leer o cambiar archivos y ver la pantalla
+  piden permiso cada vez; administrador, ratón y teclado, las aprobaciones
+  por chat y la vigilancia vienen desactivados. Cada permiso que pongas en
+  "sin preguntar" es decisión tuya.
+- Los [términos de Muse](https://muse.ai/terms) piden supervisión humana: no
+  dejes que borre datos o cambie la configuración del sistema sin revisarlo.
+- Lo que Muse haga en tu PC es responsabilidad tuya. La app se entrega tal
+  cual, sin garantía (ver [LICENSE](LICENSE)).
+- Usa tu propio token y no lo compartas: es una credencial de tu cuenta.
 
 ## Cómo funciona
 
@@ -487,7 +506,7 @@ WinUI 3 sin empaquetar, con el Windows App SDK incluido. Compilar y abrir:
 
 ```powershell
 dotnet build app -c Debug
-app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\MuseWindows.exe
+app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 ```
 
 - Lanza el motor (`engine\.venv\Scripts\python.exe -m musewin serve`) y lo
@@ -558,16 +577,21 @@ la instalada.
 
     powershell -ExecutionPolicy Bypass -File installer/build.ps1
 
-Deja `dist/MuseWindows-Setup-<versión>.exe` (unos 70 MB). La versión es `0.1.N`: los dos
-primeros números salen de `app/MuseWindows.csproj` y `N` es el número de commits (uno más si hay
+Deja `dist/ZendrhaxLink-Setup-<versión>.exe` (unos 70 MB). La versión es `0.1.N`: los dos
+primeros números salen de `app/ZendrhaxLink.csproj` y `N` es el número de commits (uno más si hay
 cambios sin confirmar). Configuración enseña además cuándo se compiló. No descarga nada:
 publica la app con .NET incluido, copia el Python con el que se creó
 `engine/.venv` (sin pip, pruebas ni Tk), las bibliotecas que el motor usa, el
 motor y el SDK oficial, comprueba que el motor arranca con ese Python y
-compila `MuseWindows.iss` con Inno Setup 6.
+compila `ZendrhaxLink.iss` con Inno Setup 6.
 
 - Se instala para el usuario actual, sin administrador, en la carpeta
-  `Programs/MuseWindows` de `%LOCALAPPDATA%`. Instalar encima actualiza.
+  `Programs/ZendrhaxLink` de `%LOCALAPPDATA%`. Instalar encima actualiza; una
+  instalación hecha con el nombre anterior sigue en `Programs/MuseWindows` y
+  el instalador le quita el ejecutable y los accesos directos viejos.
+- La carpeta de datos se sigue llamando `MuseWindows`, para no perder la
+  vinculación ni los permisos al actualizar.
+- Lleva `LICENSE`, `NOTICE` y `THIRD-PARTY-NOTICES.md`.
 - Cierra la app si está abierta, crea el acceso del menú Inicio y, si se
   marca, el del escritorio y el inicio con Windows.
 - El paquete no lleva credenciales ni datos: la vinculación, los permisos y
@@ -734,16 +758,39 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   credencial: no se guarda en el repositorio.
 - La app de Muse en el móvil, para emparejar.
 
+## Privacidad
+
+- La app no tiene servidores propios ni telemetría: no envía nada a Zendrhax
+  ni a terceros. Habla con Muse (Meta) por el SDK oficial y muestra la web de
+  muse.ai sin modificarla.
+- A Muse le llega lo que tú permites: la salida de los comandos, el contenido
+  de los archivos que lee, las capturas o el texto de las ventanas y los
+  avisos del PC que actives. Lo que Meta hace con ello lo rigen sus
+  [términos](https://muse.ai/terms) y su [privacidad](https://muse.ai/privacy).
+- Del chat, la app lee los mensajes de Muse para avisarte con una
+  notificación de Windows y, si lo activas, tus respuestas para tomarlas como
+  aprobación. No guarda el texto de la conversación.
+- En tu PC quedan, en la carpeta de datos: el token y la vinculación, tus
+  permisos y ajustes, el historial de Actividad (qué se hizo, cuándo y con
+  qué resultado), los registros técnicos y la sesión de muse.ai. El token no
+  va cifrado aparte: lo protege tu usuario de Windows.
+- El asistente de vinculación descarga WSL, Ubuntu y usbipd-win de sus
+  sitios oficiales, solo cuando tú lo pides.
+- Al desinstalar puedes borrar la carpeta de datos.
+
 ## Límites
 
 - El token SDK es para uso personal y no comercial, según los
   [términos del Gadget SDK](https://gadgets.muse.ai/sdk-terms).
 - El SDK no tiene soporte de Meta y puede cambiar o dejar de funcionar sin aviso.
+- Por esos términos la app es gratuita: no se vende, no lleva anuncios ni se
+  publica en tiendas, y nunca incluye un token.
 - Muse actúa con los permisos de tu usuario de Windows.
 
 ## Licencia
 
-Hecho por Zendrhax. [Apache 2.0](LICENSE); ver también [NOTICE](NOTICE).
+Hecho por Zendrhax. [Apache 2.0](LICENSE); ver también [NOTICE](NOTICE) y los
+[avisos de terceros](THIRD-PARTY-NOTICES.md).
 
 - Incluye el Muse Gadget SDK de Meta (`vendor/`, sin modificar), también
   Apache 2.0, con su propia licencia.

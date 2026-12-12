@@ -19,7 +19,7 @@
 <body>
 
 <h1>Vincular este PC con Muse</h1>
-<p class="nota">Se hace una sola vez por PC. Después, Muse para Windows funciona sola.</p>
+<p class="nota">Se hace una sola vez por PC. Después, Zendrhax Link funciona sola.</p>
 
 <p class="nota"><strong>La app ya lo hace por ti:</strong> en «Primeros pasos», el asistente da estos
 mismos pasos con un botón. Esta guía es para hacerlo a mano si el asistente no puede con tu PC.</p>
@@ -46,7 +46,7 @@ adaptador Bluetooth.</p>
 
 <h2>Qué necesitas</h2>
 <ul>
-  <li>El token ya guardado en Muse para Windows (paso 1 de «Primeros pasos»).</li>
+  <li>El token ya guardado en Zendrhax Link (paso 1 de «Primeros pasos»).</li>
   <li>La app de Muse en el móvil, con la sesión de tu cuenta iniciada.</li>
   <li>WSL con Ubuntu. Si no lo tienes, en una terminal de administrador: <code>wsl --install -d Ubuntu-24.04</code>
       (puede pedir reiniciar).</li>
@@ -70,7 +70,7 @@ adaptador Bluetooth.</p>
     La primera vez instala lo necesario:
     <pre>apt update &amp;&amp; apt install -y bluez python3 python3-dbus python3-gi python3-cryptography curl ca-certificates</pre>
     Después, cambiando <code>TU_USUARIO</code> por tu usuario de Windows:
-    <pre>cd "/mnt/c/Users/TU_USUARIO/AppData/Local/Programs/MuseWindows/engine/tools/wsl"
+    <pre>cd "/mnt/c/Users/TU_USUARIO/AppData/Local/Programs/ZendrhaxLink/engine/tools/wsl"
 sh setup-bluetooth.sh</pre>
     <span class="nota">Ese script está preparado para adaptadores Realtek RTL8852. Con otro adaptador
     puede hacer falta otro firmware, o ninguno; lo importante es que al final diga
@@ -87,7 +87,7 @@ sh setup-bluetooth.sh</pre>
   <li><strong>Devuelve el Bluetooth a Windows:</strong>
     <pre>usbipd detach --busid 1-14</pre></li>
 
-  <li><strong>Vuelve a Muse para Windows</strong> y pulsa «Ya lo hice, comprobar» en «Primeros pasos».</li>
+  <li><strong>Vuelve a Zendrhax Link</strong> y pulsa «Ya lo hice, comprobar» en «Primeros pasos».</li>
 </ol>
 
 <h2>Problemas conocidos con el Bluetooth</h2>
@@ -112,12 +112,12 @@ sh setup-bluetooth.sh</pre>
       el código 43): apaga el equipo, corta la corriente un minuto y enciende.</li>
   <li><strong>El móvil no ve el dispositivo:</strong> acerca el móvil, comprueba que su Bluetooth está
       encendido y que «Allow community devices» está activado.</li>
-  <li><strong>«Falta sdk_token»:</strong> guarda antes el token en Muse para Windows.</li>
+  <li><strong>«Falta sdk_token»:</strong> guarda antes el token en Zendrhax Link.</li>
   <li><strong>Quieres vincular de nuevo un PC ya vinculado:</strong> añade <code>--force</code> al final de
       la orden del paso 5.</li>
 </ul>
 
-<p class="nota">Muse para Windows es una app de la comunidad; no es un producto oficial de Meta.</p>
+<p class="nota">Zendrhax Link es una app de la comunidad para Muse; no es un producto oficial de Meta.</p>
 
 </body>
 </html>

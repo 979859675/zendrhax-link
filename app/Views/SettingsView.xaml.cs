@@ -39,7 +39,7 @@ public sealed partial class SettingsView : UserControl
         {
             version = Loc.T("{0} (compilada el {1})", version, Loc.DayAndTime(when));
         }
-        VersionText.Text = Loc.T("Muse para Windows {0}. App de la comunidad; no es un producto oficial de Meta.",
+        VersionText.Text = Loc.T("Zendrhax Link {0}. App de la comunidad para Muse; no es un producto oficial de Meta.",
             version) + "\n" + Loc.T("Hecho por Zendrhax.");
         engine.StatusChanged += ShowConnection;
         engine.SetupChanged += ShowConnection;
@@ -56,7 +56,7 @@ public sealed partial class SettingsView : UserControl
             LinkState.NotPaired => Loc.T(
                 "Este PC todavía no está vinculado a tu cuenta de Muse. Abre «Token y vinculación» para ver cómo se hace."),
             LinkState.EngineMissing => Loc.T(
-                "Falta una parte de la aplicación (el motor). Vuelve a instalar Muse para Windows."),
+                "Falta una parte de la aplicación (el motor). Vuelve a instalar Zendrhax Link."),
             _ => "",
         };
         HelpBar.Message = help;

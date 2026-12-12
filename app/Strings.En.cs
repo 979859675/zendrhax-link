@@ -10,7 +10,7 @@ internal static class Strings
     public static readonly Dictionary<string, string> English = new()
     {
         // --- Ventana principal y bandeja ---
-        ["Muse para Windows"] = "Muse for Windows",
+        ["Zendrhax Link"] = "Zendrhax Link",
         ["Primeros pasos"] = "Getting started",
         ["Actividad"] = "Activity",
         ["Permisos"] = "Permissions",
@@ -22,8 +22,8 @@ internal static class Strings
         ["Podrás cambiar esto en cuanto la app termine de arrancar."] = "You can change this as soon as the app finishes starting.",
         ["Recargar Muse"] = "Reload Muse",
         ["Configuración"] = "Settings",
-        ["Abrir Muse"] = "Open Muse",
-        ["Cerrar Muse"] = "Quit Muse",
+        ["Abrir Zendrhax Link"] = "Open Zendrhax Link",
+        ["Cerrar Zendrhax Link"] = "Quit Zendrhax Link",
 
         // --- Estado de la conexión ---
         ["Iniciando…"] = "Starting…",
@@ -325,20 +325,20 @@ internal static class Strings
         ["Cancelar"] = "Cancel",
         ["Este PC todavía no está vinculado a tu cuenta de Muse. Abre «Token y vinculación» para ver cómo se hace."] =
             "This PC is not paired with your Muse account yet. Open “Token and pairing” to see how.",
-        ["Falta una parte de la aplicación (el motor). Vuelve a instalar Muse para Windows."] =
-            "A part of the app (the engine) is missing. Install Muse for Windows again.",
+        ["Falta una parte de la aplicación (el motor). Vuelve a instalar Zendrhax Link."] =
+            "A part of the app (the engine) is missing. Install Zendrhax Link again.",
         ["Aplicación"] = "App",
         ["Carpeta de registros"] = "Logs folder",
         ["Por si necesitas ayuda: aquí se guarda lo que pasa en la app."] =
             "In case you need help: what happens in the app is kept here.",
         ["Abrir carpeta"] = "Open folder",
-        ["Cerrar Muse por completo"] = "Quit Muse completely",
+        ["Cerrar Zendrhax Link por completo"] = "Quit Zendrhax Link completely",
         ["Tu PC se desconecta de Muse hasta que vuelvas a abrir la app."] =
             "Your PC disconnects from Muse until you open the app again.",
         ["{0} (compilada el {1})"] = "{0} (built {1})",
         ["Hecho por Zendrhax."] = "Made by Zendrhax.",
-        ["Muse para Windows {0}. App de la comunidad; no es un producto oficial de Meta."] =
-            "Muse for Windows {0}. A community app; not an official Meta product.",
+        ["Zendrhax Link {0}. App de la comunidad para Muse; no es un producto oficial de Meta."] =
+            "Zendrhax Link {0}. A community app for Muse; not an official Meta product.",
 
         // --- Primeros pasos ---
         ["Un momento, la app está arrancando…"] = "One moment, the app is starting…",

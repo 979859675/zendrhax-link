@@ -132,7 +132,7 @@ def cmd_unpair(_args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="musewin", description="Motor de Muse para Windows")
+    parser = argparse.ArgumentParser(prog="musewin", description="Motor de Zendrhax Link")
     parser.add_argument("-v", "--verbose", action="store_true", help="muestra el registro detallado")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("info", help="identidad y estado del emparejado").set_defaults(run=cmd_info)

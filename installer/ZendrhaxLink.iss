@@ -1,4 +1,4 @@
-﻿; Instalador de Muse para Windows (Inno Setup 6).
+﻿; Instalador de Zendrhax Link (Inno Setup 6).
 ; No se compila a mano: installer\build.ps1 prepara build\stage y llama a ISCC
 ; con /DAppVersion, /DStage y /DOutput.
 ;
@@ -17,8 +17,11 @@
   #define Output "..\dist"
 #endif
 
-#define AppName "Muse para Windows"
-#define AppExe "MuseWindows.exe"
+#define AppName "Zendrhax Link"
+#define AppExe "ZendrhaxLink.exe"
+; Como se llamaba hasta la 0.1.14: al actualizar se cierra y se quita lo que dejó.
+#define OldExe "MuseWindows.exe"
+#define OldName "Muse para" + " Windows"
 #define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
 #define RunName "MuseWindows"
 
@@ -29,7 +32,7 @@ AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Zendrhax
 VersionInfoVersion={#AppVersion}
-DefaultDirName={localappdata}\Programs\MuseWindows
+DefaultDirName={localappdata}\Programs\ZendrhaxLink
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -48,7 +51,7 @@ SolidCompression=yes
 ; La app se cierra desde el código de abajo (vive en la bandeja y no atiende al cierre normal).
 CloseApplications=no
 OutputDir={#Output}
-OutputBaseFilename=MuseWindows-Setup-{#AppVersion}
+OutputBaseFilename=ZendrhaxLink-Setup-{#AppVersion}
 
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -57,14 +60,14 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 es.TaskDesktop=Crear un acceso directo en el escritorio
 en.TaskDesktop=Create a desktop shortcut
-es.TaskStartup=Abrir Muse al iniciar Windows, para que tu PC esté siempre disponible
-en.TaskStartup=Open Muse when Windows starts, so your PC is always available
-es.OpenNow=Abrir Muse ahora
-en.OpenNow=Open Muse now
-es.NoWebView=Muse necesita Microsoft Edge WebView2 para mostrar el chat y en este PC no está instalado.%n%nPuedes seguir con la instalación. Después, instala WebView2 desde la página de Microsoft (busca «WebView2 Runtime») y abre Muse de nuevo.
-en.NoWebView=Muse needs Microsoft Edge WebView2 to show the chat, and it is not installed on this PC.%n%nYou can continue. Afterwards, install WebView2 from Microsoft's site (search for "WebView2 Runtime") and open Muse again.
-es.DeleteData=¿Borrar también tus datos de Muse en este PC?%n%nSe quitaría la vinculación de este PC con Muse, tus permisos, el historial y la sesión de muse.ai. No se puede deshacer.%n%nSi piensas volver a instalar Muse, elige «No».
-en.DeleteData=Also delete your Muse data on this PC?%n%nThis removes this PC's link with Muse, your permissions, the history and the muse.ai session. It cannot be undone.%n%nIf you plan to install Muse again, choose "No".
+es.TaskStartup=Abrir Zendrhax Link al iniciar Windows, para que tu PC esté siempre disponible
+en.TaskStartup=Open Zendrhax Link when Windows starts, so your PC is always available
+es.OpenNow=Abrir Zendrhax Link ahora
+en.OpenNow=Open Zendrhax Link now
+es.NoWebView=Zendrhax Link necesita Microsoft Edge WebView2 para mostrar el chat y en este PC no está instalado.%n%nPuedes seguir con la instalación. Después, instala WebView2 desde la página de Microsoft (busca «WebView2 Runtime») y abre Muse de nuevo.
+en.NoWebView=Zendrhax Link needs Microsoft Edge WebView2 to show the chat, and it is not installed on this PC.%n%nYou can continue. Afterwards, install WebView2 from Microsoft's site (search for "WebView2 Runtime") and open Muse again.
+es.DeleteData=¿Borrar también tus datos de Zendrhax Link en este PC?%n%nSe quitaría la vinculación de este PC con Muse, tus permisos, el historial y la sesión de muse.ai. No se puede deshacer.%n%nSi piensas volver a instalar Muse, elige «No».
+en.DeleteData=Also delete your Zendrhax Link data on this PC?%n%nThis removes this PC's link with Muse, your permissions, the history and the muse.ai session. It cannot be undone.%n%nIf you plan to install Muse again, choose "No".
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:TaskDesktop}"
@@ -72,6 +75,12 @@ Name: "startup"; Description: "{cm:TaskStartup}"
 
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+
+[InstallDelete]
+; Lo que dejó una versión con el nombre anterior: su ejecutable y sus accesos directos.
+Type: files; Name: "{app}\MuseWindows.*"
+Type: files; Name: "{autoprograms}\{#OldName}.lnk"
+Type: files; Name: "{autodesktop}\{#OldName}.lnk"
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -96,15 +105,27 @@ const
 
 var
   TasksShown: Boolean;
+  Upgrading: Boolean;   { ya había una versión instalada }
+  HadStartup: Boolean;  { y arrancaba con Windows }
 
 { Cierra la app (y con ella su motor) para poder reemplazar o borrar los archivos. }
 procedure CloseMuse;
 var
   Code: Integer;
+  Closed: Boolean;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#AppExe} /T /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  if Code = 0 then
+  Closed := False;
+  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#AppExe} /T /F', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    Closed := True;
+  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#OldExe} /T /F', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    Closed := True;
+  if Closed then
     Sleep(1500);
+end;
+
+function Installed: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\{#AppExe}')) or FileExists(ExpandConstant('{app}\{#OldExe}'));
 end;
 
 function HasWebView: Boolean;
@@ -129,7 +150,7 @@ begin
   if (CurPageID = wpSelectTasks) and not TasksShown then
   begin
     TasksShown := True;
-    if FileExists(ExpandConstant('{app}\{#AppExe}')) then
+    if Installed then
     begin
       if RegValueExists(HKCU, RunKey, RunName) then
         WizardSelectTasks('startup')
@@ -141,8 +162,19 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  Upgrading := Installed;
+  HadStartup := RegValueExists(HKCU, RunKey, RunName);
   CloseMuse;
   Result := '';
+end;
+
+{ En una actualización silenciosa no hay casilla que mirar: se respeta lo que había. }
+function WantsStartup: Boolean;
+begin
+  if WizardSilent and Upgrading then
+    Result := HadStartup
+  else
+    Result := WizardIsTaskSelected('startup');
 end;
 
 { El mismo valor que escribe la app desde Configuración. }
@@ -150,7 +182,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    if WizardIsTaskSelected('startup') then
+    if WantsStartup then
       RegWriteStringValue(HKCU, RunKey, RunName, '"' + ExpandConstant('{app}\{#AppExe}') + '" --tray')
     else
       RegDeleteValue(HKCU, RunKey, RunName);

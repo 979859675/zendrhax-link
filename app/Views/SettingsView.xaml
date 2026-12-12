@@ -81,8 +81,8 @@
             </controls:SettingCard>
             <controls:SettingCard Description="Tu PC se desconecta de Muse hasta que vuelvas a abrir la app."
                                   Glyph="&#xE7E8;"
-                                  Header="Cerrar Muse por completo">
-                <Button Click="OnQuit" Content="Cerrar Muse" />
+                                  Header="Cerrar Zendrhax Link por completo">
+                <Button Click="OnQuit" Content="Cerrar Zendrhax Link" />
             </controls:SettingCard>
             <TextBlock x:Name="VersionText"
                        Margin="0,16,0,0"

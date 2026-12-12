@@ -38,13 +38,13 @@ public partial class App : Application
         _ui = DispatcherQueue.GetForCurrentThread();
         _engine = new EngineClient(_ui);
         _main = new MainWindow(_engine);
-        _tray = new TrayIcon(Paths.Icon, Loc.T("Muse para Windows"));
+        _tray = new TrayIcon(Paths.Icon, Loc.T("Zendrhax Link"));
 
         _tray.Opened += ShowMain;
         _tray.MenuRequested += ShowTrayMenu;
         _tray.NotificationClicked += OpenChat;
         _toasts = Toasts.TryStart(() => _ui.TryEnqueue(OpenChat));
-        _engine.StatusChanged += () => _tray.SetTooltip(Loc.T("Muse para Windows") + ": " + _engine.StatusText);
+        _engine.StatusChanged += () => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + _engine.StatusText);
         _engine.MuseMessage += OnMuseMessage;
         _engine.Asked += ShowApproval;
         _engine.AskClosed += CloseApproval;
@@ -68,12 +68,12 @@ public partial class App : Application
     private void ShowTrayMenu()
     {
         var choice = _tray.ShowMenu(
-            (1, Loc.T("Abrir Muse")),
+            (1, Loc.T("Abrir Zendrhax Link")),
             (2, Loc.T("Actividad")),
             (3, Loc.T("Permisos")),
             (4, Loc.T("Configuración")),
             (0, ""),
-            (9, Loc.T("Cerrar Muse")));
+            (9, Loc.T("Cerrar Zendrhax Link")));
         if (choice == 9)
         {
             Quit();

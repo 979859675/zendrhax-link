@@ -1,4 +1,4 @@
-"""Motor de Muse para Windows.
+"""Motor de Zendrhax Link.
 
 Reutiliza el Linux Device SDK oficial (``vendor/muse-gadget-sdk``) sin
 modificarlo y sustituye solo las piezas que dependen de Linux. Importar este

@@ -19,7 +19,7 @@
 <body>
 
 <h1>Pairing this PC with Muse</h1>
-<p class="nota">You do this once per PC. After that, Muse for Windows works by itself.</p>
+<p class="nota">You do this once per PC. After that, Zendrhax Link works by itself.</p>
 
 <p class="nota"><strong>The app now does this for you:</strong> in “Getting started”, the assistant
 takes these same steps with a button. This guide is for doing it by hand if the assistant cannot
@@ -47,7 +47,7 @@ adapter for a moment.</p>
 
 <h2>What you need</h2>
 <ul>
-  <li>The token already saved in Muse for Windows (step 1 of “Getting started”).</li>
+  <li>The token already saved in Zendrhax Link (step 1 of “Getting started”).</li>
   <li>The Muse app on your phone, signed in to your account.</li>
   <li>WSL with Ubuntu. If you do not have it, in an administrator terminal: <code>wsl --install -d Ubuntu-24.04</code>
       (it may ask you to restart).</li>
@@ -71,7 +71,7 @@ adapter for a moment.</p>
     The first time, install what is needed:
     <pre>apt update &amp;&amp; apt install -y bluez python3 python3-dbus python3-gi python3-cryptography curl ca-certificates</pre>
     Then, replacing <code>YOUR_USER</code> with your Windows user name:
-    <pre>cd "/mnt/c/Users/YOUR_USER/AppData/Local/Programs/MuseWindows/engine/tools/wsl"
+    <pre>cd "/mnt/c/Users/YOUR_USER/AppData/Local/Programs/ZendrhaxLink/engine/tools/wsl"
 sh setup-bluetooth.sh</pre>
     <span class="nota">That script is made for Realtek RTL8852 adapters. Another adapter may need
     different firmware, or none; what matters is that at the end it says
@@ -88,7 +88,7 @@ sh setup-bluetooth.sh</pre>
   <li><strong>Give Bluetooth back to Windows:</strong>
     <pre>usbipd detach --busid 1-14</pre></li>
 
-  <li><strong>Go back to Muse for Windows</strong> and press “I did it, check” in “Getting started”.</li>
+  <li><strong>Go back to Zendrhax Link</strong> and press “I did it, check” in “Getting started”.</li>
 </ol>
 
 <h2>Known Bluetooth problems</h2>
@@ -113,12 +113,12 @@ sh setup-bluetooth.sh</pre>
       shut the computer down, cut the power for a minute and turn it on.</li>
   <li><strong>The phone does not see the device:</strong> bring the phone closer, check that its Bluetooth
       is on and that “Allow community devices” is turned on.</li>
-  <li><strong>“Falta sdk_token”</strong> (the token is missing): save the token in Muse for Windows first.</li>
+  <li><strong>“Falta sdk_token”</strong> (the token is missing): save the token in Zendrhax Link first.</li>
   <li><strong>You want to pair again a PC that is already paired:</strong> add <code>--force</code> at the
       end of the command in step 5.</li>
 </ul>
 
-<p class="nota">Muse for Windows is a community app; it is not an official Meta product.</p>
+<p class="nota">Zendrhax Link is a community app for Muse; it is not an official Meta product.</p>
 
 </body>
 </html>
