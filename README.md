@@ -106,6 +106,7 @@ sustituye lo que depende de Linux:
 | `pc_help.py` | No sustituye nada: `device.help`, lo que Muse puede hacer en este PC ahora mismo y cómo |
 | `app_update.py` | No sustituye nada: lo que la app cuenta de su versión, para que Muse lo sepa y avise de una nueva |
 | `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
+| `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
 | `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
 
@@ -299,6 +300,26 @@ línea. `file.edit` (también en `text_files.py`) sustituye `old_text` por
   recordar: cada cambio se pregunta.
 - No crea archivos (eso es `file.write`) ni toca binarios o archivos de más
   de 16 MB.
+
+### La salida larga de un comando (`long_output.py`)
+
+Un mensaje a Muse lleva como mucho 96 KiB por flujo (es el límite del SDK).
+Antes, lo que no cabía se perdía, y se perdía el final: de una compilación
+llegaba el principio y no el error.
+
+- Cuando la salida de `system.run` no cabe, se guarda entera en
+  `%LOCALAPPDATA%\MuseWindows\output` y a Muse le llega el principio (hasta
+  16 KiB), el final (hasta 64 KiB), una marca con lo que falta y la ruta del
+  archivo (`stdout_file`, `stderr_file`).
+- Muse lee el resto por líneas con `file.text` o lo registra con `file.grep`.
+  Para esos archivos no se pregunta al dueño: es la salida de un comando que
+  ya se le dejó ejecutar. Escribir en ellos sí sigue el permiso de siempre.
+- Los archivos duran 7 días, con un tope de 500 MB entre todos y de 200 MB
+  por salida.
+- `system.admin` no lo usa todavía: su salida se sigue cortando a 96 KiB.
+
+Probado compilando esta app con salida detallada (187 KB): llegó el final
+("Build succeeded", avisos y errores) y el archivo tenía la salida entera.
 
 ### Deshacer un cambio (`file.backups`, `file.restore`)
 

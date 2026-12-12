@@ -43,7 +43,7 @@ from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
                      senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
-from musewin import app_update, chat_approval, file_backup  # noqa: E402
+from musewin import app_update, chat_approval, file_backup, long_output  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -2023,6 +2023,124 @@ class FileBackupTest(unittest.TestCase):
         self.assertEqual([(e["command"], e["decision"], e["summary"]) for e in entries], [
             ("file.edit", "auto", str(self.file)), ("file.backups", "auto", ""),
             ("file.restore", "allow", str(self.file)), ("file.restore", "off", str(self.file))])
+
+
+class LongOutputTest(unittest.TestCase):
+    """La salida que no cabe en un mensaje se guarda entera; a Muse le llega el principio, el final y dónde está."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="musewin-output-"))
+        self.now = time.time()
+        self.outputs = long_output.Outputs(self.root / "output", clock=lambda: self.now)
+        self.executor = WindowsExecutor()
+        self.executor.outputs = self.outputs
+
+    def run_shell(self, command: str) -> dict:
+        result = self.executor.run("system.run", {"command": command})
+        self.assertTrue(result["ok"], result)
+        self.assertLess(len(json.dumps(result)), 250 * 1024)        # cabe en un mensaje del SDK
+        return result["payload"]
+
+    def test_short_output_is_as_before_and_keeps_no_file(self) -> None:
+        payload = self.run_shell("Write-Output hola; [Console]::Error.WriteLine('aviso')")
+        self.assertEqual((payload["stdout"].strip(), payload["stderr"].strip(), payload["truncated"]),
+                         ("hola", "aviso", False))
+        self.assertNotIn("stdout_file", payload)
+        self.assertNotIn("output_note", payload)
+        self.assertFalse((self.root / "output").exists())
+
+    def test_long_output_arrives_with_its_end_and_is_kept_whole(self) -> None:
+        payload = self.run_shell("1..6000 | ForEach-Object { \"linea $_ \" + ('x' * 40) }; Write-Output 'ERROR: fallo final'")
+        self.assertTrue(payload["truncated"])
+        shown = payload["stdout"]
+        self.assertTrue(shown.startswith("linea 1 x"))
+        self.assertIn("linea 6000 x", shown)
+        self.assertTrue(shown.rstrip().endswith("ERROR: fallo final"))      # el final, donde está el error
+        self.assertNotIn("linea 3000 x", shown)
+        self.assertRegex(shown, r"\[\.\.\. about \d+ bytes left out here; all \d+ bytes are in .+stdout\.txt \.\.\.\]")
+        self.assertIn("file.text", payload["output_note"])
+        whole = Path(payload["stdout_file"])
+        self.assertEqual(whole.parent, self.root / "output")
+        lines = whole.read_text(encoding="utf-8").splitlines()
+        self.assertEqual((len(lines), lines[2999][:11], lines[-1]), (6001, "linea 3000 ", "ERROR: fallo final"))
+        self.assertEqual(payload["stdout_bytes"], whole.stat().st_size)
+        self.assertNotIn("stderr_file", payload)
+        # Muse lee el resto con las herramientas de siempre.
+        middle = self.executor.run("file.text", {"path": str(whole), "offset": 3000, "limit": 1})["payload"]
+        self.assertIn("linea 3000 ", middle["text"])
+        found = self.executor.run("file.grep", {"pattern": "ERROR", "path": str(whole)})["payload"]
+        self.assertIn("fallo final", json.dumps(found))
+
+    def test_a_long_error_stream_is_kept_too(self) -> None:
+        payload = self.run_shell("1..4000 | ForEach-Object { [Console]::Error.WriteLine(\"aviso $_ \" + ('y' * 40)) }; 'fin'")
+        self.assertEqual(payload["stdout"].strip(), "fin")
+        self.assertIn("aviso 4000 y", payload["stderr"])
+        self.assertEqual(len(Path(payload["stderr_file"]).read_text(encoding="utf-8").splitlines()), 4000)
+        self.assertNotIn("stdout_file", payload)
+
+    def test_the_end_matters_more_than_the_beginning_when_text_is_wide(self) -> None:
+        spool = long_output.Spool(self.outputs, "stdout")
+        for number in range(3000):                      # texto que JSON escribe seis veces más largo
+            spool.add(f"línea {number} ñandú ←→ 日本語\n".encode())
+        spool.add(b"ultima linea\n")
+        spool.close()
+        text, cut = spool.shown()
+        self.assertTrue(cut)
+        self.assertLessEqual(len(json.dumps(text)) - 2, long_output.MAX_SHOWN_BYTES)
+        self.assertTrue(text.rstrip().endswith("ultima linea"))
+        self.assertEqual(spool.path.read_bytes().count(b"\n"), 3001)
+        small = long_output.Spool(self.outputs, "stdout")       # cabe en bytes pero no en el mensaje
+        small.add(("日本語" * 6000 + "\nfin\n").encode())
+        self.assertLessEqual(small.total, long_output.MAX_SHOWN_BYTES)
+        small.close()
+        text, cut = small.shown()
+        self.assertTrue(cut and text.rstrip().endswith("fin") and small.path.is_file())
+        self.assertLessEqual(len(json.dumps(text)) - 2, long_output.MAX_SHOWN_BYTES)
+
+    def test_without_a_folder_nothing_is_kept_but_the_end_still_arrives(self) -> None:
+        spool = long_output.Spool(None, "stdout")
+        spool.add(b"a\n" * 80000)
+        spool.add(b"final\n")
+        spool.close()
+        text, cut = spool.shown()
+        self.assertTrue(cut and text.rstrip().endswith("final"))
+        self.assertIn("the rest was not kept", text)
+        self.assertIsNone(spool.path)
+        spool.add(b"tarde")                             # un nieto que escribe cuando ya se cerró
+        self.assertEqual(spool.total, 160006)
+
+    def test_old_outputs_are_dropped_and_only_real_files_in_the_folder_count(self) -> None:
+        old = self.outputs.new_path("stdout")
+        old.write_bytes(b"viejo")
+        os.utime(old, (self.now, self.now))
+        self.assertTrue(self.outputs.holds(str(old)))
+        outside = self.root / "otro.txt"
+        outside.write_bytes(b"x")
+        for not_ours in (str(outside), "relativo.txt", None, str(self.root / "output"),
+                         str(self.root / "output" / ".." / "otro.txt"), str(self.root / "output" / "no-existe.txt")):
+            self.assertFalse(self.outputs.holds(not_ours), not_ours)
+        self.now += long_output.KEEP_DAYS * 86400 + 3601
+        new = self.outputs.new_path("stdout")
+        new.write_bytes(b"nuevo")
+        self.assertFalse(old.exists())
+        self.assertTrue(self.outputs.holds(str(new)))
+
+    def test_reading_a_kept_output_is_not_asked_but_other_files_are(self) -> None:
+        asker = Asker(Decision.DENY)
+        service = WindowsService(identity=IDENTITY, executor=self.executor, display_name="PC",
+                                 approver=Approver(asker), activity=ActivityLog(self.root / "activity.jsonl"))
+        kept = self.outputs.new_path("stdout")
+        kept.write_text("uno\ndos\n", encoding="utf-8")
+        other = self.root / "privado.txt"
+        other.write_text("secreto\n", encoding="utf-8")
+        read = service.run_command("file.text", {"path": str(kept)})
+        self.assertTrue(read["ok"], read)
+        self.assertTrue(service.run_command("file.grep", {"pattern": "dos", "path": str(kept)})["ok"])
+        self.assertEqual(asker.asked, [])
+        self.assertFalse(service.run_command("file.text", {"path": str(other)})["ok"])
+        self.assertEqual(len(asker.asked), 1)
+        self.assertFalse(service.run_command("file.write", {"path": str(kept), "data_b64": "", "final": True})["ok"])
+        self.assertEqual(len(asker.asked), 2)           # escribir ahí sí se pregunta
 
 
 class AppUpdateTest(unittest.TestCase):

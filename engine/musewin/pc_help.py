@@ -204,7 +204,10 @@ Limits of this PC as a device.
 
 - Up to four commands at once. A command is stopped after 10 minutes at most (2 by default;
   set `timeout_ms`).
-- Output over 96 KiB per stream is cut. For long output, write it to a file and read parts.
+- A message holds 96 KiB of output per stream. When a command prints more, you get its beginning
+  and its end, and all of it is saved on the PC (`stdout_file`, `stderr_file`): read it by lines
+  with `file.text` or search it with `file.grep`; the owner is not asked for those files. They
+  are kept 7 days. `system.admin` output over the limit is still cut.
 - Raw file transfer is 64 KiB a call. Pictures to the chat: 2 MB.
 - Nothing works while the app is closed or the PC is asleep or off.
 - The PC cannot send files to the chat or act on this app's own windows.

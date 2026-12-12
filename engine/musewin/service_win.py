@@ -29,7 +29,7 @@ from musegadget.link_client import acknowledgement
 from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
-from musewin import app_update, caution, file_backup, first_setup, pc_help
+from musewin import app_update, caution, file_backup, first_setup, long_output, pc_help
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -172,8 +172,12 @@ class WindowsService(Service):
         backups = getattr(self.executor, "backups", None)
         if name == file_backup.RESTORE and backups is not None:
             params = backups.resolved(params)   # el dueño ve qué archivo es, no un identificador
+        outputs = getattr(self.executor, "outputs", None)
         try:
-            if self.approver is not None:
+            if (outputs is not None and name in ("file.text", "file.grep", "file.read")
+                    and outputs.holds(params.get("path"))):
+                decision = Decision.AUTO    # la salida guardada de un comando que ya se le dejó ejecutar
+            elif self.approver is not None:
                 decision = self.approver.check(name, params)
             if decision.allowed:
                 result = self.executor.run(name, params, timeout_ms)
@@ -501,6 +505,7 @@ def run(app: bool = False) -> int:
         sdk_token = None
     executor = WindowsExecutor()
     executor.backups = file_backup.Backups(config.state_dir().parent / "backups")
+    executor.outputs = long_output.Outputs(config.state_dir().parent / "output")
     identity = identity_module.load_or_create()
     link = AppLink() if app else None
     send = link.send if link else None

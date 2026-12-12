@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
-from musewin import desktop_input, elevated, file_backup, pc_help, screen, screen_text, text_files
+from musewin import desktop_input, elevated, file_backup, long_output, pc_help, screen, screen_text, text_files
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -96,8 +96,10 @@ COMMAND_SPECS = {
         "description": (
             "Run a PowerShell command on this Windows PC and return its stdout, "
             "stderr and exit code. The owner approves it first, unless they turned "
-            "asking off. Output "
-            "over 96 KiB per stream is truncated. Each call is a fresh shell; "
+            "asking off. When a stream's output is over 96 KiB you get its "
+            "beginning and its end, and all of it is saved on the PC in "
+            "`stdout_file` / `stderr_file`: read that with file.text or search "
+            "it with file.grep. Each call is a fresh shell; "
             "`muse-session help` shows how to keep one open, run background "
             "jobs, answer prompts and use a real terminal for full-screen "
             "programs. `muse-watch help` shows how to have this "
@@ -341,6 +343,8 @@ class WindowsExecutor(base.Executor):
         self.may_notify = None
         # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
         self.backups = None
+        # Lo pone el servicio: dónde se guarda entera la salida que no cabe en un mensaje (``long_output``).
+        self.outputs = None
 
     def specs(self, *, node_id: str = "", display_name: str = "", version: str = __version__,
               model_id: str = DEFAULT_MODEL_ID, model_name: str = DEFAULT_MODEL_NAME,
@@ -491,21 +495,33 @@ class WindowsExecutor(base.Executor):
         cwd = params.get("cwd") or self.account.home
         log.info("system.run as %s (timeout %ss)", self.account.name, timeout_s)
         started = time.monotonic()
+        streams = (long_output.Spool(self.outputs, "stdout"), long_output.Spool(self.outputs, "stderr"))
         try:
-            stdout, stderr, exit_code, timed_out = self._run_child(
-                [self.shell, *_SHELL_FLAGS, _PRELUDE + command], cwd, timeout_s)
+            _stdout, _stderr, exit_code, timed_out = self._run_child(
+                [self.shell, *_SHELL_FLAGS, _PRELUDE + command], cwd, timeout_s, sinks=streams)
         except OSError as exc:
             return error(f"could not start command: {exc}")
-        out, out_cut = base._clip(stdout)
-        err, err_cut = base._clip(stderr)
-        return ok({
+        finally:
+            for stream in streams:
+                stream.close()
+        out, out_cut = streams[0].shown()
+        err, err_cut = streams[1].shown()
+        payload = {
             "stdout": out,
             "stderr": err,
             "exit_code": exit_code,
             "timed_out": timed_out,
             "truncated": out_cut or err_cut,
             "duration_ms": int((time.monotonic() - started) * 1000),
-        })
+        }
+        # Lo que no cupo está entero en un archivo: Muse recibe el principio, el final y dónde leer el resto.
+        for name, stream, cut in (("stdout", streams[0], out_cut), ("stderr", streams[1], err_cut)):
+            if cut and stream.path is not None:
+                payload[f"{name}_file"] = str(stream.path)
+                payload[f"{name}_bytes"] = stream.total
+        if "stdout_file" in payload or "stderr_file" in payload:
+            payload["output_note"] = long_output.NOTE
+        return ok(payload)
 
     def system_admin(self, params: dict, timeout_ms: int | None) -> dict:
         """Como ``system_run``, elevado: Windows pide confirmación al dueño cada vez."""
@@ -697,7 +713,7 @@ class WindowsExecutor(base.Executor):
         return elevated.run(command, cwd, timeout_s, self.shell)
 
     def _run_child(self, argv: list, cwd: str, timeout_s: float,
-                   stdin: bytes | None = None) -> tuple[bytes, bytes, int, bool]:
+                   stdin: bytes | None = None, sinks: tuple | None = None) -> tuple[bytes, bytes, int, bool]:
         """Ejecuta ``argv``. Devuelve stdout, stderr, código de salida y si agotó el tiempo.
 
         Al agotar el tiempo se mata el árbol de procesos entero. Un nieto que
@@ -710,7 +726,8 @@ class WindowsExecutor(base.Executor):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
             **self._child_options(),
         )
-        out, err = bytearray(), bytearray()
+        # Por defecto solo se guarda lo que cabe en un mensaje; ``sinks`` recoge además el resto.
+        out, err = sinks if sinks is not None else (_Head(), _Head())
         threads = [
             threading.Thread(target=_pump, args=(proc.stdout, out), daemon=True),
             threading.Thread(target=_pump, args=(proc.stderr, err), daemon=True),
@@ -735,7 +752,7 @@ class WindowsExecutor(base.Executor):
             if not thread.is_alive():   # cerrar una tubería con una lectura en curso se bloquea
                 pipe.close()
         exit_code = proc.returncode if proc.returncode is not None else -1
-        return bytes(out), bytes(err), exit_code, timed_out
+        return out.data, err.data, exit_code, timed_out
 
     def file_op(self, op: str, params: dict) -> dict:
         try:
@@ -744,10 +761,24 @@ class WindowsExecutor(base.Executor):
             return error(str(exc) or type(exc).__name__)
 
 
-def _pump(pipe, buffer: bytearray) -> None:
+class _Head:
+    """Lo primero que escribe un proceso, hasta lo que cabe en un mensaje."""
+
+    def __init__(self) -> None:
+        self._buffer = bytearray()
+
+    def add(self, chunk: bytes) -> None:
+        base._keep_output(self._buffer, chunk)
+
+    @property
+    def data(self) -> bytes:
+        return bytes(self._buffer)
+
+
+def _pump(pipe, sink) -> None:
     try:
         while chunk := pipe.read(65536):
-            base._keep_output(buffer, chunk)
+            sink.add(chunk)
     except (OSError, ValueError):
         pass
 
