@@ -29,7 +29,7 @@ from musegadget.link_client import acknowledgement
 from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
-from musewin import app_update, caution, first_setup, pc_help
+from musewin import app_update, caution, file_backup, first_setup, pc_help
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -157,12 +157,21 @@ class WindowsService(Service):
                 self.activity.record(name, params, Decision.AUTO, result,
                                      int((time.monotonic() - started) * 1000))
             return result
+        if name == file_backup.LIST:    # solo enseña las copias de lo que el propio Muse cambió
+            result = self.executor.run(name, params, timeout_ms)
+            if self.activity is not None:
+                self.activity.record(name, params, Decision.AUTO, result,
+                                     int((time.monotonic() - started) * 1000))
+            return result
         decision = Decision.DENY
         objection = getattr(self.executor, "objection", None)
         problem = objection(name, params) if objection is not None else None
         if problem:      # una petición mal hecha no llega a preguntarse ni se anota como negada
             log.info("%s not run: the request is not valid", name)
             return error(problem)
+        backups = getattr(self.executor, "backups", None)
+        if name == file_backup.RESTORE and backups is not None:
+            params = backups.resolved(params)   # el dueño ve qué archivo es, no un identificador
         try:
             if self.approver is not None:
                 decision = self.approver.check(name, params)
@@ -491,6 +500,7 @@ def run(app: bool = False) -> int:
         log.warning("running without an SDK token: %s", exc)
         sdk_token = None
     executor = WindowsExecutor()
+    executor.backups = file_backup.Backups(config.state_dir().parent / "backups")
     identity = identity_module.load_or_create()
     link = AppLink() if app else None
     send = link.send if link else None

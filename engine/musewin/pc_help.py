@@ -127,6 +127,11 @@ Files on this PC.
 - `file.text` reads a text file by lines (`offset`, `limit`, up to 20000 lines a call).
 - `file.glob` finds files by name pattern; `file.grep` searches inside them.
 - `file.edit` replaces part of a file without rewriting it all.
+- Undo: before `file.write` or `file.edit` change a file, this PC keeps a copy of it (14 days,
+  files up to 100 MB) and the result carries its `backup` id. `file.restore` with that id puts
+  the file back as it was (or removes it, if it did not exist before); `file.backups` lists
+  the copies. Nothing is kept for what you change or delete with `system.run`: there, copy the
+  file first, or send it to the Recycle Bin instead of deleting it.
 - `file.read` and `file.write` move raw bytes, 64 KiB a call; continue with `offset`.
   Approving the first piece of a file covers its next pieces for 10 minutes.
 - To move, copy, zip, download or convert a file, do it on the PC with `system.run`

@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
-from musewin import desktop_input, elevated, pc_help, screen, screen_text, text_files
+from musewin import desktop_input, elevated, file_backup, pc_help, screen, screen_text, text_files
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -229,7 +229,9 @@ COMMAND_SPECS = {
             "appear once; add surrounding lines to make it unique, or pass "
             "replace_all. For several changes at once pass `edits`; all are "
             "applied or none. Keeps the file's encoding and line endings, and "
-            "returns the changed lines. To create a file, use file.write."
+            "returns the changed lines. To create a file, use file.write. The "
+            "file as it was is kept first; the result's 'backup' id undoes the "
+            "change with file.restore."
         ),
         "required": {"path": {"type": "string", "description": _PATH_HINT}},
         "optional": {
@@ -282,6 +284,9 @@ COMMAND_SPECS = {
     },
     "file.write": {
         **base.COMMAND_SPECS["file.write"],
+        "description": base.COMMAND_SPECS["file.write"]["description"] + (
+            " If the file already existed, a copy of it is kept first; the result's 'backup' "
+            "id undoes the change with file.restore."),
         "required": {
             **base.COMMAND_SPECS["file.write"]["required"],
             "path": {"type": "string", "description": _PATH_HINT},
@@ -292,6 +297,8 @@ COMMAND_SPECS = {
         "description": "PC status: Windows version, uptime, memory, disk, software version.",
     },
     pc_help.COMMAND: pc_help.SPEC,
+    file_backup.LIST: file_backup.LIST_SPEC,
+    file_backup.RESTORE: file_backup.RESTORE_SPEC,
 }
 
 
@@ -332,6 +339,8 @@ class WindowsExecutor(base.Executor):
         self.may_send_screen = None
         # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
         self.may_notify = None
+        # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
+        self.backups = None
 
     def specs(self, *, node_id: str = "", display_name: str = "", version: str = __version__,
               model_id: str = DEFAULT_MODEL_ID, model_name: str = DEFAULT_MODEL_NAME,
@@ -390,16 +399,54 @@ class WindowsExecutor(base.Executor):
                 log.exception("screen.input failed")
                 return error(f"{type(exc).__name__}: {exc}")
         if command in text_files.OPERATIONS:
+            # Antes de cambiar un archivo se guarda cómo estaba; si el cambio no se hace, la copia sobra.
+            kept = self._keep(command, params) if command == "file.edit" else None
             try:
-                return ok(text_files.OPERATIONS[command](params))
+                payload = text_files.OPERATIONS[command](params)
             except text_files.Problem as exc:
+                self._forget(kept)
+                return error(str(exc))
+            except OSError as exc:
+                self._forget(kept)
+                return error(exc.strerror or type(exc).__name__)
+            except Exception as exc:
+                self._forget(kept)
+                log.exception("%s failed", command)
+                return error(f"{type(exc).__name__}: {exc}")
+            if kept:
+                payload["backup"] = kept["id"]
+            return ok(payload)
+        if command in (file_backup.LIST, file_backup.RESTORE):
+            if self.backups is None:
+                return error("file backups are not available on this PC")
+            try:
+                return ok(self.backups.listed(params) if command == file_backup.LIST
+                          else self.backups.restore(params))
+            except file_backup.Problem as exc:
                 return error(str(exc))
             except OSError as exc:
                 return error(exc.strerror or type(exc).__name__)
-            except Exception as exc:
-                log.exception("%s failed", command)
-                return error(f"{type(exc).__name__}: {exc}")
+        if command == "file.write" and params.get("final") is True:
+            # El archivo solo se reemplaza con el último trozo: ese es el momento de guardar el anterior.
+            kept = self._keep(command, params)
+            result = super().run(command, params, timeout_ms)
+            payload = result.get("payload") if isinstance(result, dict) else None
+            if kept and isinstance(result, dict) and result.get("ok") and isinstance(payload, dict):
+                payload["backup"] = kept["id"]
+            else:
+                self._forget(kept)
+            return result
         return super().run(command, params, timeout_ms)
+
+    def _keep(self, command: str, params: dict) -> dict | None:
+        path = params.get("path")
+        if self.backups is None or not isinstance(path, str):
+            return None
+        return self.backups.keep(path, command)
+
+    def _forget(self, kept: dict | None) -> None:
+        if kept and self.backups is not None:
+            self.backups.forget(kept)
 
     def objection(self, command: str, params: dict) -> str | None:
         """Lo que está mal en una petición, para decírselo a Muse sin molestar antes al dueño."""
@@ -411,6 +458,8 @@ class WindowsExecutor(base.Executor):
                 return str(exc)
         if command in text_files.OPERATIONS:
             return text_files.objection(command, params)
+        if command == file_backup.RESTORE and self.backups is not None:
+            return self.backups.objection(params)
         return None
 
     def _child_options(self) -> dict:

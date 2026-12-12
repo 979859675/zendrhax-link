@@ -89,7 +89,8 @@ public sealed partial class ApprovalWindow : Window
     {
         var isCommand = request.Command is "system.run" or "system.admin";
         var isEdit = request.Command == "file.edit";
-        var isFile = isEdit || request.Command is "file.read" or "file.write" or "file.text";
+        var isRestore = request.Command == "file.restore";
+        var isFile = isEdit || isRestore || request.Command is "file.read" or "file.write" or "file.text";
         var isSearch = request.Command is "file.glob" or "file.grep";
         var isScreen = request.Command is "screen.capture" or "screen.read";
         var isInput = request.Command == "screen.input";
@@ -107,12 +108,15 @@ public sealed partial class ApprovalWindow : Window
             "file.write" when request.Action == "overwrite" => (Loc.T("Muse quiere reemplazar un archivo tuyo"), "\uE70F"),
             "file.write" => (Loc.T("Muse quiere crear un archivo en tu PC"), "\uE70F"),
             "file.edit" => (Loc.T("Muse quiere cambiar un archivo tuyo"), "\uE70F"),
+            "file.restore" when request.Action == "remove" =>
+                (Loc.T("Muse quiere deshacer un cambio quitando un archivo que creó"), "\uE7A7"),
+            "file.restore" => (Loc.T("Muse quiere devolver un archivo a como estaba antes"), "\uE7A7"),
             _ => (request.Title, "\uE9CE"),
         };
         AdminBar.IsOpen = admin;
 
         // Para qué: la palabra de Muse. Sin ella, lo exacto se enseña abierto.
-        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput || isSearch || isEdit);
+        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput || isSearch || isEdit || isRestore);
         var explained = request.Reason.Length > 0;
         ReasonCaption.Visibility = ShowIf(explained);
         ReasonText.Text = explained ? request.Reason : Loc.T("Muse no ha explicado para qué lo quiere.");
@@ -177,7 +181,15 @@ public sealed partial class ApprovalWindow : Window
         var hints = request.Hints.Select(Loc.T).ToList();
         if (request.Action == "overwrite")
         {
-            hints.Add(Loc.T("El archivo ya existe: lo que tiene ahora se perderá"));
+            hints.Add(Loc.T("El archivo ya existe y se reemplaza. Antes se guarda una copia de cómo está ahora (si no pasa de 100 MB)"));
+        }
+        if (isRestore)
+        {
+            if (request.Action != "remove" && DateTimeOffset.TryParse(request.Where, out var saved))
+            {
+                hints.Add(Loc.T("Vuelve a como estaba el {0}", Loc.DayAndTime(saved)));
+            }
+            hints.Add(Loc.T("Antes se guarda una copia de cómo está ahora, por si quieres volver atrás"));
         }
         HintsList.ItemsSource = hints;
         HintsPanel.Visibility = ShowIf(hints.Count > 0);

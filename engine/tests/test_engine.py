@@ -43,7 +43,7 @@ from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
                      senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
-from musewin import app_update, chat_approval  # noqa: E402
+from musewin import app_update, chat_approval, file_backup  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -145,7 +145,7 @@ class ExecutorTest(unittest.TestCase):
 
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
-        self.assertEqual(sorted(specs), ["device.health", "device.help", "file.edit", "file.glob", "file.grep", "file.read", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
+        self.assertEqual(sorted(specs), ["device.health", "device.help", "file.backups", "file.edit", "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 
@@ -1878,6 +1878,151 @@ class SensesTest(unittest.TestCase):
         self.assertIn("drive D: is almost full", session.said[0])
         self.assertEqual([(entry["command"], entry["decision"]) for entry in entries], [("pc.notice", "auto")])
         self.assertIn("drive D", entries[0]["summary"])
+
+
+class FileBackupTest(unittest.TestCase):
+    """La red de seguridad: una copia antes de cada cambio de archivo, y cómo deshacerlo."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="musewin-backup-"))
+        self.now = time.time()
+        self.backups = file_backup.Backups(self.root / "backups", clock=lambda: self.now)
+        self.executor = WindowsExecutor()
+        self.executor.backups = self.backups
+        self.file = self.root / "proyecto" / "app.py"
+        self.file.parent.mkdir()
+        self.file.write_bytes(b"def suma(a, b):\n    return a - b\n")
+
+    def run_ok(self, command: str, **params) -> dict:
+        result = self.executor.run(command, params)
+        self.assertTrue(result["ok"], result)
+        return result["payload"]
+
+    def write(self, path: Path, data: bytes, **more) -> dict:
+        return self.executor.run("file.write", {
+            "path": str(path), "data_b64": base64.b64encode(data).decode(), "final": True, **more})
+
+    def test_an_edit_keeps_the_file_as_it_was_and_restore_puts_it_back(self) -> None:
+        before = self.file.read_bytes()
+        edited = self.run_ok("file.edit", path=str(self.file), old_text="a - b", new_text="a + b")
+        after = self.file.read_bytes()
+        self.assertNotEqual(after, before)
+        listed = self.run_ok("file.backups")
+        self.assertEqual([entry["id"] for entry in listed["backups"]], [edited["backup"]])
+        self.assertEqual((listed["backups"][0]["path"], listed["backups"][0]["before"], listed["backups"][0]["size"]),
+                         (str(self.file), "file.edit", len(before)))
+        # La copia es un archivo normal que el dueño puede abrir: carpeta del día, hora y nombre.
+        copies = [path for path in (self.root / "backups").rglob("*") if path.is_file() and path.name != "index.jsonl"]
+        self.assertEqual([(path.read_bytes(), path.name.endswith(" app.py")) for path in copies], [(before, True)])
+        restored = self.run_ok("file.restore", id=edited["backup"])
+        self.assertEqual(self.file.read_bytes(), before)
+        # Deshacer también se puede deshacer: lo que había se guardó antes.
+        self.run_ok("file.restore", id=restored["backup"])
+        self.assertEqual(self.file.read_bytes(), after)
+
+    def test_a_change_that_is_not_made_leaves_no_copy(self) -> None:
+        result = self.executor.run("file.edit", {"path": str(self.file), "old_text": "no está", "new_text": "x"})
+        self.assertFalse(result["ok"])
+        bad = self.write(self.file, b"otro", sha256="0" * 64)
+        self.assertFalse(bad["ok"])
+        self.assertEqual(self.run_ok("file.backups")["backups"], [])
+        self.assertEqual([path for path in (self.root / "backups").rglob("*") if path.is_file()
+                          and path.name != "index.jsonl"], [])
+
+    def test_a_write_keeps_what_it_replaces_only_with_the_last_piece(self) -> None:
+        before = self.file.read_bytes()
+        data = b"x" * 10
+        first = self.executor.run("file.write", {"path": str(self.file), "data_b64": base64.b64encode(data[:5]).decode()})
+        self.assertNotIn("backup", first["payload"])
+        self.assertEqual(self.run_ok("file.backups")["total"], 0)
+        last = self.executor.run("file.write", {"path": str(self.file), "offset": 5, "final": True,
+                                                "data_b64": base64.b64encode(data[5:]).decode()})
+        self.assertEqual(self.file.read_bytes(), data)
+        self.run_ok("file.restore", id=last["payload"]["backup"])
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_undoing_a_new_file_removes_it_but_keeps_what_it_had(self) -> None:
+        new = self.root / "proyecto" / "nuevo.txt"
+        made = self.write(new, b"hola")["payload"]
+        self.assertEqual(self.run_ok("file.backups", path=str(new))["backups"][0].get("new"), True)
+        undone = self.run_ok("file.restore", id=made["backup"])
+        self.assertFalse(new.exists())
+        self.assertTrue(undone["removed"])
+        self.run_ok("file.restore", id=undone["backup"])           # y vuelve
+        self.assertEqual(new.read_bytes(), b"hola")
+        self.run_ok("file.restore", id=undone["backup"])
+        gone = self.executor.run("file.restore", {"id": made["backup"]})
+        self.assertTrue(gone["ok"])                                 # existe otra vez: se puede volver a quitar
+        again = self.executor.run("file.restore", {"id": made["backup"]})
+        self.assertIn("already gone", again["error"])
+
+    def test_list_filters_by_file_or_folder_and_bad_requests_say_why(self) -> None:
+        other = self.root / "otra" / "b.txt"
+        other.parent.mkdir()
+        other.write_bytes(b"1")
+        self.write(other, b"2")
+        self.run_ok("file.edit", path=str(self.file), old_text="a - b", new_text="a + b")
+        self.assertEqual(self.run_ok("file.backups")["total"], 2)
+        self.assertEqual([entry["path"] for entry in self.run_ok("file.backups", path=str(self.file.parent))["backups"]],
+                         [str(self.file)])
+        self.assertEqual(self.run_ok("file.backups", path=str(other).upper())["total"], 1)
+        self.assertEqual(len(self.run_ok("file.backups", limit=1)["backups"]), 1)
+        self.assertIn("absolute", self.executor.run("file.backups", {"path": "b.txt"})["error"])
+        for bad in ({}, {"id": ""}, {"id": 7}):
+            self.assertIn("id is required", self.executor.objection("file.restore", bad))
+        self.assertIn("no backup with that id", self.executor.objection("file.restore", {"id": "zzzzzz"}))
+
+    def test_old_and_oversized_copies_are_dropped(self) -> None:
+        first = self.run_ok("file.edit", path=str(self.file), old_text="a - b", new_text="a + b")["backup"]
+        self.now += (file_backup.KEEP_DAYS - 1) * 86400
+        second = self.run_ok("file.edit", path=str(self.file), old_text="a + b", new_text="a * b")["backup"]
+        self.assertEqual(self.run_ok("file.backups")["total"], 2)
+        self.now += 2 * 86400                                        # la primera ya pasa de los 14 días
+        self.assertEqual([entry["id"] for entry in self.run_ok("file.backups")["backups"]], [second])
+        self.assertIn("no backup with that id", self.executor.objection("file.restore", {"id": first}))
+        self.assertEqual(len([path for path in (self.root / "backups").rglob("*") if path.is_file()
+                              and path.name != "index.jsonl"]), 1)
+        with mock.patch.object(file_backup, "MAX_FILE_BYTES", 8):     # un archivo demasiado grande no se copia
+            big = self.run_ok("file.edit", path=str(self.file), old_text="a * b", new_text="a / b")
+        self.assertNotIn("backup", big)
+        self.now += 3600 + 1
+        with mock.patch.object(file_backup, "MAX_TOTAL_BYTES", 1):    # sin sitio: se borran las más antiguas
+            self.assertEqual(self.run_ok("file.backups")["total"], 0)
+
+    def test_the_backups_folder_itself_is_never_copied(self) -> None:
+        inside = self.root / "backups" / "nota.txt"
+        inside.parent.mkdir(exist_ok=True)
+        inside.write_bytes(b"1")
+        self.assertNotIn("backup", self.write(inside, b"2")["payload"])
+        self.assertIsNone(self.backups.keep(str(self.root), "file.edit"))       # una carpeta
+        self.assertIsNone(self.backups.keep("relativo.txt", "file.edit"))
+
+    def test_listing_is_not_asked_and_restoring_follows_the_write_permission(self) -> None:
+        log = self.root / "activity.jsonl"
+        asker = Asker()
+        permissions = Permissions(self.root / "permissions.json")
+        service = WindowsService(identity=IDENTITY, executor=self.executor, display_name="PC",
+                                 approver=Approver(asker, permissions=permissions), activity=ActivityLog(log))
+        permissions.set("file.write", "allow")
+        kept = service.run_command("file.edit", {"path": str(self.file), "old_text": "a - b", "new_text": "a + b"})
+        self.assertTrue(kept["ok"], kept)
+        self.assertTrue(service.run_command("file.backups", {})["ok"])
+        self.assertEqual(asker.asked, [])                           # ni editar (sin preguntar) ni listar preguntan
+        permissions.set("file.write", "ask")
+        restored = service.run_command("file.restore", {"id": kept["payload"]["backup"], "reason": "me equivoqué"})
+        self.assertTrue(restored["ok"], restored)
+        request = asker.requests[-1]
+        self.assertEqual((request.command, request.text, request.action, request.reason),
+                         ("file.restore", str(self.file), "restore", "me equivoqué"))
+        self.assertRegex(request.where, r"^\d{4}-\d\d-\d\dT")     # cuándo se guardó la copia, para el dueño
+        self.assertIn("como estaba antes", request.title)
+        permissions.set("file.write", "deny")
+        self.assertFalse(service.run_command("file.restore", {"id": restored["payload"]["backup"]})["ok"])
+        self.assertFalse(service.run_command("file.restore", {"id": "nope"})["ok"])    # mal hecha: ni se pregunta
+        entries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(e["command"], e["decision"], e["summary"]) for e in entries], [
+            ("file.edit", "auto", str(self.file)), ("file.backups", "auto", ""),
+            ("file.restore", "allow", str(self.file)), ("file.restore", "off", str(self.file))])
 
 
 class AppUpdateTest(unittest.TestCase):

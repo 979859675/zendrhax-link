@@ -540,7 +540,18 @@ internal static class Strings
         ["Muse recibirá una imagen de lo que se vea en ese momento."] =
             "Muse will get a picture of what is showing at that moment.",
         ["Ten en cuenta"] = "Keep in mind",
-        ["El archivo ya existe: lo que tiene ahora se perderá"] = "The file already exists: what it holds now will be lost",
+        ["El archivo ya existe y se reemplaza. Antes se guarda una copia de cómo está ahora (si no pasa de 100 MB)"] =
+            "The file already exists and will be replaced. A copy of it as it is now is kept first (if it is under 100 MB)",
+        ["Deshacer un cambio en un archivo"] = "Undo a change to a file",
+        ["Ver las copias de archivos guardadas"] = "See the kept copies of files",
+        ["Muse quiere deshacer un cambio quitando un archivo que creó"] = "Muse wants to undo a change by removing a file it created",
+        ["Muse quiere devolver un archivo a como estaba antes"] = "Muse wants to put a file back as it was before",
+        ["Vuelve a como estaba el {0}"] = "It goes back to how it was on {0}",
+        ["Antes se guarda una copia de cómo está ahora, por si quieres volver atrás"] =
+            "A copy of it as it is now is kept first, in case you want to go back",
+        ["Copias de archivos antes de cambiarlos"] = "Copies of files before they are changed",
+        ["Antes de que Muse cambie o reemplace un archivo, se guarda aquí cómo estaba, durante 14 días. Pídele a Muse que deshaga un cambio, o recupera tú el archivo desde esta carpeta. No cubre lo que cambie o borre con un comando."] =
+            "Before Muse changes or replaces a file, a copy of it as it was is kept here for 14 days. Ask Muse to undo a change, or get the file back yourself from this folder. It does not cover what Muse changes or deletes with a command.",
         ["Se ejecuta en la carpeta {0}"] = "It runs in the folder {0}",
         ["Ver el comando exacto"] = "See the exact command",
         ["Ver los detalles"] = "See the details",

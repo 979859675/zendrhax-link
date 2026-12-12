@@ -131,6 +131,8 @@ public sealed class ActivityEntry
         "file.grep" => Loc.T("Buscar un texto en archivos"),
         "file.write" => Loc.T("Guardar un archivo"),
         "file.edit" => Loc.T("Cambiar un archivo"),
+        "file.restore" => Loc.T("Deshacer un cambio en un archivo"),
+        "file.backups" => Loc.T("Ver las copias de archivos guardadas"),
         "device.health" => Loc.T("Ver el estado del PC"),
         "device.help" => Loc.T("Consultar qué puede hacer en este PC"),
         "pc.notice" => Loc.T("Aviso del PC a Muse"),

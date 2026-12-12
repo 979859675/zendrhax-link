@@ -105,6 +105,7 @@ sustituye lo que depende de Linux:
 | `caution.py` | No sustituye nada: lo que el PC le recuerda a Muse cuando un comando se ejecuta sin que el dueño lo vea |
 | `pc_help.py` | No sustituye nada: `device.help`, lo que Muse puede hacer en este PC ahora mismo y cómo |
 | `app_update.py` | No sustituye nada: lo que la app cuenta de su versión, para que Muse lo sepa y avise de una nueva |
+| `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
 | `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
 
@@ -298,6 +299,30 @@ línea. `file.edit` (también en `text_files.py`) sustituye `old_text` por
   recordar: cada cambio se pregunta.
 - No crea archivos (eso es `file.write`) ni toca binarios o archivos de más
   de 16 MB.
+
+### Deshacer un cambio (`file.backups`, `file.restore`)
+
+Un agente de código trabaja tranquilo porque tiene git; Muse en un PC no lo
+tiene. `file_backup.py` es la red de seguridad:
+
+- Antes de que `file.edit` o `file.write` (con su último trozo) cambien un
+  archivo, se guarda cómo estaba, y el resultado lleva un `backup` con el
+  identificador de esa copia. Si el cambio no llega a hacerse, la copia se
+  descarta.
+- `file.restore` con ese identificador deja el archivo como en la copia. Si
+  el archivo no existía antes del cambio, lo quita. Antes guarda lo que hay,
+  así que deshacer también se puede deshacer. Se rige por el permiso de
+  "Crear y cambiar archivos" y tiene su propia ventana de aprobación.
+- `file.backups` lista las copias (todas, o las de un archivo o carpeta). No
+  se pregunta: solo enseña rutas de archivos que el propio Muse cambió.
+- Las copias están en `%LOCALAPPDATA%\MuseWindows\backups`, una carpeta por
+  día y cada archivo con la hora delante de su nombre, para que el dueño las
+  entienda sin la app (Configuración › "Copias de archivos antes de
+  cambiarlos" abre la carpeta). `index.jsonl` dice de dónde salió cada una.
+- Límites: no se copian archivos de más de 100 MB; las copias duran 14 días
+  y, si entre todas pasan de 1 GB, se borran las más antiguas.
+- **No cubre** lo que Muse cambie o borre con un comando (`system.run`): ahí
+  la app no sabe qué archivos se tocan. La ayuda de Muse se lo dice.
 
 ### El PC avisa a Muse (`muse-watch`)
 

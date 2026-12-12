@@ -144,6 +144,11 @@ def presentation(name: str, params: dict) -> dict:
         reason = params.get("reason")
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
         return {"text": str(params.get("path", "")), "reason": reason, "action": "edit"}
+    if name == "file.restore":      # el servicio añade el archivo y el momento de la copia
+        reason = params.get("reason")
+        reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        return {"text": str(params.get("path", "")), "reason": reason,
+                "action": "remove" if params.get("new") else "restore", "where": str(params.get("saved", ""))}
     if name in ("file.glob", "file.grep"):
         reason = params.get("reason")
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
@@ -216,6 +221,12 @@ def describe(name: str, params: dict) -> tuple[str, str]:
         return "Muse quiere leer este archivo de tu PC:", str(params.get("path", ""))
     if name == "file.edit":
         return "Muse quiere cambiar este archivo de tu PC:", text_files.changes_shown(params)
+    if name == "file.restore":
+        if params.get("new"):
+            return ("Muse quiere deshacer un cambio quitando este archivo, que antes no existía:",
+                    str(params.get("path", "")))
+        return ("Muse quiere devolver este archivo a como estaba antes de un cambio:",
+                f"{params.get('path', '')}\nCopia guardada: {params.get('saved', '')}")
     if name == "file.glob":
         return ("Muse quiere ver qué archivos tienes:",
                 f"Archivos «{params.get('pattern', '')}» en {text_files.where(name, params)}")
@@ -255,8 +266,10 @@ def summary(name: str, params: dict) -> str:
         return f"{params.get('path', '')} @{offset}"
     if name in ("file.glob", "file.grep"):
         return f"{str(params.get('pattern', ''))[:200]} · {text_files.where(name, params)}"
-    if name == "file.edit":
+    if name in ("file.edit", "file.restore"):
         return str(params.get("path", ""))
+    if name == "file.backups":
+        return str(params.get("path") or "")
     if name == "pc.notice":
         return str(params.get("what", ""))[:300]
     if name == "screen.capture":

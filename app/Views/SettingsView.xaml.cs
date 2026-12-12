@@ -297,6 +297,12 @@ public sealed partial class SettingsView : UserControl
     private void OnOpenLogs(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.Data } });
 
+    private void OnOpenBackups(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(Paths.Backups);
+        Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.Backups } });
+    }
+
     private async void OnQuit(object sender, RoutedEventArgs e)
     {
         var dialog = new ContentDialog

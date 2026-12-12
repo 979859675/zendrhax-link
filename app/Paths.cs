@@ -17,6 +17,9 @@ public static class Paths
 
     public static string WebViewData => Path.Combine(Data, "WebView2");
     public static string ActivityLog => Path.Combine(Data, "activity.jsonl");
+
+    /// <summary>Donde el motor guarda cada archivo antes de que Muse lo cambie.</summary>
+    public static string Backups => Path.Combine(Data, "backups");
     public static string EngineLog => Path.Combine(Data, "engine.log");
     public static string AppLog => Path.Combine(Data, "app.log");
     public static string Icon => Path.Combine(AppContext.BaseDirectory, "Assets", "zendrhax-link.ico");

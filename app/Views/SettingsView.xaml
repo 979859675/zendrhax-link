@@ -95,6 +95,11 @@
             </controls:SettingCard>
 
             <TextBlock Margin="0,24,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Aplicación" />
+            <controls:SettingCard Description="Antes de que Muse cambie o reemplace un archivo, se guarda aquí cómo estaba, durante 14 días. Pídele a Muse que deshaga un cambio, o recupera tú el archivo desde esta carpeta. No cubre lo que cambie o borre con un comando."
+                                  Glyph="&#xE7A7;"
+                                  Header="Copias de archivos antes de cambiarlos">
+                <Button Click="OnOpenBackups" Content="Abrir carpeta" />
+            </controls:SettingCard>
             <controls:SettingCard Description="Por si necesitas ayuda: aquí se guarda lo que pasa en la app."
                                   Glyph="&#xE8B7;"
                                   Header="Carpeta de registros">

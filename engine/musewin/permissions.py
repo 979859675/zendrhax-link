@@ -60,7 +60,9 @@ SAME_AS = {"screen.read": "screen.capture",
            # Leer texto, listar archivos y buscar en ellos es leer archivos.
            "file.text": "file.read", "file.glob": "file.read", "file.grep": "file.read",
            # Cambiar un trozo de un archivo es modificarlo.
-           "file.edit": "file.write"}
+           "file.edit": "file.write",
+           # Deshacer un cambio también es modificar el archivo.
+           "file.restore": "file.write"}
 
 
 def default_mode(command: str) -> str:
