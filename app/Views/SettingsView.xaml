@@ -73,6 +73,27 @@
                      IsOpen="False"
                      Severity="Warning" />
 
+            <TextBlock Margin="0,24,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Actualizaciones" />
+            <controls:SettingCard x:Name="UpdateCard" Glyph="&#xE895;" Header="Versión de Zendrhax Link">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <HyperlinkButton x:Name="UpdateNotes"
+                                     Click="OnUpdateNotes"
+                                     Content="Ver novedades"
+                                     Visibility="Collapsed" />
+                    <Button x:Name="UpdateButton" Click="OnUpdate" Content="Buscar actualizaciones" />
+                </StackPanel>
+            </controls:SettingCard>
+            <controls:SettingCard Description="Una vez al día, la app pregunta a GitHub si hay una versión nueva. No envía ningún dato tuyo y nunca instala nada sin que lo pidas."
+                                  Glyph="&#xE72C;"
+                                  Header="Buscar actualizaciones automáticamente">
+                <ToggleSwitch x:Name="UpdatesSwitch"
+                              MinWidth="0"
+                              AutomationProperties.Name="Buscar actualizaciones automáticamente"
+                              OffContent="No"
+                              OnContent="Sí"
+                              Toggled="OnUpdatesToggled" />
+            </controls:SettingCard>
+
             <TextBlock Margin="0,24,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Aplicación" />
             <controls:SettingCard Description="Por si necesitas ayuda: aquí se guarda lo que pasa en la app."
                                   Glyph="&#xE8B7;"

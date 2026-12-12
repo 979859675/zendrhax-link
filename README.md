@@ -575,7 +575,8 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `MainWindow.xaml` | Barra de título, menú lateral y el chat |
 | `Views/` | Las páginas Primeros pasos, la guía de vinculación, Actividad, Permisos, Vigilancia y Configuración |
 | `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con sus interruptores) |
-| `AppSettings.cs` | Inicio con Windows, segundo plano, avisos e idioma |
+| `AppSettings.cs` | Inicio con Windows, segundo plano, avisos, idioma y actualizaciones |
+| `Updater.cs` | Actualizaciones: consulta la última versión publicada en GitHub, baja su instalador, comprueba su huella y lo ejecuta |
 | `Loc.cs`, `Strings.En.cs` | El idioma: los textos se escriben en español y `Strings.En.cs` los traduce |
 | `Toasts.cs` | Notificaciones de Windows |
 | `ApprovalWindow.xaml` | La pregunta al usuario |
@@ -615,6 +616,29 @@ compila `ZendrhaxLink.iss` con Inno Setup 6.
   el historial siguen en la carpeta de datos. Al desinstalar se pregunta si
   borrarlos ("No" por defecto; en silencio nunca se borran).
 - No está firmado: Windows SmartScreen avisa la primera vez.
+- Con `/SILENT /RELAUNCH=1` vuelve a abrir la app al terminar: es como la
+  lanza la propia app al actualizarse.
+
+### Actualizaciones desde la app (`Updater.cs`)
+
+Las versiones se publican como *releases* del repositorio, con el instalador
+adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
+
+- La app pregunta a GitHub por la última versión publicada una vez al día
+  (20 segundos después de abrirse y cada 24 horas) y al pulsar "Buscar
+  actualizaciones". Se puede apagar. Si hay una más nueva, avisa una vez con
+  una notificación de Windows.
+- Nada se instala solo. Al pulsar "Actualizar a ..." y confirmar, descarga el
+  instalador, comprueba que su tamaño y su huella SHA-256 son los que GitHub
+  publica para ese archivo, lo ejecuta y la app se cierra; el instalador la
+  vuelve a abrir. Tarda alrededor de un minuto y las sesiones abiertas de
+  Muse se cierran.
+- Solo acepta un instalador llamado `ZendrhaxLink-Setup-<versión>.exe` que
+  venga de las releases de este repositorio, por HTTPS. Si la release no trae
+  huella, o lo descargado no coincide, no instala nada y ofrece abrir la
+  página de descarga.
+- Límite: el instalador no está firmado, así que la huella garantiza que el
+  archivo es el publicado en el repositorio, no quién lo publicó.
 - Lleva la guía de vinculación (`docs/`) y los scripts de WSL (`engine/tools/wsl/`).
 - Emparejar un PC nuevo sigue siendo el paso de WSL de abajo.
 
@@ -793,6 +817,10 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   va cifrado aparte: lo protege tu usuario de Windows.
 - El asistente de vinculación descarga WSL, Ubuntu y usbipd-win de sus
   sitios oficiales, solo cuando tú lo pides.
+- Para saber si hay una versión nueva, la app pregunta a GitHub una vez al
+  día por la última publicada. La petición lleva solo el nombre y la versión
+  de la app; GitHub ve tu dirección IP, como cualquier sitio web. Se apaga en
+  Configuración › Actualizaciones.
 - Al desinstalar puedes borrar la carpeta de datos.
 
 ## Límites

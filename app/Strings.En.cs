@@ -337,6 +337,33 @@ internal static class Strings
             "Your PC disconnects from Muse until you open the app again.",
         ["{0} (compilada el {1})"] = "{0} (built {1})",
         ["Hecho por Zendrhax."] = "Made by Zendrhax.",
+        ["Actualizaciones"] = "Updates",
+        ["Versión de Zendrhax Link"] = "Zendrhax Link version",
+        ["Ver novedades"] = "What's new",
+        ["Buscar actualizaciones"] = "Check for updates",
+        ["Buscar actualizaciones automáticamente"] = "Check for updates automatically",
+        ["Una vez al día, la app pregunta a GitHub si hay una versión nueva. No envía ningún dato tuyo y nunca instala nada sin que lo pidas."] =
+            "Once a day, the app asks GitHub whether there is a new version. It sends none of your data and never installs anything unless you ask.",
+        ["Hay una versión nueva: {0}. Tienes la {1}."] = "A new version is available: {0}. You have {1}.",
+        ["Actualizar a {0}"] = "Update to {0}",
+        ["Abrir la página de descarga"] = "Open the download page",
+        ["Tienes la última versión ({0})."] = "You have the latest version ({0}).",
+        ["Tienes la versión {0}."] = "You have version {0}.",
+        ["No se pudo consultar si hay una más nueva. Comprueba tu conexión a internet."] =
+            "Could not check for a newer one. Check your internet connection.",
+        ["Buscando…"] = "Checking…",
+        ["¿Actualizar a la versión {0}?"] = "Update to version {0}?",
+        ["La app se cierra, se actualiza y vuelve a abrirse sola. Tu PC se desconecta de Muse alrededor de un minuto y las terminales que Muse tenga abiertas se cierran."] =
+            "The app closes, updates and opens again by itself. Your PC disconnects from Muse for about a minute and any terminals Muse has open are closed.",
+        ["Actualizar ahora"] = "Update now",
+        ["Descargando… {0} %"] = "Downloading… {0}%",
+        ["Instalando…"] = "Installing…",
+        ["La descarga no coincide con la versión publicada y no se instaló. Inténtalo más tarde."] =
+            "The download does not match the published version and was not installed. Try again later.",
+        ["No se pudo descargar la actualización. Inténtalo más tarde o usa «Ver novedades» para bajarla a mano."] =
+            "The update could not be downloaded. Try again later or use “What's new” to download it yourself.",
+        ["Hay una versión nueva de Zendrhax Link"] = "A new version of Zendrhax Link is available",
+        ["Versión {0}. Ábrela en Configuración para actualizar."] = "Version {0}. Open Settings to update.",
         ["Zendrhax Link {0}. App de la comunidad para Muse; no es un producto oficial de Meta."] =
             "Zendrhax Link {0}. A community app for Muse; not an official Meta product.",
 

@@ -50,8 +50,11 @@ internal sealed class Toasts
         }
     }
 
-    /// <summary>Una notificación con título y texto. Devuelve false si Windows no la aceptó.</summary>
-    public bool Show(string title, string text)
+    /// <summary>
+    /// Una notificación con título y texto. Devuelve false si Windows no la aceptó.
+    /// <paramref name="clicked"/> sustituye, para este aviso, a lo que se hace al pulsarlo.
+    /// </summary>
+    public bool Show(string title, string text, Action? clicked = null)
     {
         try
         {
@@ -61,7 +64,7 @@ internal sealed class Toasts
             lines[0].InnerText = title;
             lines[1].InnerText = text;
             var toast = new ToastNotification(content);
-            toast.Activated += (_, _) => _clicked();
+            toast.Activated += (_, _) => (clicked ?? _clicked)();
             _notifier.Show(toast);
             return true;
         }

@@ -1,0 +1,243 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace MuseWindows;
+
+/// <summary>Una versión publicada: su número, su página y, si trae instalador verificable, de dónde bajarlo.</summary>
+public sealed record Release(Version Version, string Page, string? Installer, string? FileName, long Size, string? Sha256)
+{
+    /// <summary>Si la app puede instalarla sola: hay instalador y GitHub publica su huella.</summary>
+    public bool CanInstall => Installer is not null && FileName is not null && Sha256 is not null && Size > 0;
+}
+
+/// <summary>
+/// Las actualizaciones de la app: consulta la última versión publicada en GitHub,
+/// baja su instalador, comprueba que es el archivo publicado y lo ejecuta.
+///
+/// Solo se habla con GitHub y solo se pregunta por la última versión: no se
+/// envía ningún dato del usuario ni del PC. Nada se instala sin que el usuario
+/// lo pida.
+/// </summary>
+public static partial class Updater
+{
+    /// <summary>El repositorio público de la app. De ningún otro sitio se acepta un instalador.</summary>
+    public const string Repository = "rody8708/zendrhax-link";
+
+    private const string LatestUrl = "https://api.github.com/repos/" + Repository + "/releases/latest";
+    private const string PagePrefix = "https://github.com/" + Repository + "/releases/";
+    private const string DownloadPrefix = "https://github.com/" + Repository + "/releases/download/";
+    private const long MaxInstallerBytes = 400L * 1024 * 1024;
+
+    /// <summary>La versión de esta app.</summary>
+    public static Version Current { get; } = Normalize(Assembly.GetExecutingAssembly().GetName().Version);
+
+    // Después de Current: los campos estáticos se inician en este orden y el cliente la usa.
+    private static readonly HttpClient Http = CreateClient();
+
+    /// <summary>La última versión publicada que se conoce; null si aún no se ha podido consultar.</summary>
+    public static Release? Latest { get; private set; }
+
+    /// <summary>Hay una versión publicada más nueva que esta.</summary>
+    public static bool Available => Latest is not null && Latest.Version > Current;
+
+    /// <summary>Se llama cuando cambia <see cref="Latest"/>, en el hilo que hizo la consulta.</summary>
+    public static event Action? Changed;
+
+    [GeneratedRegex(@"^ZendrhaxLink-Setup-\d+(\.\d+){1,3}\.exe$")]
+    private static partial Regex InstallerName();
+
+    [GeneratedRegex(@"^sha256:([0-9a-fA-F]{64})$")]
+    private static partial Regex Digest();
+
+    private static HttpClient CreateClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        // GitHub exige un User-Agent; lleva solo el nombre de la app y su versión.
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("ZendrhaxLink/" + Current.ToString(3));
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return client;
+    }
+
+    private static Version Normalize(Version? version) =>
+        version is null ? new Version(0, 0, 0) : new Version(version.Major, version.Minor, Math.Max(version.Build, 0));
+
+    /// <summary>
+    /// Pregunta a GitHub por la última versión. Devuelve null si no se pudo (sin red, GitHub caído
+    /// o una respuesta que no se entiende); nunca lanza por eso.
+    /// </summary>
+    public static async Task<Release?> CheckAsync(CancellationToken cancel = default)
+    {
+        try
+        {
+            using var response = await Http.GetAsync(LatestUrl, cancel);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+            var release = Parse(await response.Content.ReadAsStringAsync(cancel));
+            if (release is not null)
+            {
+                Latest = release;
+                Changed?.Invoke();
+            }
+            return release;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Lo que interesa de la respuesta de GitHub; null si no describe una versión de esta app.</summary>
+    public static Release? Parse(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("tag_name", out var tag) || tag.GetString() is not string name ||
+                !Version.TryParse(name.TrimStart('v', 'V'), out var parsed))
+            {
+                return null;
+            }
+            var page = root.TryGetProperty("html_url", out var url) && url.GetString() is string link &&
+                       link.StartsWith(PagePrefix, StringComparison.Ordinal)
+                ? link
+                : PagePrefix + "latest";
+            var found = new Release(Normalize(parsed), page, null, null, 0, null);
+            if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+            {
+                return found;
+            }
+            foreach (var asset in assets.EnumerateArray())
+            {
+                if (asset.TryGetProperty("name", out var file) && file.GetString() is string fileName &&
+                    InstallerName().IsMatch(fileName) &&
+                    asset.TryGetProperty("browser_download_url", out var from) && from.GetString() is string source &&
+                    source.StartsWith(DownloadPrefix, StringComparison.Ordinal) &&
+                    asset.TryGetProperty("size", out var bytes) && bytes.TryGetInt64(out var size) &&
+                    size is > 0 and <= MaxInstallerBytes)
+                {
+                    var digest = asset.TryGetProperty("digest", out var sum) && sum.GetString() is string text
+                        ? Digest().Match(text)
+                        : Match.Empty;
+                    return found with
+                    {
+                        Installer = source, FileName = fileName, Size = size,
+                        Sha256 = digest.Success ? digest.Groups[1].Value.ToLowerInvariant() : null,
+                    };
+                }
+            }
+            return found;
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Baja el instalador a la carpeta temporal y comprueba tamaño y huella. Devuelve su ruta;
+    /// lanza <see cref="InvalidDataException"/> si lo descargado no es el archivo publicado.
+    /// </summary>
+    public static async Task<string> DownloadAsync(Release release, IProgress<double>? progress = null,
+        CancellationToken cancel = default)
+    {
+        if (!release.CanInstall)
+        {
+            throw new InvalidOperationException("esta versión no trae un instalador verificable");
+        }
+        var folder = Path.Combine(Path.GetTempPath(), "ZendrhaxLink-update");
+        Directory.CreateDirectory(folder);
+        var target = Path.Combine(folder, release.FileName!);
+        try
+        {
+            using var response = await Http.GetAsync(release.Installer, HttpCompletionOption.ResponseHeadersRead, cancel);
+            response.EnsureSuccessStatusCode();
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long done = 0;
+            await using (var source = await response.Content.ReadAsStreamAsync(cancel))
+            await using (var file = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var buffer = new byte[1 << 16];
+                int read;
+                while ((read = await source.ReadAsync(buffer, cancel)) > 0)
+                {
+                    done += read;
+                    if (done > release.Size)
+                    {
+                        throw new InvalidDataException("el instalador descargado es más grande que el publicado");
+                    }
+                    hash.AppendData(buffer, 0, read);
+                    await file.WriteAsync(buffer.AsMemory(0, read), cancel);
+                    progress?.Report((double)done / release.Size);
+                }
+            }
+            var actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+            if (done != release.Size || actual != release.Sha256)
+            {
+                throw new InvalidDataException("el instalador descargado no coincide con el publicado");
+            }
+            return target;
+        }
+        catch
+        {
+            TryDelete(target);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Lanza el instalador ya comprobado: cierra la app, la actualiza y la vuelve a abrir.
+    /// Quien llama debe cerrar la app justo después.
+    /// </summary>
+    public static void Install(string installer)
+    {
+        Process.Start(new ProcessStartInfo(installer)
+        {
+            UseShellExecute = false,
+            ArgumentList = { "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1" },
+        });
+    }
+
+    /// <summary>Abre en el navegador la página de la versión, siempre dentro del repositorio de la app.</summary>
+    public static void OpenPage(Release? release)
+    {
+        var page = release?.Page is string link && link.StartsWith(PagePrefix, StringComparison.Ordinal)
+            ? link
+            : PagePrefix + "latest";
+        Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });
+    }
+
+    /// <summary>Borra los instaladores de actualizaciones anteriores.</summary>
+    public static void CleanUp()
+    {
+        try
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "ZendrhaxLink-update");
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+}

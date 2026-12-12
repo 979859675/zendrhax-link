@@ -3,7 +3,7 @@ using Microsoft.Win32;
 
 namespace MuseWindows;
 
-/// <summary>Los ajustes de la app que no son permisos: inicio con Windows, qué pasa al cerrar la ventana, idioma y avisos.</summary>
+/// <summary>Los ajustes de la app que no son permisos: inicio con Windows, qué pasa al cerrar la ventana, idioma, avisos y actualizaciones.</summary>
 public static class AppSettings
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -13,6 +13,8 @@ public static class AppSettings
     private static bool _keepInTray = true;
     private static bool _notifyMessages = true;
     private static string _language = Loc.Auto;
+    private static bool _checkUpdates = true;
+    private static string _notifiedVersion = "";
 
     /// <summary>Lo que Windows ejecuta al iniciar sesión: la app, directa a la bandeja.</summary>
     private static string StartupCommand => $"\"{Environment.ProcessPath}\" --tray";
@@ -37,6 +39,16 @@ public static class AppSettings
                 language.GetString() is Loc.Spanish or Loc.English)
             {
                 _language = language.GetString()!;
+            }
+            if (saved.TryGetProperty("check_updates", out var updates) &&
+                updates.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                _checkUpdates = updates.GetBoolean();
+            }
+            if (saved.TryGetProperty("notified_version", out var notified) &&
+                notified.ValueKind is JsonValueKind.String)
+            {
+                _notifiedVersion = notified.GetString()!;
             }
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
@@ -82,6 +94,28 @@ public static class AppSettings
         }
     }
 
+    /// <summary>Preguntar a GitHub, una vez al día, si hay una versión nueva de la app.</summary>
+    public static bool CheckUpdates
+    {
+        get => _checkUpdates;
+        set
+        {
+            _checkUpdates = value;
+            Save();
+        }
+    }
+
+    /// <summary>La versión nueva de la que ya se avisó, para no repetir el aviso.</summary>
+    public static string NotifiedVersion
+    {
+        get => _notifiedVersion;
+        set
+        {
+            _notifiedVersion = value;
+            Save();
+        }
+    }
+
     private static void Save()
     {
         try
@@ -89,6 +123,7 @@ public static class AppSettings
             System.IO.File.WriteAllText(File, JsonSerializer.Serialize(new
             {
                 keep_in_tray = _keepInTray, notify_messages = _notifyMessages, language = _language,
+                check_updates = _checkUpdates, notified_version = _notifiedVersion,
             }));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

@@ -93,6 +93,8 @@ Root: HKCU; Subkey: "Software\Classes\AppUserModelId\MuseWindows.App"; Flags: do
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:OpenNow}"; Flags: nowait postinstall skipifsilent
+; Cuando la app se actualiza sola lanza el instalador en silencio con /RELAUNCH=1.
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WantsRelaunch
 
 [UninstallDelete]
 ; Python deja __pycache__ junto a los .py; la carpeta de la app es solo nuestra.
@@ -122,6 +124,12 @@ begin
     Closed := True;
   if Closed then
     Sleep(1500);
+end;
+
+{ La app se actualizó a sí misma y quiere volver a abrirse al terminar. }
+function WantsRelaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;
 
 function Installed: Boolean;

@@ -78,6 +78,11 @@ public sealed partial class MainWindow : Window
         AppWindow.IsVisible && ReferenceEquals(Nav.SelectedItem, ChatItem) &&
         Win32.GetForegroundWindow() == Win32.Handle(this);
 
+    /// <summary>True si el usuario tiene Configuración a la vista.</summary>
+    public bool SettingsInFront =>
+        AppWindow.IsVisible && ReferenceEquals(Nav.SelectedItem, SettingsItem) &&
+        Win32.GetForegroundWindow() == Win32.Handle(this);
+
     /// <summary>La ventana se va a mostrar: el chat vuelve si se había soltado.</summary>
     public void Reveal()
     {

@@ -55,6 +55,57 @@ public partial class App : Application
         {
             ShowMain();
         }
+        WatchUpdates();
+    }
+
+    /// <summary>Una vez al día, si el usuario no lo apagó, pregunta a GitHub si hay una versión nueva.</summary>
+    private async void WatchUpdates()
+    {
+        Updater.CleanUp();
+        Updater.Changed += () => _ui.TryEnqueue(NotifyUpdate);
+        await Task.Delay(TimeSpan.FromSeconds(20));
+        while (!_quitting)
+        {
+            if (AppSettings.CheckUpdates)
+            {
+                await Updater.CheckAsync();
+            }
+            await Task.Delay(TimeSpan.FromHours(24));
+        }
+    }
+
+    /// <summary>Avisa de una versión nueva, una sola vez por versión. Instalarla es cosa del usuario.</summary>
+    private void NotifyUpdate()
+    {
+        if (_quitting || !Updater.Available)
+        {
+            return;
+        }
+        var version = Updater.Latest!.Version.ToString(3);
+        if (AppSettings.NotifiedVersion == version)
+        {
+            return;
+        }
+        AppSettings.NotifiedVersion = version;
+        if (_main.SettingsInFront)      // ya lo está viendo
+        {
+            return;
+        }
+        var title = Loc.T("Hay una versión nueva de Zendrhax Link");
+        var text = Loc.T("Versión {0}. Ábrela en Configuración para actualizar.", version);
+        if (_toasts?.Show(title, text, () => _ui.TryEnqueue(OpenSettings)) != true)
+        {
+            _tray.Notify(title, text);
+        }
+    }
+
+    private void OpenSettings()
+    {
+        if (!_quitting)
+        {
+            _main.Show("settings");
+            ShowMain();
+        }
     }
 
     private void ShowMain()

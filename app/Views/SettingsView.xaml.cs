@@ -10,6 +10,9 @@ public sealed partial class SettingsView : UserControl
 {
     private EngineClient _engine = null!;
     private bool _showing;
+    private bool _updating;         // buscando o descargando una actualización
+    private bool _checkFailed;      // la última consulta a GitHub no salió
+    private string _updateProblem = "";
 
     public SettingsView()
     {
@@ -27,6 +30,7 @@ public sealed partial class SettingsView : UserControl
         StartupSwitch.IsOn = AppSettings.StartWithWindows;
         TraySwitch.IsOn = AppSettings.KeepInTray;
         NotifySwitch.IsOn = AppSettings.NotifyMessages;
+        UpdatesSwitch.IsOn = AppSettings.CheckUpdates;
         LanguageBox.SelectedItem = LanguageBox.Items.OfType<ComboBoxItem>()
             .First(item => (string)item.Tag == AppSettings.Language);
         _showing = false;
@@ -44,6 +48,127 @@ public sealed partial class SettingsView : UserControl
         engine.StatusChanged += ShowConnection;
         engine.SetupChanged += ShowConnection;
         ShowConnection();
+        Updater.Changed += () => DispatcherQueue.TryEnqueue(ShowUpdate);
+        ShowUpdate();
+    }
+
+    /// <summary>Qué versión hay, si existe una más nueva y qué hace el botón.</summary>
+    private void ShowUpdate()
+    {
+        if (_updating)
+        {
+            return;
+        }
+        var current = Updater.Current.ToString(3);
+        var latest = Updater.Latest;
+        string status;
+        if (Updater.Available)
+        {
+            status = Loc.T("Hay una versión nueva: {0}. Tienes la {1}.", latest!.Version.ToString(3), current);
+            UpdateButton.Content = latest.CanInstall
+                ? Loc.T("Actualizar a {0}", latest.Version.ToString(3))
+                : Loc.T("Abrir la página de descarga");
+        }
+        else
+        {
+            status = latest is not null
+                ? Loc.T("Tienes la última versión ({0}).", current)
+                : Loc.T("Tienes la versión {0}.", current);
+            if (_checkFailed)
+            {
+                status += " " + Loc.T("No se pudo consultar si hay una más nueva. Comprueba tu conexión a internet.");
+            }
+            UpdateButton.Content = Loc.T("Buscar actualizaciones");
+        }
+        UpdateCard.Description = _updateProblem.Length > 0 ? status + " " + _updateProblem : status;
+        UpdateNotes.Visibility = Updater.Available ? Visibility.Visible : Visibility.Collapsed;
+        UpdateButton.IsEnabled = true;
+    }
+
+    private void OnUpdateNotes(object sender, RoutedEventArgs e) => Updater.OpenPage(Updater.Latest);
+
+    private void OnUpdatesToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_showing)
+        {
+            AppSettings.CheckUpdates = UpdatesSwitch.IsOn;
+        }
+    }
+
+    /// <summary>El botón busca una versión nueva o, si ya la hay, la descarga, la comprueba y la instala.</summary>
+    private async void OnUpdate(object sender, RoutedEventArgs e)
+    {
+        if (_updating)
+        {
+            return;
+        }
+        _updateProblem = "";
+        if (!Updater.Available)
+        {
+            _updating = true;
+            UpdateButton.IsEnabled = false;
+            UpdateButton.Content = Loc.T("Buscando…");
+            _checkFailed = await Updater.CheckAsync() is null;
+            _updating = false;
+            ShowUpdate();
+            return;
+        }
+        var release = Updater.Latest!;
+        if (!release.CanInstall)
+        {
+            Updater.OpenPage(release);
+            return;
+        }
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Actualizar a la versión {0}?", release.Version.ToString(3)),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "La app se cierra, se actualiza y vuelve a abrirse sola. Tu PC se desconecta de Muse " +
+                    "alrededor de un minuto y las terminales que Muse tenga abiertas se cierran."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Actualizar ahora"),
+            CloseButtonText = Loc.T("Más tarde"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+        _updating = true;
+        UpdateButton.IsEnabled = false;
+        UpdateButton.Content = Loc.T("Descargando… {0} %", 0);
+        try
+        {
+            var shown = 0;
+            var progress = new Progress<double>(done =>
+            {
+                var percent = (int)(done * 100);
+                if (percent != shown && _updating)
+                {
+                    shown = percent;
+                    UpdateButton.Content = Loc.T("Descargando… {0} %", percent);
+                }
+            });
+            var installer = await Updater.DownloadAsync(release, progress);
+            UpdateButton.Content = Loc.T("Instalando…");
+            Updater.Install(installer);
+            ((App)Application.Current).Quit();
+        }
+        catch (Exception error) when (error is System.Net.Http.HttpRequestException or IOException
+                                          or TaskCanceledException or InvalidDataException
+                                          or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Paths.LogAppError(error);
+            _updateProblem = error is InvalidDataException
+                ? Loc.T("La descarga no coincide con la versión publicada y no se instaló. Inténtalo más tarde.")
+                : Loc.T("No se pudo descargar la actualización. Inténtalo más tarde o usa «Ver novedades» para bajarla a mano.");
+            _updating = false;
+            ShowUpdate();
+        }
     }
 
     private void ShowConnection()
