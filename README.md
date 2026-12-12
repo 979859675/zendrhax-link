@@ -676,6 +676,8 @@ adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
   página de descarga.
 - Límite: el instalador no está firmado, así que la huella garantiza que el
   archivo es el publicado en el repositorio, no quién lo publicó.
+- Al pulsar "Actualizar", la app vuelve a preguntar a GitHub antes de descargar: si desde que
+  avisó se publicó otra versión, instala esa, la última.
 - Muse también se entera (`engine/musewin/app_update.py`): la app le dice al
   motor qué versión hay instalada y si hay una más nueva. `device.help` lo
   muestra, y el PC le escribe a Muse una vez por versión para que se lo cuente

@@ -113,6 +113,18 @@ public sealed partial class SettingsView : UserControl
             ShowUpdate();
             return;
         }
+        // Puede haberse publicado otra más nueva desde que se detectó esta: se vuelve a preguntar
+        // para instalar siempre la última. Si no se puede consultar, vale la que ya se conocía.
+        _updating = true;
+        UpdateButton.IsEnabled = false;
+        UpdateButton.Content = Loc.T("Buscando…");
+        await Updater.CheckAsync();
+        _updating = false;
+        ShowUpdate();
+        if (!Updater.Available)
+        {
+            return;
+        }
         var release = Updater.Latest!;
         if (!release.CanInstall)
         {
