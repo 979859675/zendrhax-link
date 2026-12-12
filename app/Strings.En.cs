@@ -349,8 +349,8 @@ internal static class Strings
 
         // --- Configuración ---
         ["Iniciar con Windows"] = "Start with Windows",
-        ["Muse se abre solo, junto al reloj, al encender el PC. Así tu PC está listo cuando le pidas algo desde el móvil."] =
-            "Muse opens by itself, next to the clock, when the PC starts. That way your PC is ready when you ask for something from your phone.",
+        ["Zendrhax Link se abre solo, junto al reloj, al encender el PC. Así tu PC está listo cuando le pidas algo desde el móvil."] =
+            "Zendrhax Link opens by itself, next to the clock, when the PC starts. That way your PC is ready when you ask for something from your phone.",
         ["Seguir en segundo plano al cerrar la ventana"] = "Keep running when the window is closed",
         ["Al cerrar la ventana, tu PC sigue conectado a Muse. Para cerrarlo del todo, usa el icono junto al reloj o el botón de abajo."] =
             "When you close the window, your PC stays connected to Muse. To quit completely, use the icon next to the clock or the button below.",

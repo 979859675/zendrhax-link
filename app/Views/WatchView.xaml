@@ -133,7 +133,7 @@
                                 <Button Grid.Column="1"
                                         VerticalAlignment="Center"
                                         Click="OnCancelWatch"
-                                        Content="Quitar" />
+                                        Content="{x:Bind RemoveLabel}" />
                             </Grid>
                         </Border>
                     </DataTemplate>

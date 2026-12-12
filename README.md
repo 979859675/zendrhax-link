@@ -1,1066 +1,152 @@
 # Zendrhax Link
 
-> App de la comunidad para Muse. No la hace, respalda ni mantiene Meta.
-> Antes se llamaba "Muse para Windows".
+**English** · [Español](README.es.md)
 
-App de escritorio que convierte este PC en un dispositivo de Muse. Le hablas a
-Muse como siempre, desde el móvil o desde la propia app, y Muse trabaja en el
-PC:
+> Community app for Muse. It is not made, endorsed or maintained by Meta.
 
-- ejecuta comandos y mantiene terminales abiertas, también como administrador;
-- lee, busca y cambia archivos como un agente de código;
-- ve la pantalla (como foto o como texto) y usa el ratón y el teclado;
-- se entera de lo que pasa en el PC: lo que él encarga y lo que tú mandas
-  vigilar (discos, programas que fallan, descargas, reinicios pendientes).
+Zendrhax Link turns your Windows PC into a device for [Muse](https://muse.ai).
+You talk to Muse as usual, from your phone or from the app, and Muse works on
+your PC. You decide what it may do, one switch per kind of action, and
+everything it does is logged.
 
-Tú decides qué puede hacer, con un interruptor por cada cosa: desactivado,
-preguntar cada vez (en una ventana del PC o en el chat) o sin preguntar. Todo
-lo que hace queda en Actividad.
+It does not replace Muse: Muse is still the agent. This app only gives it the
+tools of your PC.
 
-No reemplaza a Muse: Muse sigue siendo el agente. Esta app solo le da las
-herramientas del PC.
+![Permissions page: one switch per kind of action](media/screenshots/02-permissions.png)
 
-## Antes de instalarla
+**[Download the latest installer](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
+[Demo video (1 min, Spanish captions)](media/zendrhax-link-demo.mp4)
 
-Esta app deja que una IA use tu PC: ejecutar comandos, cambiar archivos, ver
-la pantalla y manejar el ratón y el teclado, incluso como administrador si lo
-activas.
+## What Muse can do on your PC
 
-- De fábrica, ejecutar comandos, leer o cambiar archivos y ver la pantalla
-  piden permiso cada vez; administrador, ratón y teclado, las aprobaciones
-  por chat y la vigilancia vienen desactivados. Cada permiso que pongas en
-  "sin preguntar" es decisión tuya.
-- Los [términos de Muse](https://muse.ai/terms) piden supervisión humana: no
-  dejes que borre datos o cambie la configuración del sistema sin revisarlo.
-- Lo que Muse haga en tu PC es responsabilidad tuya. La app se entrega tal
-  cual, sin garantía (ver [LICENSE](LICENSE)).
-- Usa tu propio token y no lo compartas: es una credencial de tu cuenta.
+- Run commands and keep terminals open between messages, as administrator too
+  if you turn that on.
+- Read, search, create and edit files like a coding agent, with a backup of
+  each file before it changes it and a way to undo.
+- See the screen, as a picture or as text, and use the mouse and keyboard.
+- Know your work folders (Projects), so you do not have to paste paths in the
+  chat.
+- Hear from the PC: a job that finished, a reminder, a full disk, a program
+  that keeps crashing, a finished download.
+- Keep the PC awake while it works, and check whether you are at the PC
+  before interrupting you.
 
-## Cómo funciona
+## You stay in control
 
-1. Se empareja una vez con la app de Muse del móvil por Bluetooth LE
-   (Ajustes › Dispositivos, con "Allow community devices" activado). Ver
-   "Emparejado" más abajo.
-2. Queda en la bandeja de Windows, conectada a tu Muse por una sesión cifrada.
-3. Cuando Muse necesita el PC, envía un comando. Según tus permisos, la app
-   lo ejecuta, lo rechaza o te pregunta antes, explicando qué quiere hacer.
-4. El resultado vuelve a Muse, que responde en el mismo chat.
+- Each kind of action has three settings: off, ask me every time, or without
+  asking.
+- When Muse has to ask, a window shows what it wants to do and why, in plain
+  words. You can also answer from the chat when you are away from the PC.
+- Activity keeps what was done, when and with what result, with search and
+  filters.
+- Out of the box, running commands, reading or changing files and seeing the
+  screen ask every time. Administrator, mouse and keyboard, approvals from the
+  chat and monitoring are off.
 
-## Partes
+<p>
+  <img src="media/screenshots/08-ask-command.png" width="49%" alt="Muse asks to run a command">
+  <img src="media/screenshots/09-ask-create-file.png" width="49%" alt="Muse asks to create a file">
+</p>
 
-| Carpeta | Qué contiene | Tecnología |
-|---|---|---|
-| `engine/` | Dispositivo: emparejado, sesión con Muse, ejecución de comandos | Python, a partir del Linux Device SDK oficial |
-| `app/` | Ventana de chat (muse.ai incrustado), bandeja, aprobaciones, actividad, permisos, vigilancia y ajustes | C# + WinUI 3 |
-| `installer/` | Instalador para un PC sin nada: lleva la app, el motor y su Python | Inno Setup |
-| `docs/` | La guía de vinculación que la app muestra (`vincular.html`, `pairing.html`) | HTML |
+## Before you install
 
-El motor parte del [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk)
-de Meta (Apache 2.0). Se reutiliza el emparejado, la sesión cifrada y el cliente
-de Muse. Se adaptan a Windows tres piezas:
+This app lets an AI use your PC: run commands, change files, see the screen
+and control the mouse and keyboard, even as administrator if you allow it.
 
-- Servidor Bluetooth: BlueZ pasa a la API GATT de Windows.
-- Ejecutor de comandos: `bash` pasa a PowerShell con el usuario actual.
-- Servicio de fondo: `systemd` y `/var/lib` pasan a app de bandeja y `%LOCALAPPDATA%`.
+- Every permission you set to "without asking" is your decision.
+- The [Muse terms](https://muse.ai/terms) ask for human oversight: do not let
+  it delete data or change system settings without reviewing it.
+- What Muse does on your PC is your responsibility. The app comes as is, with
+  no warranty (see [LICENSE](LICENSE)).
+- Use your own token and do not share it: it is a credential of your account.
 
-Las aprobaciones se enganchan donde el ejemplo oficial `command_guard`
-intercepta cada comando (`Service.run_command`).
+## Requirements
 
-## Uso del motor
+- Windows 11, 64-bit. The installer also accepts Windows 10 version 2004 or
+  later, but that has not been tested.
+- Your own Muse account and the Muse app on your phone.
+- Your own device SDK token, from
+  <https://gadgets.muse.ai/settings/sdk-tokens>.
+- A USB Bluetooth adapter (the built-in one usually is), only for pairing.
 
-Desde `engine/`, con las dependencias de `requirements.txt` instaladas:
+## Install
 
-| Comando | Qué hace |
+1. Download `ZendrhaxLink-Setup-<version>.exe` from
+   [Releases](https://github.com/rody8708/zendrhax-link/releases/latest) and
+   run it. It installs for your user, without administrator. The installer is
+   not signed, so Windows SmartScreen warns the first time.
+2. Open the app and follow "Getting started": paste your token and pair the PC.
+3. Pick your permissions.
+
+Pairing happens once, over Bluetooth, with the Muse app on your phone
+(Settings › Devices, with "Allow community devices" on). Windows cannot send
+the Bluetooth announcement the phone looks for, so the app does it through a
+small Linux of its own:
+
+- It installs WSL, its own Ubuntu and usbipd-win from their official sources
+  (several hundred MB), only when you press the button. Windows asks for
+  administrator for some of these steps.
+- It lends your Bluetooth adapter to that Linux for a few minutes and gives
+  it back when it finishes, fails or is cancelled. Meanwhile Windows has no
+  Bluetooth.
+- On some PCs the adapter does not come back until the PC is fully powered
+  off. The app tells you if that happens.
+- It has been done from start to finish on two PCs. Other adapters are
+  untested.
+
+After that the app lives in the tray, starts with Windows if you want, and
+updates itself from Settings when you press the button.
+
+## Screenshots
+
+| | |
 |---|---|
-| `python -m musewin info` | Muestra el nombre esperado, el que anuncia Windows y el estado |
-| `python -m musewin check` | Prueba 3 segundos si el adaptador puede anunciar (`STARTED` = sí) |
-| `python -m musewin token` | Pide el token SDK sin mostrarlo y lo guarda |
-| `python -m musewin -v pair` | Abre el emparejado Bluetooth durante diez minutos |
-| `python -m musewin -v run` | Conecta con Muse y atiende sus comandos, pidiendo permiso en pantalla |
-| `python -m musewin unpair` | Olvida el emparejado |
-
-El estado se guarda en `%LOCALAPPDATA%\MuseWindows\state`. Pruebas sin móvil ni
-Bluetooth: `python -m unittest discover -s engine/tests`.
-
-El SDK oficial está en `vendor/muse-gadget-sdk` sin modificar; `engine/musewin`
-sustituye lo que depende de Linux:
-
-| Archivo | Qué sustituye |
-|---|---|
-| `_bootstrap.py` | Bloqueo de archivos, carpeta de estado, certificados, cuentas de Unix |
-| `executor_win.py` | `system.run` con PowerShell (7 si está, si no 5.1); procesos y `device.health` de Windows |
-| `elevated.py` | No sustituye nada: añade `system.admin`, un comando como administrador con el aviso de Windows por medio |
-| `sessions.py` | No sustituye nada: añade `muse-session`, terminales que siguen abiertas entre comandos |
-| `terminal.py` | No sustituye nada: la consola de verdad de `muse-session -Tty` (ConPTY y una pantalla virtual) |
-| `screen.py` | No sustituye nada: añade `screen.capture`, una foto de la pantalla que se manda a Muse como mensaje con imagen |
-| `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
-| `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
-| `watches.py` | No sustituye nada: añade `muse-watch`, encargos para que el PC le escriba a Muse cuando ocurre algo |
-| `pair_assistant.py` | No sustituye nada: el asistente que hace por el usuario los pasos de WSL para vincular (ver "Emparejado") |
-| `senses.py` | No sustituye nada: lo que el PC vigila por su cuenta (discos, programas que fallan, descargas, reinicio pendiente) para contárselo a Muse |
-| `chat_approval.py` | No sustituye nada: si el dueño no está en el PC, Muse le pide el permiso en el chat y el motor lee su respuesta |
-| `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep`, `file.edit` y `file.create`: leer, buscar, cambiar y crear archivos como un agente de código |
-| `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
-| `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
-| `caution.py` | No sustituye nada: lo que el PC le recuerda a Muse cuando un comando se ejecuta sin que el dueño lo vea |
-| `pc_help.py` | No sustituye nada: `device.help`, lo que Muse puede hacer en este PC ahora mismo y cómo |
-| `app_update.py` | No sustituye nada: lo que la app cuenta de su versión, para que Muse lo sepa y avise de una nueva |
-| `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.create`, `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
-| `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
-| `projects.py` | No sustituye nada: la lista de carpetas de trabajo del dueño, que Muse ve en `device.help` con sus notas y el estado de git |
-| `presence.py` | No sustituye nada: `device.presence` dice si el dueño está delante del PC, ausente, con la sesión bloqueada u ocupado con algo a pantalla completa |
-| `awake.py` | No sustituye nada: mientras Muse trabaja, le pide a Windows que no se suspenda por inactividad |
-| `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
-| `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
-
-Permisos: cada tipo de acción (ejecutar comandos, leer archivos, guardar
-archivos, ver el estado del PC) puede estar desactivado, preguntar cada vez o
-ir sin preguntar. Por defecto todo pregunta, menos el estado del PC, que no lee
-datos, y actuar como administrador, que viene apagado y no admite "sin
-preguntar". Lo que pregunta muestra el comando o la ruta exactos; sin respuesta en 2
-minutos, no se ejecuta. Aprobar el primer trozo de un archivo cubre los
-siguientes del mismo archivo durante 10 minutos. "Permitir siempre" guarda una
-regla para ese comando exacto en esa carpeta, o para leer ese archivo; guardar
-archivos no admite reglas.
-
-Sin preguntar no significa sin criterio: cuando un comando se ejecuta sin que
-el dueño lo vea (permiso en "sin preguntar" o regla de "permitir siempre"),
-el único filtro es Muse, y la app se lo dice (`caution.py`). No frena ni
-pregunta nada:
-
-- La guía del dispositivo le pide medir las consecuencias de lo que no tiene
-  vuelta atrás (borrar, sobrescribir, desinstalar, ajustes del sistema),
-  preferir el camino reversible, preguntar en el chat si duda y contar después
-  lo que cambió.
-- El primer comando sin revisar de cada arranque devuelve esa misma
-  instrucción junto a su resultado (`owner_note`).
-- Un comando que parece difícil de deshacer (`Remove-Item`, `winget
-  uninstall`, `git reset --hard`, `reg delete`...) devuelve además el aviso de
-  contarle al dueño lo que cambió. Es una pista por el texto del comando, no
-  un filtro: no detecta todo ni impide nada.
-
-En `%LOCALAPPDATA%` + `MuseWindows` quedan `permissions.json`,
-`always-allow.json` y `activity.jsonl` (cada comando y cómo acabó).
-
-Con `run` pregunta un cuadro Sí/No de Windows; con `serve` pregunta la app.
-
-### Como administrador (`system.admin`)
-
-El motor corre como el usuario. `system.admin` es un comando propio (no existe
-en el SDK) para lo que necesita privilegios.
-
-- Apagado de fábrica. Se enciende en Permisos › "Actuar como administrador",
-  con una confirmación que explica qué supone.
-- Cada uso pide dos permisos: la ventana de la app y, después, el aviso de
-  Windows (UAC). El aviso de Windows no dice qué comando va a ejecutarse, así
-  que la ventana de la app no se puede quitar ni recordar: no hay "sin
-  preguntar" ni "no volver a preguntarme".
-- El motor lanza un ayudante con el verbo `runas` (`elevated.py`). El comando
-  viaja en la línea de órdenes del ayudante, fijada en el momento del aviso; el
-  resultado vuelve por una conexión local con un número de un solo uso.
-- El ayudante pone el límite de tiempo (el motor no puede matar un proceso
-  elevado) y no hereda las credenciales del motor.
-- Sin `muse-session`: una terminal elevada que aceptara texto de procesos sin
-  privilegios sería una puerta trasera.
-- En una cuenta que no es administradora, Windows pide la contraseña de un
-  administrador y el comando corre con esa otra cuenta.
-- El aviso de Windows muestra "Python" como programa, porque el ayudante es el
-  Python que va con la app.
-
-### Ver la pantalla (`screen.capture`)
-
-Muse no ve el PC. Con este comando pide una foto de la pantalla (o de una sola
-ventana, por una parte de su título) y el motor se la manda.
-
-- La foto no vuelve en el resultado del comando: el protocolo no lleva imágenes
-  ahí. Se envía como **mensaje con imagen del dispositivo** (`send_image` del
-  SDK), así que aparece en el chat como enviada desde este PC, y Muse contesta a
-  ese mensaje. El parámetro `note` vuelve con la imagen, para que Muse sepa qué
-  buscaba. El resultado del comando trae el tamaño, la zona de pantalla que
-  cubre, la escala y los títulos de las ventanas abiertas.
-- `screen.py` usa la API de Windows con `ctypes` y arma el PNG con `zlib`, sin
-  dependencias. Muse acepta imágenes de hasta 2 MiB: la foto se reduce a 1920 px
-  de lado largo y, si aun así pesa más (un fondo de pantalla con mucha textura),
-  se sigue reduciendo. Una ventana sola suele llegar a tamaño real.
-- Permiso propio en la app ("Ver la pantalla"), con pregunta de fábrica. Cada
-  foto es distinta: no hay "no volver a preguntarme" por petición, solo el
-  interruptor general.
-- El aviso de Windows (UAC) y la pantalla de bloqueo no salen en la foto.
-- Con esto Muse solo mira; para actuar está `screen.input`.
-- Cada foto aparece en el chat del dueño y no hay forma de ocultarla: el
-  protocolo solo acepta imágenes como mensajes. Por eso lo normal es que Muse
-  lea la ventana (`screen.read`) y deje la foto para cuando leer no basta.
-
-### Leer una ventana (`screen.read`)
-
-Lo que hay en una ventana, **por escrito y dentro del resultado del comando**:
-no sale nada en el chat. Es la forma normal de mirar la pantalla.
-
-- Windows deja preguntar a cada programa qué tiene a la vista (UI Automation):
-  botones, casillas, enlaces y textos, con su nombre, su estado y su posición.
-  `screen_text.py` lanza `data/read_window.ps1` con el Windows PowerShell 5.1
-  que trae el sistema y las clases de .NET: sin dependencias nuevas.
-- A Muse le llega una lista numerada, una línea por elemento:
-  `2 Button "Guardar" (260,257)`. El número sirve como `element` en
-  `screen.input`; `find` busca en ventanas largas. Se leen hasta 1500
-  elementos y se escriben 250 por respuesta.
-- Sin `window` se lee la ventana que el dueño tiene delante, **sin contar las
-  de esta app**: quien habla con Muse desde aquí quiere la de detrás.
-- **Las contraseñas no se leen** (ni Windows las entrega ni el script las pide).
-- Se rige por el permiso "Ver la pantalla": leer una ventana es verla. La
-  ventana de permiso dice qué ventana y avisa de que verá sus textos.
-- Límite conocido: no todos los programas describen su ventana. Vídeo, juegos
-  y algunas apps (por ejemplo una de Flutter mostrando vídeo) devuelven cero
-  elementos; a Muse se le dice que ahí use la foto. Una lectura tarda entre
-  medio segundo y segundo y medio.
-
-### Usar el ratón y el teclado (`screen.input`)
-
-Muse manda una lista corta de pasos (clic, doble clic, clic derecho, mover,
-arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
-`SendInput`, como si los hiciera el dueño. Sin dependencias: `ctypes`.
-
-- **Apagado de fábrica.** Encenderlo pide confirmación; después pregunta antes
-  de cada acción, y esa pregunta se puede quitar como en los demás permisos.
-- Muse señala con `element`, el número de un elemento de su última lectura
-  (`screen.read`), o con píxeles de **lo último que vio**: esa lectura o una
-  foto. Sin nada reciente (5 minutos) no hay clics. Si lo que vio era una
-  ventana, se trae al frente y se comprueba que nada la tapa en ese punto.
-- **Ventanas que Muse no puede tocar:** las de esta app (ahí es donde el dueño
-  le da o le quita permiso: no puede pulsar su propio "Permitir"), los avisos
-  de seguridad de Windows y los programas que corren como administrador.
-- **El dueño manda:** si mueve el ratón o mantiene pulsada Esc, se deja lo que
-  quedaba y a Muse se le dice que pregunte antes de seguir.
-- La ventana de permiso cuenta los pasos en orden y sin coordenadas ("Hacer
-  clic en «Bloc de notas»", "Escribir: …", "Pulsar Ctrl+S"); los datos exactos
-  están en "Ver los detalles".
-- Una petición mal formada se le devuelve a Muse sin molestar al dueño.
-- El resultado trae **una lectura nueva de la ventana que quedó delante**
-  (si el dueño deja ver la pantalla), así que Muse comprueba qué pasó sin
-  pedir otra foto. La ventana de permiso lo avisa.
-- Límite conocido: con "Ejecutar comandos" sin preguntar, un comando de Muse
-  corre como el dueño y también podría manejar ventanas o cambiar estos
-  permisos; `screen.input` no añade ni quita nada a eso.
-
-Si la ventana que queda delante no se deja leer (menos de 3 elementos: juegos,
-vídeo, apps de Flutter como Zapeo), el motor manda una foto de esa ventana en
-vez de la lectura, sin que Muse la pida: un viaje menos por cada paso. Solo
-con "Ver la pantalla" encendido y sin preguntar; si pregunta cada vez, Muse
-tiene que pedir la foto con `screen.capture` como antes.
-
-Si lo último que Muse vio tiene más de 5 minutos, los clics se rechazan (la
-pantalla puede haber cambiado) y no se hace nada; el propio rechazo trae la
-lectura de ahora, o manda la foto si la ventana no se deja leer, para que
-Muse repita los pasos sin tener que pedir antes la pantalla.
-
-### Leer y buscar en archivos (`file.text`, `file.glob`, `file.grep`)
-
-`file.read` del SDK entrega bytes en base64, 64 KiB por llamada y desde una
-posición: vale para copiar un archivo, no para leerlo. `text_files.py` añade
-tres comandos que solo leen:
-
-| Comando | Qué hace |
-|---|---|
-| `file.text` | El texto tal cual, por líneas (`offset`, `limit`, `numbers`). Hasta 2000 líneas por defecto (20000 como mucho) o 192 KiB por respuesta; dice el tamaño, el total de líneas y `next_offset` |
-| `file.glob` | Qué archivos hay, por patrón (`*.pdf`, `**/*.py`, `src/**/*.cs`), los más recientes primero. Hasta 200 rutas (2000 como mucho) |
-| `file.grep` | Dónde aparece un texto o una expresión regular, en un archivo o en una carpeta y sus subcarpetas: `ruta:línea: texto`, con `glob`, `literal`, `ignore_case`, `context` y `files_only` |
-
-- **Permiso:** los tres se rigen por "Leer archivos" (`SAME_AS` en
-  `permissions.py`). Al preguntar, la ventana dice qué se busca y en qué
-  carpeta; "no volver a preguntarme" vale para las búsquedas en esa misma
-  carpeta, y aceptar un archivo vale para leerlo con `file.text` o `file.read`.
-- **Codificaciones:** UTF-8, UTF-16/32 con marca y, si no es UTF-8 válido,
-  Windows-1252. Un archivo con bytes nulos no es texto: se rechaza con el
-  aviso de usar `file.read`.
-- **Lo que se salta al recorrer carpetas:** `.git`, `node_modules`, entornos
-  de Python, `AppData` y, en la carpeta personal, las carpetas que empiezan
-  por punto (`.gradle`, `.nuget`…). Se entra si el patrón las nombra.
-- **Topes:** `file.glob` para a los 15 s y `file.grep` a los 25 s o al llegar
-  al límite de coincidencias; al buscar en una carpeta se saltan los archivos
-  de más de 8 MB. Cuando algo se corta, la respuesta lo dice (`truncated`,
-  `note`) para que Muse acote la búsqueda.
-- Los 192 KiB por respuesta son lo mismo que ya puede devolver `system.run`
-  (96 KiB por flujo). PDF, Word y similares no son texto: Muse los convierte
-  con `system.run`.
-
-### Cambiar un trozo de un archivo (`file.edit`)
-
-Con `file.write` Muse tenía que reescribir el archivo entero para cambiar una
-línea. `file.edit` (también en `text_files.py`) sustituye `old_text` por
-`new_text` y deja el resto como estaba.
-
-- `old_text` debe aparecer una sola vez; si aparece varias, el error dice en
-  qué líneas, y `replace_all` las cambia todas. Si no aparece pero una línea
-  coincide salvo por espacios o sangría, el error lo dice.
-- `edits` lleva hasta 50 cambios que se aplican en orden: o todos o ninguno.
-- Conserva la codificación (y su marca), los finales de línea (`\r\n` aunque
-  Muse escriba `\n`) y los permisos del archivo. Se escribe en un temporal y
-  se cambia de golpe (`os.replace`).
-- Devuelve las líneas cambiadas con tres de contexto, numeradas, para que Muse
-  compruebe sin volver a leer.
-- **Permiso:** el de "Crear y modificar archivos". La ventana enseña el archivo
-  y lo que cambia: lo que se quita (`-`) y lo que se pone (`+`). No se puede
-  recordar: cada cambio se pregunta.
-- No crea archivos (eso es `file.write`) ni toca binarios o archivos de más
-  de 16 MB.
-
-### Crear un archivo de texto (`file.create`)
-
-`file.write` es del SDK: pide el contenido en base64 y, para comprobarlo, su
-huella SHA-256. Muse no tiene forma de llamar al PC desde un programa de su
-máquina: todo lo que manda lo escribe el propio modelo, y un modelo de lenguaje
-no reproduce bien 18 KB de base64 a mano. En el primer uso real un carácter mal
-copiado hizo que el PC rechazara el archivo (bien rechazado) y Muse tuvo que
-escribirlo otra vez con PowerShell.
-
-`file.create` (en `text_files.py`) recibe el texto tal cual:
-
-- Sin base64 ni huella. Se guarda en UTF-8, con las líneas como llegan
-  (`crlf` las pone al estilo de Windows, para `.bat` y `.cmd`). Hasta 2 MiB.
-- No pisa un archivo que ya existe salvo con `overwrite`; entonces se guarda
-  copia y la respuesta trae el `backup` para `file.restore`. Deshacer una
-  creación quita el archivo.
-- Crea las carpetas que falten.
-- Usa el permiso de «crear y cambiar archivos». La ventana enseña el nombre,
-  la carpeta, para qué lo quiere Muse y cómo empieza el archivo (12 líneas).
-  En Actividad queda la ruta, nunca el contenido.
-
-`file.write` queda para archivos binarios pequeños. Lo que hacen los modelos
-de Muse en su máquina (imágenes, fotos, vídeos) no debe viajar por ahí: la
-ayuda le dice que lo adjunte al chat o lo deje en un enlace para que el PC lo
-descargue entero.
-
-### Comprobar antes de decir «hecho»
-
-La app no puede obligar a Muse a probar lo que hace, pero sí ponérselo delante
-cuando importa:
-
-- La respuesta de `file.create`, `file.edit` y del último trozo de
-  `file.write` trae un campo `next`: no está terminado hasta mirarlo como lo
-  verá el dueño, y hay que decir qué se comprobó y qué no.
-- Las descripciones de esos comandos, que Muse tiene siempre a la vista, dicen
-  lo mismo.
-- El tema `checking` de `device.help` da la regla por tipo de trabajo (un
-  documento o un currículum, una página, un programa, datos, una imagen, una
-  instalación) y líneas probadas: el texto que pinta una página y sus errores
-  de script con Edge sin ventana, validar un JSON, la sintaxis de un script de
-  Python, Node o PowerShell sin ejecutarlo, y el tamaño de una imagen.
-
-Es una instrucción, no un candado: en Actividad se ve si después de crear algo
-hubo una comprobación.
-
-### Si estás en el PC (`device.presence`)
-
-Para que Muse elija cuándo y cómo avisar. La consulta no pregunta al dueño ni
-ejecuta nada, y responde uno de cuatro estados:
-
-- **Está** (`here`): alguien tocó el teclado o el ratón hace menos de 5 minutos.
-- **Ocupado** (`busy`): hay algo a pantalla completa (un juego, una película,
-  una presentación). Muse no debe abrir ventanas, quitar el foco ni usar el
-  ratón: lo deja en el chat o espera.
-- **Ausente** (`away`): 5 minutos o más sin tocar nada. Mejor el chat que una
-  ventana en el PC.
-- **Bloqueado** (`locked`): la sesión está bloqueada.
-
-**Privacidad.** Dice si el dueño está, no con qué. Hay dos interruptores en la
-página Vigilancia:
-
-- "Decirle a Muse si estás en el PC": encendido de fábrica.
-- "Decirle también qué programa tienes delante": **apagado** de fábrica. Aun
-  encendido, solo da el nombre del programa; el título de la ventana (la
-  página, el documento, con quién se habla) no sale nunca, y el registro de
-  Actividad tampoco lo guarda.
-
-Límite: quien deja a Muse ejecutar comandos sin preguntar ya le permite listar
-ventanas por su cuenta; la consulta le dice que no lo haga para curiosear.
-
-### El PC no se duerme mientras Muse trabaja (`awake.py`)
-
-Windows se suspende por inactividad aunque haya una compilación en marcha, y
-entonces Muse pierde el PC a medias. El motor le pide a Windows que no se
-suspenda (`PowerCreateRequest`, la misma vía que usa un reproductor de vídeo):
-
-- mientras un comando de Muse se ejecuta,
-- durante 10 minutos después de su último comando, y
-- mientras una de sus sesiones tiene algo corriendo, hasta 3 horas después de
-  su último comando (un servidor que se quedó abierto no desvela el PC para
-  siempre).
-
-No se aplica sin enchufar y con menos del 25 % de batería. Solo evita la
-suspensión por inactividad: la pantalla se apaga como siempre, y cerrar la tapa
-o pulsar el botón de encendido suspende igual. Al cerrar la app se suelta.
-
-El dueño lo apaga en Configuración › "Mantener el PC despierto mientras Muse
-trabaja" (encendido de fábrica); la misma tarjeta dice cuándo está actuando.
-Muse lo ve en `device.help`. Windows lo lista en `powercfg /requests`.
-
-### Proyectos (`projects.py`)
-
-Un agente de código se abre dentro de una carpeta y ahí lo encuentra todo.
-Muse llega al PC «desde fuera»: el dueño tenía que darle la ruta en el chat
-cada vez. La página **Proyectos** de la app guarda las carpetas de trabajo,
-cada una con un nombre y una nota corta.
-
-- **Abrir:** cada proyecto tiene un botón que abre su carpeta en el Explorador.
-- **Muse las ve en su ayuda:** `device.help` lista nombre y ruta, y el tema
-  `projects` añade la nota del dueño, el archivo de notas y el estado de git
-  (rama y cuántos cambios hay sin confirmar).
-- **Notas que crecen con el uso:** si la carpeta tiene `AGENTS.md` (o
-  `CLAUDE.md`), Muse lo lee antes de empezar; lo que aprende (cómo se compila,
-  cómo se prueba) lo apunta ahí con el permiso de archivos de siempre. El
-  dueño puede leerlo y corregirlo.
-- **La lista es del dueño:** Muse solo la lee. Quitar un proyecto lo saca de
-  la lista y no toca la carpeta.
-- **No encierra a Muse** ni cambia ningún permiso: solo dice dónde están las
-  cosas. Se guarda en `%LOCALAPPDATA%\MuseWindows\projects.json` (hasta 40).
-
-Probado en la app con datos aparte: añadir con el selector de carpetas de
-Windows, cambiar, cancelar, quitar, carpeta repetida y carpeta que ya no está.
-
-### La salida larga de un comando (`long_output.py`)
-
-Un mensaje a Muse lleva como mucho 96 KiB por flujo (es el límite del SDK).
-Antes, lo que no cabía se perdía, y se perdía el final: de una compilación
-llegaba el principio y no el error.
-
-- Cuando la salida de `system.run` no cabe, se guarda entera en
-  `%LOCALAPPDATA%\MuseWindows\output` y a Muse le llega el principio (hasta
-  16 KiB), el final (hasta 64 KiB), una marca con lo que falta y la ruta del
-  archivo (`stdout_file`, `stderr_file`).
-- Muse lee el resto por líneas con `file.text` o lo registra con `file.grep`.
-  Para esos archivos no se pregunta al dueño: es la salida de un comando que
-  ya se le dejó ejecutar. Escribir en ellos sí sigue el permiso de siempre.
-- Los archivos duran 7 días, con un tope de 500 MB entre todos y de 200 MB
-  por salida.
-- `system.admin` no lo usa todavía: su salida se sigue cortando a 96 KiB.
-
-Probado compilando esta app con salida detallada (187 KB): llegó el final
-("Build succeeded", avisos y errores) y el archivo tenía la salida entera.
-
-### Deshacer un cambio (`file.backups`, `file.restore`)
-
-Un agente de código trabaja tranquilo porque tiene git; Muse en un PC no lo
-tiene. `file_backup.py` es la red de seguridad:
-
-- Antes de que `file.create`, `file.edit` o `file.write` (con su último trozo) cambien un
-  archivo, se guarda cómo estaba, y el resultado lleva un `backup` con el
-  identificador de esa copia. Si el cambio no llega a hacerse, la copia se
-  descarta.
-- `file.restore` con ese identificador deja el archivo como en la copia. Si
-  el archivo no existía antes del cambio, lo quita. Antes guarda lo que hay,
-  así que deshacer también se puede deshacer. Se rige por el permiso de
-  "Crear y cambiar archivos" y tiene su propia ventana de aprobación.
-- `file.backups` lista las copias (todas, o las de un archivo o carpeta). No
-  se pregunta: solo enseña rutas de archivos que el propio Muse cambió.
-- Las copias están en `%LOCALAPPDATA%\MuseWindows\backups`, una carpeta por
-  día y cada archivo con la hora delante de su nombre, para que el dueño las
-  entienda sin la app (Configuración › "Copias de archivos antes de
-  cambiarlos" abre la carpeta). `index.jsonl` dice de dónde salió cada una.
-- Límites: no se copian archivos de más de 100 MB; las copias duran 14 días
-  y, si entre todas pasan de 1 GB, se borran las más antiguas.
-- **No cubre** lo que Muse cambie o borre con un comando (`system.run`): ahí
-  la app no sabe qué archivos se tocan. La ayuda de Muse se lo dice.
-
-### El PC avisa a Muse (`muse-watch`)
-
-Muse solo se entera de lo que pasa en el PC cuando ejecuta un comando. Con
-`muse-watch`, dentro de `system.run`, deja un encargo y el motor **le escribe
-en el chat cuando ocurre**, con la nota que él mismo dejó ("lee la salida y
-dime si compiló").
-
-| Encargo | Avisa cuando |
-|---|---|
-| `in 20min`, `at 17:00`, `at '2026-12-24 09:00'` | llega la hora |
-| `session <nombre>` | termina lo que corre en esa terminal de `muse-session` |
-| `process <nombre o pid>` | ese programa se cierra |
-| `file <ruta>` | aparece, cambia o se borra; en una carpeta, algo nuevo |
-| `battery <porcentaje>` | con batería y a ese nivel o menos |
-| `disk <unidad> <GB>` | queda menos espacio libre que ese |
-| `back [minutos]` | el dueño vuelve a usar el PC tras ese rato fuera |
-| `away <minutos>` | nadie ha tocado el PC en ese tiempo |
-
-- Cada encargo avisa **una vez**; con `-Repeat` sigue pendiente (`at HH:mm`
-  pasa a ser cada día). `muse-watch list` y `cancel` los gestionan.
-- El aviso es `send_chat` del SDK: un mensaje del dispositivo en el chat
-  principal, que empieza diciendo que es automático y que no lo escribió el
-  dueño. Muse responde como a cualquier mensaje, así que el dueño lo ve.
-- Los encargos son archivos JSON en `%LOCALAPPDATA%\MuseWindows\watches` y
-  **sobreviven a cerrar la app**: un recordatorio para mañana sigue ahí. Un
-  aviso que no puede salir (sin conexión) espera hasta un día.
-- **Control del dueño:** interruptor "Avisar a Muse de lo que pasa en el PC"
-  en la página Vigilancia (apagado: ni se crean ni se envían) y, más abajo,
-  la lista de lo que Muse tiene encargado, con "Quitar". Cada aviso enviado
-  queda en Actividad.
-- Topes: 20 encargos, 20 avisos por hora y uno por minuto del mismo encargo.
-- `watches.py` es a la vez la herramienta (se ejecuta suelta con `python -I`,
-  solo biblioteca estándar) y el vigilante que importa el motor, que mira
-  cada 2 segundos.
-- Trampa conocida: PowerShell lee `30s` y `1d` como números; por eso las
-  unidades son `sec`, `min`, `h`, `day`.
-- Límite: con el PC apagado o suspendido no se mira nada; lo que tocaba
-  entonces se avisa al volver, diciendo que llega tarde.
-
-### Lo que el PC vigila por su cuenta (`senses.py`)
-
-Con `muse-watch` Muse se entera de lo que él mismo encargó. Esto es lo otro:
-cosas que el dueño quiere tener vigiladas **siempre, sin que nadie las
-encargue**. Cuando pasa alguna, el motor se lo escribe a Muse y Muse se lo
-cuenta al dueño en el chat (y de ahí al aviso de Windows y al teléfono).
-
-| Interruptor (permiso) | Avisa cuando | Cada cuánto mira |
-|---|---|---|
-| Discos casi llenos (`sense.disk`) | a un disco fijo le quedan menos de 10 GB libres (o de la décima parte, si es pequeño) | 1 min |
-| Programas que fallan (`sense.crash`) | un programa se cierra por un error o deja de responder (registro de Windows, con `wevtutil`) | 5 min |
-| Descargas terminadas (`sense.downloads`) | termina de escribirse un archivo nuevo en la carpeta Descargas | 20 s |
-| Reinicio pendiente (`sense.restart`) | Windows necesita reiniciar para terminar una actualización | 30 min |
-
-- **El dueño decide.** El mensaje le dice a Muse que puede investigar, pero
-  solo leyendo, que cuente qué pasó y qué propone, y que espere la respuesta.
-  Con "Dejar que Muse actúe por su cuenta" (`sense.act`, apagado de fábrica y
-  con aviso al encenderlo) el mensaje le deja resolverlo él y contarlo después.
-- **Es una instrucción, no un candado:** el PC no distingue un comando que lee
-  de uno que cambia algo. Lo que Muse puede ejecutar lo siguen decidiendo los
-  permisos de siempre; con "Ejecutar comandos" en preguntar, nada se ejecuta
-  sin el dueño.
-- Todos vienen **apagados**, en la página Vigilancia, y necesitan "Avisar a
-  Muse de lo que pasa en el PC" encendido.
-- Al encender uno no se cuenta lo que ya había (fallos antiguos, archivos que
-  ya estaban), salvo lo que sigue siendo cierto: un disco que ya está casi
-  lleno o un reinicio ya pendiente se avisan una vez.
-- Cada cosa se avisa **una vez**: un disco no se repite hasta que se recupera
-  (un 20 % por encima del límite) y vuelve a bajar; el reinicio, hasta que se
-  hace y vuelve a hacer falta. Lo ya contado se guarda en
-  `%LOCALAPPDATA%\MuseWindows\senses.json` y no se repite al reabrir la app.
-- Lo que pasa junto sale en **un solo mensaje** (espera 45 s por si hay más),
-  con al menos 5 minutos entre dos mensajes y 6 por hora como mucho. Lo que no
-  puede salir (sin conexión) sigue pendiente.
-- Cada aviso enviado queda en Actividad. A Muse le llega el nombre del
-  programa o del archivo, no su contenido.
-- No se retiene nada mientras hay un juego a pantalla completa: una
-  notificación no interrumpe (Windows la guarda en el centro de
-  notificaciones) y, sin `sense.act`, Muse no toca nada.
-- Límites: cada aviso despierta a Muse y es un mensaje en el chat del dueño;
-  solo se vigila con la app abierta y la sesión iniciada.
-
-### La ayuda para Muse (`device.help`)
-
-La guía del dispositivo (`data/guide.md`) tiene un tope de 4096 bytes que pone
-el protocolo de Meta, y Muse solo la lee cuando la necesita; lo que tiene
-siempre delante son las descripciones de los comandos. Por eso el detalle vive
-en un comando aparte, sin tope, al que apuntan la guía y la descripción de
-`system.run`:
-
-- `device.help` sin parámetros devuelve el estado real en ese momento: cómo
-  está cada tipo de acción (sin preguntar, con aprobación o apagado), si el
-  dueño responde a las aprobaciones en el chat o solo en el PC, si
-  administrador se puede aprobar por chat, qué vigila el PC por su cuenta y
-  si Muse puede actuar sobre ello, si los avisos de Windows están encendidos,
-  y la lista de temas.
-- Con `topic` devuelve instrucciones: `approvals`, `clipboard`, `status`
-  (ventanas abiertas, memoria, memoria gráfica por programa, discos),
-  `files`, `projects`, `screen`, `sessions`, `watch`, `recipes`, `checking`,
-  `admin` y `limits`.
-- Nunca pregunta al dueño ni ejecuta nada en el PC: solo lee los ajustes de
-  la app. Queda anotado en Actividad.
-- Es una consulta, no un aviso: si el dueño cambia un permiso, Muse lo ve la
-  próxima vez que la llame o cuando un comando falle diciendo por qué.
-
-El portapapeles y el estado detallado del PC no son comandos propios: Muse
-los alcanza con `system.run` (`Get-Clipboard`, `Set-Clipboard`, `Get-Process`,
-contadores de GPU), con el permiso de ejecutar comandos, y la ayuda le dice
-cómo. Leer el portapapeles está probado; escribirlo, no.
-
-El tema `recipes` son comandos de PowerShell para lo que Muse hacía
-improvisando: mirar el estado de git antes de editar, arrancar un sitio web
-local y comprobar que responde (también el texto ya pintado por sus scripts,
-con Edge sin ventana), ver qué programa ocupa un puerto, qué herramientas hay
-instaladas, abrir un archivo o una carpeta en la pantalla del dueño, descargar
-y comprobar la huella, comprimir y descomprimir, y ver qué ocupa espacio. Solo
-entran líneas ejecutadas antes por la vía de Muse (`system.run`) en un PC con
-Windows 11 y PowerShell 7; una prueba automática comprueba que cada línea
-cierra sus comillas y llaves.
-
-El tema `files` explica además cómo mover archivos entre la máquina de Muse y
-el PC, porque el SDK no da un canal de archivo entero: `file.write` y
-`file.read` por trozos de 64 KiB, descargar directamente en el PC lo que
-viene de internet, y decidir antes dónde debe acabar el resultado. Al chat el
-PC solo puede mandar imágenes; para entregar un archivo, Muse lo guarda y
-puede abrir el Explorador con él seleccionado (`explorer.exe /select`, probado
-desde un comando), y el dueño lo abre o lo arrastra al chat.
-
-### La ventana de permiso
-
-Está pensada para quien no sabe leer un comando:
-
-- El título dice qué quiere hacer Muse ("ejecutar un comando", "reemplazar un
-  archivo tuyo", "hacer un cambio como administrador").
-- "Muse dice que es para": el parámetro `reason` que Muse manda con el comando,
-  una frase sin tecnicismos. Es la palabra de Muse, no una garantía; si no la
-  manda, la ventana lo dice y enseña el comando abierto.
-- "Ten en cuenta": avisos que el motor deduce del comando (`approvals.hints`):
-  borra archivos, instala programas, descarga de internet, cambia la
-  configuración de Windows, cierra programas, parte cifrada. Que no salga
-  ninguno no significa que sea inofensivo.
-- El comando exacto, entero, está en "Ver el comando exacto".
-- "No volver a preguntarme por esto mismo" guarda la regla de siempre (ese
-  comando exacto en esa carpeta, o leer ese archivo).
-
-### Responder a los permisos desde el chat
-
-Quien le escribe a Muse desde el teléfono no puede pulsar "Permitir" en el
-PC. Con el interruptor "Responder a los permisos desde el chat" (Permisos;
-viene apagado), el permiso se lo pide Muse en el chat, con sus palabras, y
-el «sí» o «no» del dueño vale como el botón.
-
-1. Con el interruptor encendido no sale la ventana de permiso, esté el dueño
-   donde esté: el chat también está en la app del PC. Esperar primero a la
-   ventana se probó y hacía lenta cada pregunta.
-2. El motor no ejecuta el comando y se lo devuelve a Muse al momento
-   (`asked_chat`), diciéndole que le pida permiso al dueño en el chat.
-3. Muse se lo pide y el dueño responde. El motor lee esa respuesta él mismo,
-   del chat (`chat_approval.py`); no vale lo que Muse diga que respondió.
-4. Muse repite el comando, exactamente el mismo, y pasa una vez, o se niega.
-
-- **Quién responde.** Cada `message.user` del chat trae de qué aparato salió
-  (`chat_context.device_id`) y, si se escribió en la app de Muse,
-  `metadata.client_app_id`. Cuenta un mensaje escrito en la app de Muse, no
-  uno de este PC ni de otro aparato del SDK (Muse puede hacer que un aparato
-  escriba en el chat), cuyo texto entero sea «sí» o «no».
-- **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
-  hablara tras la negativa, según la hora del servidor. Si el dueño escribe
-  otra cosa, lo pendiente se olvida y Muse tiene que volver a pedirlo.
-- **Límites.** No guarda "no volver a preguntarme", y para `system.admin`
-  hace falta además un segundo interruptor, "Aprobar también administrador
-  desde el chat" (`chat.approve.admin`, apagado de fábrica): donde Windows
-  eleva sin avisar, ese «sí» es lo único que queda entre Muse y el sistema. Lo pendiente caduca a los 15 minutos y un «sí» sin usar, a
-  los 10. En Actividad queda como "Lo permitiste desde el chat".
-- **Qué se aprueba.** El dueño lee lo que Muse le cuenta, no el comando. El
-  «sí» vale para lo que el motor tenía pendiente, exacto, pero el motor no
-  puede comprobar que Muse lo haya descrito bien. También depende de que el
-  servidor de Muse diga de verdad quién escribió cada mensaje. Es menos
-  seguro que responder en el PC, y la app lo dice al encenderlo.
-- **Por qué no pregunta el PC.** Se probó (2026-12-10): lo que manda un
-  aparato sale en el chat como escrito por el dueño, y el servidor no lo
-  entrega hasta que Muse acaba su turno; la pregunta llegaba cuando el
-  comando ya había caducado.
-
-Estado (2026-12-10): probado con Muse de verdad (pidió permiso, el dueño
-respondió «sí» y el comando repetido se ejecutó). Los mensajes de Muse llegan
-en directo sin hora, así que la respuesta se confirma leyendo el historial
-cuando Muse repite el comando. Cada comando distinto necesita su «sí». El
-registro del motor (`chat approval: ...`) dice qué pasó en cada paso.
-
-### Sesiones (`muse-session`)
-
-`system.run` arranca un PowerShell nuevo cada vez y dura 10 minutos como mucho.
-`muse-session` le da a Muse una terminal que conserva carpeta, variables y
-programas en marcha, trabajos en segundo plano y la forma de contestar a lo que
-un programa pregunte. No añade comandos al protocolo: Muse lo escribe dentro de
-un `system.run` normal, así que pasa por los mismos permisos, la misma ventana
-de aprobación y el mismo registro de actividad.
-
-| Orden | Qué hace |
-|---|---|
-| `muse-session start [nombre] [-Cwd carpeta]` | Abre una sesión |
-| `muse-session send <nombre> '<texto>' [-Wait s]` | Ejecuta el texto; si ya hay algo en marcha, se lo escribe como respuesta |
-| `muse-session run '<comando>' [-Name n] [-Wait s]` | Un comando en segundo plano; la sesión se cierra al acabar |
-| `muse-session read <nombre> [-Wait s] [-All] [-Tail n]` | La salida nueva desde la última lectura |
-| `muse-session list` / `stop <nombre>` / `stop -All` | Ver y cerrar |
-
-- Cada sesión es un proceso suelto (el anfitrión) con un PowerShell dentro; la
-  salida va a `sessions/<nombre>/output.log`, junto a la carpeta de estado.
-- El comando viaja en un archivo y PowerShell avisa al terminarlo: la entrada
-  queda libre para las respuestas y la orden sabe cuándo acabó y con qué código.
-- Las sesiones viven lo que vive el motor: se cierran al salir de la app, al
-  reiniciar el motor y si el motor muere. Ocho abiertas como mucho.
-- Estas sesiones hablan con PowerShell por tuberías, sin consola: para un
-  programa de pantalla completa o que lee teclas está la terminal de abajo.
-- Muse lo aprende de la guía del dispositivo (`data/guide.md`) y de la
-  descripción de `system.run`.
-
-#### Una terminal de verdad (`-Tty`)
-
-Un editor, un menú con flechas, un paginador o un programa que lee una clave
-necesitan una consola. `muse-session start <nombre> -Tty` abre el PowerShell
-dentro de una pseudoconsola de Windows (ConPTY, Windows 10 1809 o posterior):
-
-| Orden | Qué hace |
-|---|---|
-| `muse-session start <nombre> -Tty [-Cols 120] [-Rows 30] [-Cwd carpeta]` | Abre la terminal |
-| `muse-session send <nombre> '<texto>' [-NoEnter] [-Wait s] [-Until '<texto>']` | Teclea el texto y pulsa Enter |
-| `muse-session keys <nombre> <tecla> [<tecla> ...]` | Pulsa teclas: `enter`, `esc`, `tab`, flechas, `f1`…`f12`, `ctrl+c`, `alt+x`… Lo que no es una tecla se teclea tal cual: `keys vim esc ':wq' enter` |
-| `muse-session read <nombre> [-Wait s] [-Until '<texto>']` | La pantalla ahora |
-| `muse-session resize <nombre> [-Cols n] [-Rows n]` | Cambia el tamaño de una terminal abierta |
-
-- `terminal.py` tiene las dos piezas, solo con la biblioteca estándar: `Pty`
-  (ConPTY con `ctypes`) y `Screen`, que interpreta las secuencias de terminal
-  y mantiene qué hay en cada celda: cursor, borrados, zona de desplazamiento,
-  pantalla alternativa de los programas de pantalla completa, caracteres
-  anchos. Contesta a las preguntas habituales del programa (posición del
-  cursor, tipo de terminal).
-- Cada respuesta trae las líneas que salieron por arriba desde la última
-  lectura (el historial, en `output.log`) y después la pantalla tal como está,
-  con la posición del cursor.
-- Aquí no hay "comando terminado": la respuesta llega cuando la pantalla lleva
-  un momento quieta (1,5 s) o cuando aparece el texto de `-Until`.
-- El anfitrión se crea en su propio grupo de procesos, que ignora Ctrl+C y lo
-  hereda a sus hijos; `Pty` lo vuelve a activar para que `ctrl+c` pare lo que
-  haya dentro.
-- **Resaltado, no colores:** la pantalla es texto. De los colores solo se
-  guarda qué texto está resaltado (vídeo inverso o color de fondo), que es
-  como un menú marca la opción elegida; va debajo de la pantalla como
-  `highlighted: line 3 "Guardar"`. No hay ratón: se maneja con teclas.
-- **El dueño la ve desde la app:** Permisos › "Terminales que Muse tiene
-  abiertas" lista las sesiones (el motor manda el evento `sessions` cuando
-  cambian) con "Ver" y "Cerrar". "Ver" abre `TerminalWindow`: la misma
-  pantalla que lee Muse, refrescada cada 0,7 s (`session_screen`), una caja
-  para escribir (`session_type`), "Parar (Ctrl+C)" y cerrar (`session_stop`).
-- **Claves:** una petición de contraseña se ve y se puede contestar, pero lo
-  que Muse teclea queda en el registro de actividad; la ayuda le dice que no
-  teclee las contraseñas del dueño y que le avise. El dueño la escribe en la
-  ventana de la terminal con "Ocultar lo que escribo": eso no pasa por Muse
-  ni queda en Actividad.
-- Lo tecleado viaja al anfitrión por `input.jsonl`; el anfitrión lo pisa con
-  espacios en cuanto lo lee, para que no quede escrito en el disco.
-
-Estado (2026-12-09): el motor conecta y se registra con Muse, y Muse ya ha
-ejecutado comandos aprobados en este PC. Se registra con `platform: "linux"`
-(valor fijo del SDK); la guía le dice a Muse que es Windows y usa PowerShell.
-
-## La app (`app/`)
-
-WinUI 3 sin empaquetar, con el Windows App SDK incluido. Compilar y abrir:
-
-```powershell
-dotnet build app -c Debug
-app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
-```
-
-- Lanza el motor (`engine\.venv\Scripts\python.exe -m musewin serve`) y lo
-  reinicia si se cae. Busca `engine/` subiendo desde el `.exe`, o en la
-  variable `MUSEWIN_ENGINE_DIR`. Si la app se cierra, el motor se detiene solo.
-- Icono en la bandeja: clic para abrir, clic derecho para el menú (sigue el
-  modo claro u oscuro de Windows). Cerrar la ventana la deja en la bandeja;
-  "Cerrar Muse" la cierra de verdad. `--tray` arranca sin abrir la ventana.
-- Memoria: lo que más ocupa es el navegador del chat (WebView2, 400–600 MB con
-  muse.ai abierto). Con la ventana cerrada un minuto, la app lo suelta y se
-  queda en unos 200 MB entre app y motor; al reabrirla, el chat se vuelve a
-  cargar.
-- Notificaciones: cuando Muse escribe y su chat no está delante, sale un aviso
-  de Windows (se apaga en Configuración). El motor se entera escuchando el chat
-  (`subscribe_chat` del SDK), sin mandar nada, y arma cada respuesta a partir
-  de sus trozos igual que el SDK. En `engine.log` quedan las líneas
-  `chat messages: …` (nombres de eventos, nunca su contenido). Son
-  notificaciones modernas (`Toasts.cs`): con "No molestar" quedan en el centro
-  de notificaciones.
-- Idioma: español e inglés, a elegir en Configuración (por defecto, el de
-  Windows). Cambiarlo reinicia la app. Las horas van en formato de 12 horas y
-  las fechas en el orden del idioma.
-- Ventana principal, con menú a la izquierda: **Muse** (muse.ai en WebView2,
-  sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
-  pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones), **Permisos** (un interruptor
-  por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
-  confirmación; "Actuar como administrador" y "Usar el ratón y el teclado" vienen apagados; también las terminales que Muse
-  tiene abiertas y lo aceptado para siempre), **Proyectos** (las carpetas donde trabajas, para que Muse sepa dónde está cada cosa), **Vigilancia** (de qué se entera Muse sin que se lo digan: los
-  avisos del PC, lo que vigila por su cuenta y lo que Muse le tiene encargado) y **Configuración** (iniciar con Windows, seguir en segundo
-  plano, avisos de mensajes, idioma, volver a conectar, token y vinculación, desvincular, cerrar Muse).
-- **Primeros pasos**: aparece sola en un PC sin configurar. Paso 1, guardar el
-  token SDK (se pega en una casilla oculta; el motor lo valida y lo guarda, no
-  se registra). Paso 2, la vinculación: un asistente enseña los cinco pasos
-  (WSL, un Linux propio, usbipd, permiso para prestar el Bluetooth y vincular),
-  hace los que falten al pulsar un botón y pide confirmación antes de prestar
-  el Bluetooth (ver "Emparejado"). La guía para hacerlo a mano
-  (`docs/vincular.html`, o `docs/pairing.html` en inglés) y "Ya lo hice a mano,
-  comprobar" siguen ahí.
-- Iniciar con Windows escribe la app con `--tray` en la clave `Run` del
-  usuario; no necesita administrador.
-- Ventana de permiso: siempre encima, explica la petición sin tecnicismos
-  (ver "La ventana de permiso"), con "No permitir" y "Permitir". Cerrarla es
-  no permitir.
-
-| Archivo | Qué hace |
-|---|---|
-| `Program.cs`, `App.xaml.cs` | Arranque, una sola instancia, bandeja y ventanas de permiso |
-| `EngineClient.cs` | Proceso del motor y sus mensajes |
-| `MainWindow.xaml` | Barra de título, menú lateral y el chat |
-| `Views/` | Las páginas Primeros pasos, la guía de vinculación, Actividad, Permisos, Proyectos, Vigilancia y Configuración |
-| `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con sus interruptores) |
-| `AppSettings.cs` | Inicio con Windows, segundo plano, avisos, idioma y actualizaciones |
-| `Updater.cs` | Actualizaciones: consulta la última versión publicada en GitHub, baja su instalador, comprueba su huella y lo ejecuta |
-| `Loc.cs`, `Strings.En.cs` | El idioma: los textos se escriben en español y `Strings.En.cs` los traduce |
-| `Toasts.cs` | Notificaciones de Windows |
-| `ApprovalWindow.xaml` | La pregunta al usuario |
-| `TrayIcon.cs`, `Win32.cs` | Icono de bandeja con la API de Windows |
-| `tools/make_icon.py` | Genera `Assets/zendrhax-link.ico`, el icono propio de la app (una Z con dos eslabones, en los colores de Zendrhax) |
-
-**Textos nuevos.** Se escriben en español, en el `.xaml` o con `Loc.T("…")`, y
-se añade su traducción en `Strings.En.cs`. `python tools/check_strings.py`
-(en la raíz) avisa de los que falten o sobren.
-
-**Probar sin tocar la instalación.** Con `MUSEWIN_DATA_DIR` la app usa otra
-carpeta de datos (ajustes, sesión del chat, registros) y puede abrirse junto a
-la instalada.
-
-## Instalador (`installer/`)
-
-    powershell -ExecutionPolicy Bypass -File installer/build.ps1
-
-Deja `dist/ZendrhaxLink-Setup-<versión>.exe` (unos 70 MB). La versión es `0.1.N`: los dos
-primeros números salen de `app/ZendrhaxLink.csproj` y `N` es el número de commits (uno más si hay
-cambios sin confirmar). Configuración enseña además cuándo se compiló. No descarga nada:
-publica la app con .NET incluido, copia el Python con el que se creó
-`engine/.venv` (sin pip, pruebas ni Tk), las bibliotecas que el motor usa, el
-motor y el SDK oficial, comprueba que el motor arranca con ese Python y
-compila `ZendrhaxLink.iss` con Inno Setup 6.
-
-- Se instala para el usuario actual, sin administrador, en la carpeta
-  `Programs/ZendrhaxLink` de `%LOCALAPPDATA%`. Instalar encima actualiza; una
-  instalación hecha con el nombre anterior sigue en `Programs/MuseWindows` y
-  el instalador le quita el ejecutable y los accesos directos viejos.
-- La carpeta de datos se sigue llamando `MuseWindows`, para no perder la
-  vinculación ni los permisos al actualizar.
-- Lleva `LICENSE`, `NOTICE` y `THIRD-PARTY-NOTICES.md`.
-- Cierra la app si está abierta, crea el acceso del menú Inicio y, si se
-  marca, el del escritorio y el inicio con Windows.
-- El paquete no lleva credenciales ni datos: la vinculación, los permisos y
-  el historial siguen en la carpeta de datos. Al desinstalar se pregunta si
-  borrarlos ("No" por defecto; en silencio nunca se borran).
-- No está firmado: Windows SmartScreen avisa la primera vez.
-- Con `/SILENT /RELAUNCH=1` vuelve a abrir la app al terminar: es como la
-  lanza la propia app al actualizarse.
-
-### Actualizaciones desde la app (`Updater.cs`)
-
-Las versiones se publican como *releases* del repositorio, con el instalador
-adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
-
-- La app pregunta a GitHub por la última versión publicada una vez al día
-  (20 segundos después de abrirse y cada 24 horas) y al pulsar "Buscar
-  actualizaciones". Se puede apagar. Si hay una más nueva, avisa una vez con
-  una notificación de Windows.
-- Nada se instala solo. Al pulsar "Actualizar a ..." y confirmar, descarga el
-  instalador, comprueba que su tamaño y su huella SHA-256 son los que GitHub
-  publica para ese archivo, lo ejecuta y la app se cierra; el instalador la
-  vuelve a abrir. Tarda alrededor de un minuto y las sesiones abiertas de
-  Muse se cierran.
-- Solo acepta un instalador llamado `ZendrhaxLink-Setup-<versión>.exe` que
-  venga de las releases de este repositorio, por HTTPS. Si la release no trae
-  huella, o lo descargado no coincide, no instala nada y ofrece abrir la
-  página de descarga.
-- Límite: el instalador no está firmado, así que la huella garantiza que el
-  archivo es el publicado en el repositorio, no quién lo publicó.
-- Al pulsar "Actualizar", la app vuelve a preguntar a GitHub antes de descargar: si desde que
-  avisó se publicó otra versión, instala esa, la última.
-- Muse también se entera (`engine/musewin/app_update.py`): la app le dice al
-  motor qué versión hay instalada y si hay una más nueva. `device.help` lo
-  muestra, y el PC le escribe a Muse una vez por versión para que se lo cuente
-  al dueño aunque no esté delante del PC. Usa el permiso de los avisos del PC
-  a Muse. Muse no puede instalarla: no hay comando para ello y el aviso se lo
-  dice; actualizar sigue siendo cosa del dueño en la app.
-- Probado de punta a punta el 12-12-2026, de la 0.1.19 a la 0.1.20: detectó
-  la release, descargó, verificó, se cerró, se actualizó y se reabrió sola,
-  conservando la vinculación y los permisos.
-- Lleva la guía de vinculación (`docs/`) y los scripts de WSL (`engine/tools/wsl/`).
-- Emparejar un PC nuevo sigue siendo el paso de WSL de abajo.
-
-## Emparejado (una sola vez, desde WSL)
-
-Estado (2026-12-09): emparejado con la app de Muse de Android. `pairing.json`
-está en la carpeta de estado de Windows.
-
-El emparejado **no se puede hacer desde Windows**. La app espera un anuncio con
-el UUID del servicio y un dato de fabricante, más el nombre `MuseGadgetXXXXXX`
-en la respuesta de escaneo (`vendor/.../protocols/README.md`, Gadget setup v2).
-La API de Windows (`GattServiceProvider`) solo emite un paquete de 31 bytes,
-sin dato de fabricante ni respuesta de escaneo, y aborta si no caben el UUID de
-128 bits y el nombre. `python -m musewin pair` queda como experimento; no lo
-encuentra la app.
-
-Se hace con el SDK oficial sin modificar dentro de WSL (Ubuntu 24.04), que usa
-la misma identidad y token que el motor de Windows:
-
-1. Windows, una vez: instalar `usbipd-win` y, como administrador,
-   `usbipd bind --busid <BUSID>` del adaptador Bluetooth (`usbipd list`).
-2. `usbipd attach --wsl --busid <BUSID>` (Windows se queda sin Bluetooth).
-3. En WSL como root: `sh engine/tools/wsl/setup-bluetooth.sh` (BlueZ instalado;
-   baja el firmware RTL8852CU y lo deja donde el núcleo de WSL lo lee).
-4. En WSL como root: `sh engine/tools/wsl/pair.sh /mnt/c/Users/<usuario>/AppData/Local/MuseWindows/state`
-   y añadir el dispositivo en la app de Muse. Copia `pairing.json` a Windows.
-5. `usbipd detach --busid <BUSID>` devuelve el adaptador a Windows.
-
-La misma guía, escrita para el usuario, está en `docs/vincular.html` y se abre
-desde "Primeros pasos".
-
-### El asistente de la app (`pair_assistant.py`)
-
-Esos pasos los da la app desde "Primeros pasos", comprobando cada uno. El
-motor mira qué hay ya en el PC (sin cambiar nada) y hace lo que falte cuando
-el usuario pulsa el botón:
-
-| Paso | Qué hace | Pide |
-|---|---|---|
-| `wsl` | `wsl --install --no-distribution`; si eso no lo instala, baja el `.msi` oficial de github.com/microsoft/WSL (unos 350 MB), comprueba que lo firma Microsoft y lo instala. `wsl --update` si es anterior a 2.6 | Administrador; reiniciar solo si Windows deja pendiente su componente `VirtualMachinePlatform` (o no se puede saber) |
-| `linux` | `wsl --install Ubuntu-24.04 --name MuseVincular --no-launch`: un Ubuntu propio, que no toca los del usuario | Una descarga de varios cientos de MB |
-| `usbipd` | `winget install dorssel.usbipd-win` | El aviso de Windows del instalador |
-| `share` | `usbipd bind --busid <el del adaptador Bluetooth>` | Administrador |
-| `pair` | `usbipd attach`, `setup-bluetooth.sh`, `pair.sh` y `usbipd detach` | La confirmación del usuario en la app |
-
-- **Nada sin permiso.** El primer botón solo prepara (pasos 1 a 4). Prestar el
-  Bluetooth es otro botón con su aviso: Windows se queda sin Bluetooth unos
-  minutos y en algunos PC no vuelve hasta apagar del todo.
-- **El adaptador siempre vuelve.** `usbipd detach` se ejecuta al acabar, al
-  fallar y al cancelar. Mientras está prestado hay una marca
-  (`bluetooth-lent.json`); si el motor muere a medias, al arrancar lo devuelve.
-  Si la app se cierra durante la vinculación, espera a que vuelva.
-- **Si no vuelve,** la app lo dice: prestado todavía (botón para devolverlo) o
-  devuelto pero sin arrancar (apagar del todo; ver "Problemas conocidos").
-- **Sin restos.** La copia de la identidad y del token que la vinculación deja
-  en el Linux se borra al terminar. El Linux se puede quitar desde la app.
-- `setup-bluetooth.sh` instala lo que el SDK necesita (los paquetes de su
-  instalador), pone `ca-certificates` al día (el SDK no conecta con la lista
-  de 2024 que trae un Ubuntu recién descargado) y baja de kernel.org el firmware que el núcleo eche en falta,
-  no solo el del Realtek.
-- El Bluetooth tiene que ser un adaptador USB (interno o externo): es lo único
-  que usbipd sabe prestar. Si no lo es, la app lo dice.
-- usbipd solo presta el adaptador a un Linux en marcha, y WSL apaga el que no
-  tiene nada abierto: el asistente lo mantiene despierto mientras dura la
-  vinculación y lo apaga al devolver el adaptador (`wsl --terminate`, solo el
-  suyo). Si el Linux no arranca, lo dice y no presta nada.
-
-Probado: la lógica, con un PC simulado (`PairAssistantTest`), y la pantalla,
-con ese mismo PC simulado. **Sin probar en un PC de verdad:** instalar WSL,
-descargar el Linux propio, instalar usbipd y el paso de prestar el Bluetooth
-tal como lo lanza la app. En un PC nuevo (2026-12-11) el `wsl.exe` de fábrica
-no instaló WSL (solo dijo que no estaba), la app sí instaló el Linux propio y
-usbipd, y falló al prestar porque el Linux estaba apagado. Las dos cosas están
-corregidas, sin volver a probar allí. Con el Linux despierto, allí mismo se
-prestó el adaptador y se preparó el Bluetooth, y la vinculación paró en los
-certificados antiguos (corregido también). Con los certificados al día, ese
-PC quedó vinculado el mismo día: es la primera vinculación completa hecha
-desde el asistente, sin reiniciar (WSL se instaló allí a mano, con
-`wsl --install` en una consola); la instalación del `.msi` no se ha
-ejecutado nunca (sí la búsqueda del instalador y la comprobación de firma). La vinculación a mano con estos mismos scripts sí
-funcionó el 2026-12-09 con el Realtek RTL8852CE.
-
-## Problemas conocidos con el Bluetooth
-
-Registro de lo probado el 2026-12-09 en este PC (adaptador interno Realtek
-RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
-10.0.26300). Está aquí para no repetir pruebas que ya fallaron.
-
-**Windows no puede emitir el anuncio de vinculación**
-
-- `GattServiceProvider` solo deja elegir el UUID del servicio; el nombre es el
-  de la radio y no usa la respuesta de escaneo.
-- `BluetoothLEAdvertisementPublisher` admite el dato de fabricante, pero
-  rechaza UUID de servicio y nombre (`0x80070057`) y secciones crudas
-  (`0x80070005`), también con anuncio extendido.
-- Emitir los tres anuncios a la vez (UUID de Muse, nombre con un servicio de
-  UUID corto y dato de fabricante aparte) no sirve: el móvil no muestra el PC.
-
-**Quitarle el adaptador a Windows puede dejarlo bloqueado**
-
-| Prueba | Resultado |
-|---|---|
-| WSL + usbipd + BlueZ (SDK oficial), por la mañana | Vinculó bien |
-| Controlador WinUSB de Windows + Bumble | El chip dejó de responder a HCI nada más soltarlo el controlador de Realtek |
-| Cliente USB/IP propio contra usbipd, 1.ª captura | Chip respondió en 10 ms; volvió a Windows limpio |
-| Lo mismo, 2.ª captura 43 s después | El chip ya no respondió |
-
-- Síntoma: las órdenes HCI caducan, `BTHUSB` registra los eventos 3 y 17 y el
-  dispositivo queda con el código 43 (`CM_PROB_FAILED_POST_START`).
-- No depende del método: usbipd es la misma pieza que usa WSL. No se sabe qué
-  decide que salga bien o mal. En reposo Windows tiene el adaptador casi
-  siempre suspendido (D2) y un anuncio de Windows no lo despierta; puede
-  influir, pero no está comprobado.
-- No lo arregla: reiniciar, un apagado de 28 s con la fuente enchufada, ni un
-  reinicio del puerto USB (`IOCTL_USB_HUB_CYCLE_PORT`).
-- Lo arregla: `shutdown /s /t 0`, interruptor de la fuente en O, botón de
-  encendido 10 s, un minuto de espera y encender.
-- Con el inicio rápido, tras "Apagar" Windows restaura el controlador con el
-  error antiguo y no reintenta: hace falta "Reiniciar" o
-  `pnputil /restart-device` como administrador.
-
-**Qué quedó hecho y no se usa**
-
-- Un servidor GATT con Bumble que compone el anuncio completo y un cliente
-  HCI sobre USB/IP, probados contra un móvil simulado (`build/proto-b/`, fuera
-  del control de versiones). Servirían con un adaptador USB externo, que se
-  recupera desenchufándolo; no se ha probado con ninguno.
-- El arreglo de verdad depende de Meta: que la app de Muse acepte el anuncio de
-  Windows o permita vincular con un código.
-
-## Plan
-
-1. Emparejado Bluetooth. Hecho, desde WSL.
-2. Motor conectado a Muse con los comandos básicos (`system.run`, `file.read`,
-   `file.write`, `device.health`). Hecho.
-3. Aprobaciones: permitir, permitir siempre y denegar; registro de actividad.
-   Hecho.
-4. App WinUI 3: bandeja, ventana de aprobación, actividad, permisos con
-   interruptores y arranque con Windows. Hecho.
-5. Ventana de chat con muse.ai incrustado (WebView2). Hecho.
-6. Instalador, con Python y el motor dentro. Hecho.
-7. Primeros pasos dentro de la app: token y asistente de vinculación. Hecho.
-   La vinculación sigue pasando por WSL, pero la lleva la app. Falta probarla
-   de principio a fin en un PC sin nada instalado y con otros adaptadores.
-8. Más capacidades para Muse: terminal persistente y terminal de verdad
-   (`muse-session`, `-Tty`), actuar
-   como administrador, ver la pantalla (foto o lectura como texto), usar el
-   ratón y el teclado, avisos del PC a Muse (`muse-watch` y lo que el PC
-   vigila por su cuenta) y leer y buscar en
-   archivos (`file.text`, `file.glob`, `file.grep`) y cambiar un trozo de uno
-   (`file.edit`). Hecho.
-
-## Requisitos
-
-- Windows 11 con Bluetooth LE en rol de periférico.
-- Python 3.13 (el motor) y el SDK de .NET 10 (la app).
-- Un token SDK de <https://gadgets.muse.ai/settings/sdk-tokens>. Es una
-  credencial: no se guarda en el repositorio.
-- La app de Muse en el móvil, para emparejar.
-
-## Privacidad
-
-- La app no tiene servidores propios ni telemetría: no envía nada a Zendrhax
-  ni a terceros. Habla con Muse (Meta) por el SDK oficial y muestra la web de
-  muse.ai sin modificarla.
-- A Muse le llega lo que tú permites: la salida de los comandos, el contenido
-  de los archivos que lee, las capturas o el texto de las ventanas y los
-  avisos del PC que actives. Lo que Meta hace con ello lo rigen sus
-  [términos](https://muse.ai/terms) y su [privacidad](https://muse.ai/privacy).
-- Del chat, la app lee los mensajes de Muse para avisarte con una
-  notificación de Windows y, si lo activas, tus respuestas para tomarlas como
-  aprobación. No guarda el texto de la conversación.
-- En tu PC quedan, en la carpeta de datos: el token y la vinculación, tus
-  permisos y ajustes, el historial de Actividad (qué se hizo, cuándo y con
-  qué resultado), los registros técnicos y la sesión de muse.ai. El token no
-  va cifrado aparte: lo protege tu usuario de Windows.
-- El asistente de vinculación descarga WSL, Ubuntu y usbipd-win de sus
-  sitios oficiales, solo cuando tú lo pides.
-- Para saber si hay una versión nueva, la app pregunta a GitHub una vez al
-  día por la última publicada. La petición lleva solo el nombre y la versión
-  de la app; GitHub ve tu dirección IP, como cualquier sitio web. Se apaga en
-  Configuración › Actualizaciones.
-- Al desinstalar puedes borrar la carpeta de datos.
-
-## Límites
-
-- El token SDK es para uso personal y no comercial, según los
-  [términos del Gadget SDK](https://gadgets.muse.ai/sdk-terms).
-- El SDK no tiene soporte de Meta y puede cambiar o dejar de funcionar sin aviso.
-- Por esos términos la app es gratuita: no se vende, no lleva anuncios ni se
-  publica en tiendas, y nunca incluye un token.
-- Muse actúa con los permisos de tu usuario de Windows.
-
-## Licencia
-
-Hecho por Zendrhax. [Apache 2.0](LICENSE); ver también [NOTICE](NOTICE) y los
-[avisos de terceros](THIRD-PARTY-NOTICES.md).
-
-- Incluye el Muse Gadget SDK de Meta (`vendor/`, sin modificar), también
-  Apache 2.0, con su propia licencia.
-- "Muse" y "Meta" son marcas de sus dueños. Esta es una app de la comunidad:
-  no la hace, respalda ni mantiene Meta.
-- La licencia cubre el código. Usar el SDK con Muse sigue sujeto a los
-  términos del token (uso personal y no comercial).
+| ![Activity](media/screenshots/01-activity.png) | ![Projects](media/screenshots/04-projects.png) |
+| ![Monitoring](media/screenshots/05-monitoring.png) | ![Presence and watches](media/screenshots/06-monitoring-presence-watches.png) |
+| ![Chat approvals and terminals](media/screenshots/03-permissions-chat-terminals.png) | ![Settings](media/screenshots/07-settings.png) |
+| ![A terminal Muse has open](media/screenshots/11-terminal.png) | ![Muse asks to see the screen](media/screenshots/10-ask-see-screen.png) |
+
+All screenshots and the video come from a demo copy with made-up data. More
+in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
+
+## Privacy
+
+- No servers of its own and no telemetry. The app talks to Muse (Meta)
+  through the official SDK and shows muse.ai without modifying it.
+- Muse receives what you allow: command output, the files it reads, pictures
+  or text of windows, and the PC notices you turn on. What Meta does with
+  that is covered by its [terms](https://muse.ai/terms) and
+  [privacy policy](https://muse.ai/privacy).
+- The token, pairing, permissions, Activity history and logs stay on your PC.
+- Once a day the app asks GitHub whether there is a newer version. You can
+  turn that off in Settings.
+
+## Limits
+
+- The SDK token is for personal, non-commercial use, under the
+  [Gadget SDK terms](https://gadgets.muse.ai/sdk-terms). That is why the app
+  is free, has no ads, is not in any store and never ships with a token.
+- The SDK has no support from Meta and may change or stop working without
+  notice.
+- Muse can send pictures to the chat from the PC, but not other files: that
+  is a limit of the SDK.
+- Muse acts with the permissions of your Windows user.
+
+## For developers
+
+- `engine/`: the device, in Python, built on Meta's official
+  [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk)
+  (in `vendor/`, unmodified).
+- `app/`: the Windows app, C# and WinUI 3.
+- `installer/`: the installer, Inno Setup.
+
+The full technical documentation is in Spanish:
+[docs/TECNICO.md](docs/TECNICO.md).
+
+## License
+
+Made by Zendrhax. [Apache 2.0](LICENSE); see also [NOTICE](NOTICE) and the
+[third-party notices](THIRD-PARTY-NOTICES.md).
+
+"Muse" and "Meta" are trademarks of their owners. The license covers the
+code; using the SDK with Muse is still subject to the token terms.

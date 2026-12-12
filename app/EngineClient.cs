@@ -207,6 +207,9 @@ public sealed class ActivityEntry
 /// <summary>Una regla de "permitir siempre" guardada por el motor.</summary>
 public sealed class AllowRule
 {
+    /// <summary>El texto del botón, en el idioma de la app (las plantillas de lista no pasan por Loc.Apply).</summary>
+    public string RemoveLabel => Loc.T("Quitar");
+
     public string Command { get; init; } = "";
     public string Text { get; init; } = "";
     public string Cwd { get; init; } = "";
@@ -224,6 +227,10 @@ public sealed class AllowRule
 /// <summary>Una terminal o sesión que Muse tiene abierta en el PC (muse-session).</summary>
 public sealed class MuseSession
 {
+    public string ViewLabel => Loc.T("Ver");
+
+    public string CloseLabel => Loc.T("Cerrar");
+
     public string Name { get; init; } = "";
 
     /// <summary>"terminal", "session" o "job".</summary>
@@ -318,6 +325,8 @@ public sealed class Project
 /// <summary>Algo que Muse le dejó encargado al PC (muse-watch): cuando ocurra, el PC le escribe.</summary>
 public sealed class Watch
 {
+    public string RemoveLabel => Loc.T("Quitar");
+
     public string Id { get; init; } = "";
     public string Kind { get; init; } = "";
     public string Target { get; init; } = "";

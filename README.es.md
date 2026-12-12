@@ -1,0 +1,155 @@
+# Zendrhax Link
+
+[English](README.md) · **Español**
+
+> App de la comunidad para Muse. No la hace, respalda ni mantiene Meta.
+
+Zendrhax Link convierte tu PC con Windows en un dispositivo de
+[Muse](https://muse.ai). Le hablas a Muse como siempre, desde el móvil o desde
+la propia app, y Muse trabaja en tu PC. Tú decides qué puede hacer, con un
+interruptor por cada tipo de acción, y todo lo que hace queda registrado.
+
+No reemplaza a Muse: Muse sigue siendo el agente. Esta app solo le da las
+herramientas de tu PC.
+
+![Página de permisos: un interruptor por cada tipo de acción](media/capturas/02-permisos.png)
+
+**[Descargar el último instalador](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
+[Vídeo de demostración (1 min)](media/zendrhax-link-demo.mp4)
+
+## Qué puede hacer Muse en tu PC
+
+- Ejecutar comandos y mantener terminales abiertas entre mensajes, también
+  como administrador si lo activas.
+- Leer, buscar, crear y editar archivos como un agente de código, con copia
+  de cada archivo antes de cambiarlo y forma de deshacer.
+- Ver la pantalla, como foto o como texto, y usar el ratón y el teclado.
+- Saber cuáles son tus carpetas de trabajo (Proyectos), para que no tengas
+  que pegar rutas en el chat.
+- Enterarse de lo que pasa en el PC: un trabajo que terminó, un
+  recordatorio, un disco lleno, un programa que falla, una descarga acabada.
+- Mantener el PC despierto mientras trabaja y mirar si estás en el PC antes
+  de interrumpirte.
+
+## Tú mandas
+
+- Cada tipo de acción tiene tres posiciones: desactivado, preguntar cada vez
+  o sin preguntar.
+- Cuando Muse tiene que preguntar, una ventana explica qué quiere hacer y
+  para qué, en palabras normales. También puedes responder desde el chat
+  cuando no estás en el PC.
+- Actividad guarda qué se hizo, cuándo y con qué resultado, con buscador y
+  filtros.
+- De fábrica, ejecutar comandos, leer o cambiar archivos y ver la pantalla
+  preguntan cada vez. Administrador, ratón y teclado, las aprobaciones por
+  chat y la vigilancia vienen desactivados.
+
+<p>
+  <img src="media/capturas/08-permiso-comando.png" width="49%" alt="Muse pide permiso para ejecutar un comando">
+  <img src="media/capturas/09-permiso-crear-archivo.png" width="49%" alt="Muse pide permiso para crear un archivo">
+</p>
+
+## Antes de instalarla
+
+Esta app deja que una IA use tu PC: ejecutar comandos, cambiar archivos, ver
+la pantalla y manejar el ratón y el teclado, incluso como administrador si lo
+permites.
+
+- Cada permiso que pongas en "sin preguntar" es decisión tuya.
+- Los [términos de Muse](https://muse.ai/terms) piden supervisión humana: no
+  dejes que borre datos o cambie la configuración del sistema sin revisarlo.
+- Lo que Muse haga en tu PC es responsabilidad tuya. La app se entrega tal
+  cual, sin garantía (ver [LICENSE](LICENSE)).
+- Usa tu propio token y no lo compartas: es una credencial de tu cuenta.
+
+## Qué necesitas
+
+- Windows 11 de 64 bits. El instalador también acepta Windows 10 versión
+  2004 o posterior, pero ahí no está probada.
+- Tu propia cuenta de Muse y la app de Muse en el móvil.
+- Tu propio token del SDK de dispositivos, de
+  <https://gadgets.muse.ai/settings/sdk-tokens>.
+- Un adaptador Bluetooth USB (el interno suele serlo), solo para vincular.
+
+## Instalar
+
+1. Descarga `ZendrhaxLink-Setup-<versión>.exe` de
+   [Releases](https://github.com/rody8708/zendrhax-link/releases/latest) y
+   ejecútalo. Se instala para tu usuario, sin administrador. El instalador
+   no está firmado, así que Windows SmartScreen avisa la primera vez.
+2. Abre la app y sigue "Primeros pasos": pega tu token y vincula el PC.
+3. Elige tus permisos.
+
+La vinculación se hace una sola vez, por Bluetooth, con la app de Muse del
+móvil (Ajustes › Dispositivos, con "Allow community devices" activado).
+Windows no puede emitir el anuncio Bluetooth que el móvil busca, así que la
+app lo hace a través de un Linux pequeño propio:
+
+- Instala WSL, un Ubuntu propio y usbipd-win desde sus sitios oficiales
+  (varios cientos de MB), solo cuando pulsas el botón. Windows pide
+  administrador en algunos de esos pasos.
+- Le presta tu adaptador Bluetooth a ese Linux unos minutos y lo devuelve al
+  terminar, al fallar o al cancelar. Mientras tanto Windows se queda sin
+  Bluetooth.
+- En algunos PC el adaptador no vuelve hasta apagar el PC del todo. La app
+  te lo dice si pasa.
+- Se ha hecho de principio a fin en dos PC. Con otros adaptadores está sin
+  probar.
+
+Después la app vive junto al reloj, arranca con Windows si quieres y se
+actualiza desde Configuración cuando pulsas el botón.
+
+## Capturas
+
+| | |
+|---|---|
+| ![Actividad](media/capturas/01-actividad.png) | ![Proyectos](media/capturas/04-proyectos.png) |
+| ![Vigilancia](media/capturas/05-vigilancia.png) | ![Presencia y encargos](media/capturas/06-vigilancia-presencia-encargos.png) |
+| ![Aprobaciones por chat y terminales](media/capturas/03-permisos-chat-terminales.png) | ![Configuración](media/capturas/07-configuracion.png) |
+| ![Una terminal que Muse tiene abierta](media/capturas/11-terminal.png) | ![Muse pide ver la pantalla](media/capturas/10-permiso-ver-pantalla.png) |
+
+Todas las capturas y el vídeo salen de una copia de demostración con datos
+inventados. Hay más en [`media/`](media).
+
+## Privacidad
+
+- Sin servidores propios ni telemetría. La app habla con Muse (Meta) por el
+  SDK oficial y muestra muse.ai sin modificarla.
+- A Muse le llega lo que tú permites: la salida de los comandos, los
+  archivos que lee, las fotos o el texto de las ventanas y los avisos del PC
+  que actives. Lo que Meta hace con ello lo rigen sus
+  [términos](https://muse.ai/terms) y su [privacidad](https://muse.ai/privacy).
+- El token, la vinculación, los permisos, el historial de Actividad y los
+  registros se quedan en tu PC.
+- Una vez al día la app pregunta a GitHub si hay una versión nueva. Se apaga
+  en Configuración.
+
+## Límites
+
+- El token del SDK es para uso personal y no comercial, según los
+  [términos del Gadget SDK](https://gadgets.muse.ai/sdk-terms). Por eso la
+  app es gratuita, no lleva anuncios, no está en tiendas y nunca incluye un
+  token.
+- El SDK no tiene soporte de Meta y puede cambiar o dejar de funcionar sin
+  aviso.
+- Muse puede mandar fotos al chat desde el PC, pero no otros archivos: es un
+  límite del SDK.
+- Muse actúa con los permisos de tu usuario de Windows.
+
+## Para desarrolladores
+
+- `engine/`: el dispositivo, en Python, sobre el
+  [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk)
+  oficial de Meta (en `vendor/`, sin modificar).
+- `app/`: la app de Windows, C# y WinUI 3.
+- `installer/`: el instalador, Inno Setup.
+
+La documentación técnica completa está en [docs/TECNICO.md](docs/TECNICO.md).
+
+## Licencia
+
+Hecho por Zendrhax. [Apache 2.0](LICENSE); ver también [NOTICE](NOTICE) y los
+[avisos de terceros](THIRD-PARTY-NOTICES.md).
+
+"Muse" y "Meta" son marcas de sus dueños. La licencia cubre el código; usar
+el SDK con Muse sigue sujeto a los términos del token.

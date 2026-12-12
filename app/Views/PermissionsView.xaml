@@ -129,11 +129,11 @@
                                 <Button Grid.Column="1"
                                         VerticalAlignment="Center"
                                         Click="OnViewSession"
-                                        Content="Ver" />
+                                        Content="{x:Bind ViewLabel}" />
                                 <Button Grid.Column="2"
                                         VerticalAlignment="Center"
                                         Click="OnStopSession"
-                                        Content="Cerrar" />
+                                        Content="{x:Bind CloseLabel}" />
                             </Grid>
                         </Border>
                     </DataTemplate>
@@ -179,7 +179,7 @@
                                 <Button Grid.Column="1"
                                         VerticalAlignment="Center"
                                         Click="OnForgetRule"
-                                        Content="Quitar" />
+                                        Content="{x:Bind RemoveLabel}" />
                             </Grid>
                         </Border>
                     </DataTemplate>

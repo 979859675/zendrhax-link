@@ -97,7 +97,8 @@ foreach ($item in Get-ChildItem (Join-Path $venv 'Lib\site-packages')) {
 Step 'Copiando el motor'
 Copy-Tree (Join-Path $root 'engine\musewin') (Join-Path $stage 'engine\musewin') -skipDirs '__pycache__' -skipFiles '*.pyc'
 Copy-Tree (Join-Path $root 'engine\tools') (Join-Path $stage 'engine\tools') -skipDirs '__pycache__' -skipFiles '*.pyc'
-Copy-Tree (Join-Path $root 'docs') (Join-Path $stage 'docs')
+# De docs/ solo va la guía que la app muestra; la documentación técnica se queda en el repositorio.
+Copy-Tree (Join-Path $root 'docs') (Join-Path $stage 'docs') -skipFiles '*.md'
 $sdk = 'vendor\muse-gadget-sdk'
 Copy-Tree (Join-Path $root "$sdk\linux\src") (Join-Path $stage "$sdk\linux\src") -skipDirs '__pycache__', '*.egg-info' -skipFiles '*.pyc'
 Get-ChildItem (Join-Path $root $sdk) -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|README)' } |

@@ -9,7 +9,7 @@
             <TextBlock Margin="0,0,0,12" Style="{StaticResource TitleTextBlockStyle}" Text="Configuración" />
 
             <TextBlock Margin="0,0,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="General" />
-            <controls:SettingCard Description="Muse se abre solo, junto al reloj, al encender el PC. Así tu PC está listo cuando le pidas algo desde el móvil."
+            <controls:SettingCard Description="Zendrhax Link se abre solo, junto al reloj, al encender el PC. Así tu PC está listo cuando le pidas algo desde el móvil."
                                   Glyph="&#xE7E8;"
                                   Header="Iniciar con Windows">
                 <ToggleSwitch x:Name="StartupSwitch"

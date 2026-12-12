@@ -111,7 +111,7 @@ def cmd_check(_args: argparse.Namespace) -> int:
 
 def cmd_run(_args: argparse.Namespace) -> int:
     if config.load_json(config.PAIRING_FILE) is None:
-        print("Este equipo no está emparejado. Ver \"Emparejado\" en el README.")
+        print("Este equipo no está emparejado. Ver \"Emparejado\" en docs/TECNICO.md.")
         return 1
     from musewin import service_win
 

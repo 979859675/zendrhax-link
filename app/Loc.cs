@@ -111,6 +111,9 @@ public static class Loc
                 expander.Header = Translated(expander.Header);
                 Apply(expander.Content);
                 break;
+            case TextBox text:
+                text.PlaceholderText = T(text.PlaceholderText);
+                break;
             case PasswordBox box:
                 box.PlaceholderText = T(box.PlaceholderText);
                 break;
