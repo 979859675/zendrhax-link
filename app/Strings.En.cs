@@ -16,6 +16,10 @@ internal static class Strings
         ["Permisos"] = "Permissions",
         ["Vigilancia"] = "Monitoring",
         ["Proyectos"] = "Projects",
+        ["Mantener el PC despierto mientras Muse trabaja"] = "Keep the PC awake while Muse works",
+        ["Mientras Muse ejecuta algo, y unos minutos después, Windows no se suspende por inactividad: así no pierde el PC a mitad de un trabajo. La pantalla se apaga como siempre, y cerrar la tapa lo suspende igual. Con poca batería no se aplica."] =
+            "While Muse is running something, and for a few minutes after, Windows does not go to sleep from inactivity, so it does not lose the PC in the middle of a job. The screen turns off as usual, and closing the lid still suspends it. It does not apply on low battery.",
+        ["Ahora mismo el PC se mantiene despierto: Muse está trabajando."] = "Right now the PC is being kept awake: Muse is working.",
         ["Saber si estás en el PC"] = "Knowing whether you are at the PC",
         ["Para que Muse no te interrumpa en mal momento: no abre ventanas en medio de una partida y, si no estás, te escribe al chat en vez de preguntar en el PC."] =
             "So that Muse does not interrupt you at a bad moment: it does not open windows in the middle of a game and, if you are away, it writes to you in the chat instead of asking at the PC.",

@@ -109,6 +109,7 @@ sustituye lo que depende de Linux:
 | `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
 | `projects.py` | No sustituye nada: la lista de carpetas de trabajo del dueño, que Muse ve en `device.help` con sus notas y el estado de git |
 | `presence.py` | No sustituye nada: `device.presence` dice si el dueño está delante del PC, ausente, con la sesión bloqueada u ocupado con algo a pantalla completa |
+| `awake.py` | No sustituye nada: mientras Muse trabaja, le pide a Windows que no se suspenda por inactividad |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
 | `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
 
@@ -327,6 +328,26 @@ página Vigilancia:
 
 Límite: quien deja a Muse ejecutar comandos sin preguntar ya le permite listar
 ventanas por su cuenta; la consulta le dice que no lo haga para curiosear.
+
+### El PC no se duerme mientras Muse trabaja (`awake.py`)
+
+Windows se suspende por inactividad aunque haya una compilación en marcha, y
+entonces Muse pierde el PC a medias. El motor le pide a Windows que no se
+suspenda (`PowerCreateRequest`, la misma vía que usa un reproductor de vídeo):
+
+- mientras un comando de Muse se ejecuta,
+- durante 10 minutos después de su último comando, y
+- mientras una de sus sesiones tiene algo corriendo, hasta 3 horas después de
+  su último comando (un servidor que se quedó abierto no desvela el PC para
+  siempre).
+
+No se aplica sin enchufar y con menos del 25 % de batería. Solo evita la
+suspensión por inactividad: la pantalla se apaga como siempre, y cerrar la tapa
+o pulsar el botón de encendido suspende igual. Al cerrar la app se suelta.
+
+El dueño lo apaga en Configuración › "Mantener el PC despierto mientras Muse
+trabaja" (encendido de fábrica); la misma tarjeta dice cuándo está actuando.
+Muse lo ve en `device.help`. Windows lo lista en `powercfg /requests`.
 
 ### Proyectos (`projects.py`)
 

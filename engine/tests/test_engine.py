@@ -44,7 +44,7 @@ from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
                      senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
-from musewin import app_update, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
+from musewin import app_update, awake, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -205,7 +205,7 @@ class PermissionsTest(unittest.TestCase):
 
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.notice": "allow", "chat.approve": "deny",
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
 
@@ -242,7 +242,7 @@ class PermissionsTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(self.path).as_dict(), {
-            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.notice": "allow", "chat.approve": "deny",
+            "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
             "chat.approve.admin": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
@@ -2142,6 +2142,122 @@ class LongOutputTest(unittest.TestCase):
         self.assertEqual(len(asker.asked), 1)
         self.assertFalse(service.run_command("file.write", {"path": str(kept), "data_b64": "", "final": True})["ok"])
         self.assertEqual(len(asker.asked), 2)           # escribir ahí sí se pregunta
+
+
+class FakePower:
+    """La petición a Windows, anotada en vez de hecha."""
+
+    def __init__(self, accepts: bool = True) -> None:
+        self.accepts, self.held, self.log = accepts, False, []
+
+    def hold(self) -> bool:
+        self.log.append("hold")
+        self.held = self.accepts
+        return self.accepts
+
+    def release(self) -> None:
+        self.log.append("release")
+        self.held = False
+
+    def close(self) -> None:
+        self.log.append("close")
+        self.held = False
+
+
+class AwakeTest(unittest.TestCase):
+    """Mientras Muse trabaja, el PC no se suspende; cuando deja de hacerlo, sí."""
+
+    def setUp(self) -> None:
+        self.now, self.allowed, self.busy, self.low = 1000.0, True, False, False
+        self.power, self.changes = FakePower(), []
+        self.keeper = awake.Awake(lambda: self.allowed, lambda: self.busy, power=self.power,
+                                  low_battery=lambda: self.low, clock=lambda: self.now,
+                                  on_change=lambda holding, reason: self.changes.append((holding, reason)))
+
+    def test_nothing_is_held_until_muse_does_something(self) -> None:
+        self.busy = True                                    # ni con una sesión abierta de antes
+        self.assertFalse(self.keeper.refresh())
+        self.assertEqual((self.power.log, self.changes), ([], []))
+
+    def test_held_during_a_command_and_ten_minutes_after(self) -> None:
+        self.keeper.begin()
+        self.assertEqual((self.keeper.holding, self.keeper.reason, self.power.held), (True, "command", True))
+        self.now += 3 * 3600                                # un comando larguísimo sigue contando
+        self.assertTrue(self.keeper.refresh())
+        self.keeper.end()
+        self.keeper.refresh()
+        self.assertEqual(self.keeper.reason, "recent")
+        self.now += awake.GRACE_S - 1
+        self.assertTrue(self.keeper.refresh())
+        self.now += 2
+        self.assertFalse(self.keeper.refresh())
+        self.assertFalse(self.power.held)
+        self.assertEqual(self.power.log, ["hold", "release"])           # una sola petición, sin repetirla
+        self.assertEqual(self.changes, [(True, "command"), (False, "")])
+        self.keeper.begin()                                 # el siguiente comando la vuelve a pedir
+        self.keeper.begin()                                 # dos a la vez
+        self.keeper.end()
+        self.assertEqual((self.keeper.refresh(), self.keeper.reason), (True, "command"))
+        self.keeper.end()
+        self.assertEqual((self.keeper.refresh(), self.keeper.reason), (True, "recent"))
+
+    def test_a_busy_session_keeps_it_awake_but_not_forever(self) -> None:
+        self.keeper.begin()
+        self.keeper.end()
+        self.busy = True
+        self.now += awake.GRACE_S + 60
+        self.assertEqual((self.keeper.refresh(), self.keeper.reason), (True, "session"))
+        self.now += awake.SESSION_LIMIT_S                   # un servidor que se quedó abierto
+        self.assertFalse(self.keeper.refresh())
+        self.busy = False
+        self.keeper.begin()
+        self.keeper.end()
+        self.now += awake.GRACE_S + 60
+        self.assertFalse(self.keeper.refresh())             # sin nada corriendo, se suelta a los 10 minutos
+
+    def test_the_owner_switch_and_low_battery_win(self) -> None:
+        self.keeper.begin()
+        self.assertTrue(self.keeper.holding)
+        self.allowed = False
+        self.assertFalse(self.keeper.refresh())             # apagarlo suelta el PC aunque haya un comando
+        self.assertFalse(self.power.held)
+        self.allowed, self.low = True, True
+        self.assertFalse(self.keeper.refresh())
+        self.low = False
+        self.assertTrue(self.keeper.refresh())
+        self.keeper.close()
+        self.assertEqual((self.keeper.holding, self.power.held, self.power.log[-1]), (False, False, "close"))
+
+    def test_it_never_raises(self) -> None:
+        refused = awake.Awake(lambda: True, lambda: False, power=FakePower(accepts=False), clock=lambda: 1.0)
+        refused.begin()
+        self.assertFalse(refused.holding)                   # Windows no aceptó: no se da por mantenido
+
+        def boom():
+            raise RuntimeError("no")
+        broken = awake.Awake(boom, lambda: False, power=self.power, clock=lambda: 1.0)
+        broken.begin()
+        self.assertFalse(broken.refresh())
+
+    def test_the_real_request_is_accepted_and_released(self) -> None:
+        request = awake.PowerRequest("prueba")
+        try:
+            self.assertTrue(request.hold())
+            request.release()
+        finally:
+            request.close()
+        request.close()                                     # cerrar dos veces no falla
+        self.assertIsInstance(awake.battery_low(), bool)
+
+    def test_every_command_counts_and_the_help_says_it(self) -> None:
+        from musewin import pc_help
+        service = WindowsService(identity=IDENTITY, executor=WindowsExecutor(), display_name="PC", awake=self.keeper)
+        text = service.run_command("device.help", {})["payload"]["text"]
+        self.assertIn("Keeping this PC awake while you work: on", text)
+        self.assertEqual((self.keeper.holding, self.keeper.refresh(), self.keeper.reason), (True, True, "recent"))
+        self.assertEqual(self.power.log, ["hold"])
+        off = pc_help.answer({}, pc_help.State(modes={**pc_help.State().modes, "pc.awake": "deny"}))["payload"]["text"]
+        self.assertIn("Keeping this PC awake while you work: turned off by the owner", off)
 
 
 class FakeReader(presence.Reader):

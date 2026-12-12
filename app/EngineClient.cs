@@ -371,6 +371,11 @@ public sealed class EngineClient
     /// <summary>Las carpetas de trabajo del dueño, como las tiene guardadas el motor.</summary>
     public ObservableCollection<Project> Projects { get; } = new();
 
+    /// <summary>El motor le tiene pedido a Windows que no se suspenda: Muse está trabajando.</summary>
+    public bool KeepingAwake { get; private set; }
+
+    public event Action? AwakeChanged;
+
     /// <summary>El motor no pudo añadir una carpeta: "already_listed", "too_many" o "not_a_folder".</summary>
     public event Action<string>? ProjectProblem;
     public ObservableCollection<MuseSession> Sessions { get; } = new();
@@ -749,6 +754,10 @@ public sealed class EngineClient
                     SessionScreenArrived?.Invoke(new SessionScreen(
                         ActivityEntry.Text(message, "name"), Flag(message, "gone"), Flag(message, "open"),
                         Flag(message, "terminal"), lines, (long)Number(message, "seq")));
+                    break;
+                case "awake":
+                    KeepingAwake = Flag(message, "holding");
+                    AwakeChanged?.Invoke();
                     break;
                 case "projects":
                     Projects.Clear();

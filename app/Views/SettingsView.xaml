@@ -30,6 +30,23 @@
                               Toggled="OnTrayToggled" />
             </controls:SettingCard>
 
+            <controls:SettingCard Description="Mientras Muse ejecuta algo, y unos minutos después, Windows no se suspende por inactividad: así no pierde el PC a mitad de un trabajo. La pantalla se apaga como siempre, y cerrar la tapa lo suspende igual. Con poca batería no se aplica."
+                                  Glyph="&#xE708;"
+                                  Header="Mantener el PC despierto mientras Muse trabaja">
+                <ToggleSwitch x:Name="AwakeSwitch"
+                              MinWidth="0"
+                              AutomationProperties.Name="Mantener el PC despierto mientras Muse trabaja"
+                              OffContent="No"
+                              OnContent="Sí"
+                              Toggled="OnAwakeToggled" />
+            </controls:SettingCard>
+            <TextBlock x:Name="AwakeNowText"
+                       Margin="4,0,0,8"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Text="Ahora mismo el PC se mantiene despierto: Muse está trabajando."
+                       Visibility="Collapsed" />
+
             <controls:SettingCard Description="Un aviso de Windows cuando Muse te escribe y no tienes su chat delante."
                                   Glyph="&#xEA8F;"
                                   Header="Avisarme cuando Muse me escriba">

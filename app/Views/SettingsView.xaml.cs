@@ -47,6 +47,10 @@ public sealed partial class SettingsView : UserControl
             version) + "\n" + Loc.T("Hecho por Zendrhax.");
         engine.StatusChanged += ShowConnection;
         engine.SetupChanged += ShowConnection;
+        engine.PermissionsChanged += ShowAwake;
+        engine.StatusChanged += ShowAwake;
+        engine.AwakeChanged += ShowAwake;
+        ShowAwake();
         ShowConnection();
         Updater.Changed += () => DispatcherQueue.TryEnqueue(ShowUpdate);
         ShowUpdate();
@@ -301,6 +305,27 @@ public sealed partial class SettingsView : UserControl
     {
         Directory.CreateDirectory(Paths.Backups);
         Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.Backups } });
+    }
+
+    /// <summary>El interruptor lo guarda el motor, con los permisos; de fábrica está encendido.</summary>
+    private void ShowAwake()
+    {
+        var on = !_engine.Permissions.TryGetValue("pc.awake", out var mode) || mode != "deny";
+        _showing = true;
+        AwakeSwitch.IsOn = on;
+        _showing = false;
+        AwakeSwitch.IsEnabled = _engine.Permissions.Count > 0 &&
+            _engine.State is not (LinkState.Starting or LinkState.EngineMissing or LinkState.Stopped);
+        AwakeNowText.Visibility = on && AwakeSwitch.IsEnabled && _engine.KeepingAwake
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnAwakeToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_showing)
+        {
+            _engine.SetPermission("pc.awake", AwakeSwitch.IsOn ? "allow" : "deny");
+        }
     }
 
     private async void OnQuit(object sender, RoutedEventArgs e)

@@ -29,7 +29,7 @@ from musegadget.link_client import acknowledgement
 from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
-from musewin import app_update, caution, file_backup, first_setup, long_output, pc_help, presence, projects
+from musewin import app_update, awake, caution, file_backup, first_setup, long_output, pc_help, presence, projects
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -149,9 +149,21 @@ class WindowsService(Service):
     app_update: app_update.AppUpdate | None = None
     projects: projects.Projects | None = None
     presence_reader: presence.Reader = field(default_factory=presence.Reader)
+    awake: awake.Awake | None = None
 
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
-        """Un comando de Muse: se pregunta primero y se anota siempre. Nunca lanza."""
+        """Un comando de Muse. Mientras dura, el PC no se suspende por inactividad (``awake``)."""
+        keeper = self.awake
+        if keeper is not None:
+            keeper.begin()
+        try:
+            return self._run_command(name, params, timeout_ms)
+        finally:
+            if keeper is not None:
+                keeper.end()
+
+    def _run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
+        """Se pregunta primero y se anota siempre. Nunca lanza."""
         started = time.monotonic()
         if name == pc_help.COMMAND:     # solo lee los ajustes de la app: no hay nada que preguntar
             result = pc_help.answer(params, self._help_state())
@@ -369,6 +381,18 @@ async def watch_sessions(send: Callable[[dict], None], poll_s: float = 1.0) -> N
         await asyncio.sleep(poll_s)
 
 
+async def keep_awake(keeper: awake.Awake, poll_s: float = 20.0) -> None:
+    """Suelta el PC cuando Muse deja de trabajar, y lo retoma si una sesión suya sigue ocupada."""
+    while True:
+        try:
+            await asyncio.to_thread(keeper.refresh)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("could not refresh whether the PC stays awake")
+        await asyncio.sleep(poll_s)
+
+
 async def watch_pc(service: WindowsService, watcher: watches.Watcher, allowed: Callable[[], bool],
                    activity: ActivityLog | None, send: Callable[[dict], None] | None,
                    poll_s: float = watches.POLL_S) -> None:
@@ -544,6 +568,12 @@ def run(app: bool = False) -> int:
     # Lo que la app cuente de su versión: Muse lo ve en la ayuda y avisa de una versión nueva.
     update = app_update.AppUpdate(config.state_dir().parent / "app-update.json", platform.node() or "PC")
     listed = projects.Projects(config.state_dir().parent / "projects.json")
+    # Mientras Muse trabaja, el PC no se suspende por inactividad; el dueño puede apagarlo.
+    keeper = awake.Awake(
+        lambda: permissions.mode("pc.awake") == "allow",
+        lambda: any(item.get("busy") for item in sessions.listing(sessions_dir())),
+        on_change=(lambda holding, reason: link.send({"event": "awake", "holding": holding, "reason": reason}))
+        if link else None)
     # Con la app, el dueño puede responder a los permisos desde el chat cuando no está en el PC.
     chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id,
                          admin=lambda: permissions.mode("chat.approve.admin") == "allow") if link else None
@@ -572,6 +602,7 @@ def run(app: bool = False) -> int:
             on_status=send,
             app_update=update,
             projects=listed,
+            awake=keeper,
         )
         log.info("commands run as %s with %s", executor.account.name, executor.shell)
         if link is not None:
@@ -584,6 +615,8 @@ def run(app: bool = False) -> int:
                     if not permissions.set(message.get("command"), message.get("mode")):
                         # Que la app vuelva a mostrar lo que de verdad está guardado.
                         link.send({"event": "permissions", "permissions": permissions.as_dict()})
+                    elif message.get("command") == "pc.awake":
+                        keeper.refresh()        # apagarlo suelta el PC al momento
                 elif message.get("op") == "cancel_watch":
                     watches.cancel(watches_dir(), message.get("id"))
                     link.send({"event": "watches", "watches": watcher.listing()})
@@ -650,6 +683,7 @@ def run(app: bool = False) -> int:
             link.send({"event": "rules", "rules": rules.list()})
             link.send({"event": "watches", "watches": watcher.listing()})
             link.send({"event": "projects", "projects": listed.listing()})
+            link.send({"event": "awake", "holding": keeper.holding, "reason": keeper.reason})
             link.start()
             # Si el motor murió con el Bluetooth prestado a WSL, se devuelve antes de nada.
             if not pairing.recover():
@@ -657,7 +691,8 @@ def run(app: bool = False) -> int:
         activity = service.activity
         tasks = [asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
                  asyncio.ensure_future(sense_pc(service, watching, may_notify, activity)),
-                 asyncio.ensure_future(tell_update(service, update, may_notify, activity))]
+                 asyncio.ensure_future(tell_update(service, update, may_notify, activity)),
+                 asyncio.ensure_future(keep_awake(keeper))]
         if send is not None:
             tasks.append(asyncio.ensure_future(watch_sessions(send)))
         try:
@@ -666,6 +701,7 @@ def run(app: bool = False) -> int:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            keeper.close()      # al cerrar el motor, el PC vuelve a suspenderse como siempre
             if pairing is not None:
                 # Si la app se cierra a media vinculación, el Bluetooth vuelve a Windows antes de salir.
                 pairing.cancel()
