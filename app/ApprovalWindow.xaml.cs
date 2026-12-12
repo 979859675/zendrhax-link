@@ -90,7 +90,11 @@ public sealed partial class ApprovalWindow : Window
         var isCommand = request.Command is "system.run" or "system.admin";
         var isEdit = request.Command == "file.edit";
         var isRestore = request.Command == "file.restore";
-        var isFile = isEdit || isRestore || request.Command is "file.read" or "file.write" or "file.text";
+        var isCreate = request.Command == "file.create";
+        var isFile = isEdit || isRestore || isCreate || request.Command is "file.read" or "file.write" or "file.text";
+        // De un archivo nuevo se enseña cómo empieza: el motor lo manda tras la ruta y una línea en blanco.
+        var cut = request.Detail.IndexOf("\n\n", StringComparison.Ordinal);
+        var beginning = isCreate && cut >= 0 ? request.Detail[(cut + 2)..] : "";
         var isSearch = request.Command is "file.glob" or "file.grep";
         var isScreen = request.Command is "screen.capture" or "screen.read";
         var isInput = request.Command == "screen.input";
@@ -105,8 +109,9 @@ public sealed partial class ApprovalWindow : Window
             "file.read" or "file.text" => (Loc.T("Muse quiere leer un archivo tuyo"), "\uE8E5"),
             "file.glob" => (Loc.T("Muse quiere ver qué archivos tienes"), "\uE721"),
             "file.grep" => (Loc.T("Muse quiere buscar un texto en tus archivos"), "\uE721"),
-            "file.write" when request.Action == "overwrite" => (Loc.T("Muse quiere reemplazar un archivo tuyo"), "\uE70F"),
-            "file.write" => (Loc.T("Muse quiere crear un archivo en tu PC"), "\uE70F"),
+            "file.write" or "file.create" when request.Action == "overwrite" =>
+                (Loc.T("Muse quiere reemplazar un archivo tuyo"), "\uE70F"),
+            "file.write" or "file.create" => (Loc.T("Muse quiere crear un archivo en tu PC"), "\uE70F"),
             "file.edit" => (Loc.T("Muse quiere cambiar un archivo tuyo"), "\uE70F"),
             "file.restore" when request.Action == "remove" =>
                 (Loc.T("Muse quiere deshacer un cambio quitando un archivo que creó"), "\uE7A7"),
@@ -116,7 +121,7 @@ public sealed partial class ApprovalWindow : Window
         AdminBar.IsOpen = admin;
 
         // Para qué: la palabra de Muse. Sin ella, lo exacto se enseña abierto.
-        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput || isSearch || isEdit || isRestore);
+        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput || isSearch || isEdit || isRestore || isCreate);
         var explained = request.Reason.Length > 0;
         ReasonCaption.Visibility = ShowIf(explained);
         ReasonText.Text = explained ? request.Reason : Loc.T("Muse no ha explicado para qué lo quiere.");
@@ -199,14 +204,16 @@ public sealed partial class ApprovalWindow : Window
 
         // Un archivo ya se ve entero arriba; lo demás guarda aquí su texto exacto.
         // Un cambio enseña abierto lo que se quita (-) y lo que se pone (+).
-        DetailExpander.Visibility = ShowIf(isEdit || (!isFile && !isScreen && !isSearch));
+        var showsText = isEdit || beginning.Length > 0;
+        DetailExpander.Visibility = ShowIf(showsText || (!isFile && !isScreen && !isSearch));
         DetailExpander.Header = isEdit ? Loc.T("Lo que cambia: se quita (-) y se pone (+)")
+            : isCreate ? Loc.T("Cómo empieza el archivo")
             : Loc.T(isCommand ? "Ver el comando exacto" : "Ver los detalles");
         DetailExpander.IsExpanded = isInput ? steps.Count == 0 : !isCommand || !explained;
-        DetailText.Text = isCommand ? request.Text : request.Detail;
+        DetailText.Text = isCommand ? request.Text : isCreate ? beginning : request.Detail;
 
-        var changed = isEdit ? Math.Min(request.Detail.Split('\n').Length, 12) : 0;
-        _height = 400 + (admin ? 90 : 0) + (isScreen || isSearch ? 20 : 0) + (isEdit ? 150 + 18 * changed : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)
+        var changed = showsText ? Math.Min(DetailText.Text.Split('\n').Length, 12) : 0;
+        _height = 400 + (admin ? 90 : 0) + (isScreen || isSearch ? 20 : 0) + (showsText ? 150 + 18 * changed : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)
                   + (isCommand && !explained ? 80 : 0) + (request.CanRemember ? 30 : 0)
                   + (steps.Count > 0 ? 20 + 26 * Math.Min(steps.Count, 8) : 0) + (isInput ? 40 : 0);
     }

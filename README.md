@@ -99,13 +99,13 @@ sustituye lo que depende de Linux:
 | `pair_assistant.py` | No sustituye nada: el asistente que hace por el usuario los pasos de WSL para vincular (ver "Emparejado") |
 | `senses.py` | No sustituye nada: lo que el PC vigila por su cuenta (discos, programas que fallan, descargas, reinicio pendiente) para contárselo a Muse |
 | `chat_approval.py` | No sustituye nada: si el dueño no está en el PC, Muse le pide el permiso en el chat y el motor lee su respuesta |
-| `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep` y `file.edit`: leer, buscar y cambiar archivos como un agente de código |
+| `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep`, `file.edit` y `file.create`: leer, buscar, cambiar y crear archivos como un agente de código |
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
 | `caution.py` | No sustituye nada: lo que el PC le recuerda a Muse cuando un comando se ejecuta sin que el dueño lo vea |
 | `pc_help.py` | No sustituye nada: `device.help`, lo que Muse puede hacer en este PC ahora mismo y cómo |
 | `app_update.py` | No sustituye nada: lo que la app cuenta de su versión, para que Muse lo sepa y avise de una nueva |
-| `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
+| `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.create`, `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
 | `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
 | `projects.py` | No sustituye nada: la lista de carpetas de trabajo del dueño, que Muse ve en `device.help` con sus notas y el estado de git |
 | `presence.py` | No sustituye nada: `device.presence` dice si el dueño está delante del PC, ausente, con la sesión bloqueada u ocupado con algo a pantalla completa |
@@ -304,6 +304,51 @@ línea. `file.edit` (también en `text_files.py`) sustituye `old_text` por
 - No crea archivos (eso es `file.write`) ni toca binarios o archivos de más
   de 16 MB.
 
+### Crear un archivo de texto (`file.create`)
+
+`file.write` es del SDK: pide el contenido en base64 y, para comprobarlo, su
+huella SHA-256. Muse no tiene forma de llamar al PC desde un programa de su
+máquina: todo lo que manda lo escribe el propio modelo, y un modelo de lenguaje
+no reproduce bien 18 KB de base64 a mano. En el primer uso real un carácter mal
+copiado hizo que el PC rechazara el archivo (bien rechazado) y Muse tuvo que
+escribirlo otra vez con PowerShell.
+
+`file.create` (en `text_files.py`) recibe el texto tal cual:
+
+- Sin base64 ni huella. Se guarda en UTF-8, con las líneas como llegan
+  (`crlf` las pone al estilo de Windows, para `.bat` y `.cmd`). Hasta 2 MiB.
+- No pisa un archivo que ya existe salvo con `overwrite`; entonces se guarda
+  copia y la respuesta trae el `backup` para `file.restore`. Deshacer una
+  creación quita el archivo.
+- Crea las carpetas que falten.
+- Usa el permiso de «crear y cambiar archivos». La ventana enseña el nombre,
+  la carpeta, para qué lo quiere Muse y cómo empieza el archivo (12 líneas).
+  En Actividad queda la ruta, nunca el contenido.
+
+`file.write` queda para archivos binarios pequeños. Lo que hacen los modelos
+de Muse en su máquina (imágenes, fotos, vídeos) no debe viajar por ahí: la
+ayuda le dice que lo adjunte al chat o lo deje en un enlace para que el PC lo
+descargue entero.
+
+### Comprobar antes de decir «hecho»
+
+La app no puede obligar a Muse a probar lo que hace, pero sí ponérselo delante
+cuando importa:
+
+- La respuesta de `file.create`, `file.edit` y del último trozo de
+  `file.write` trae un campo `next`: no está terminado hasta mirarlo como lo
+  verá el dueño, y hay que decir qué se comprobó y qué no.
+- Las descripciones de esos comandos, que Muse tiene siempre a la vista, dicen
+  lo mismo.
+- El tema `checking` de `device.help` da la regla por tipo de trabajo (un
+  documento o un currículum, una página, un programa, datos, una imagen, una
+  instalación) y líneas probadas: el texto que pinta una página y sus errores
+  de script con Edge sin ventana, validar un JSON, la sintaxis de un script de
+  Python, Node o PowerShell sin ejecutarlo, y el tamaño de una imagen.
+
+Es una instrucción, no un candado: en Actividad se ve si después de crear algo
+hubo una comprobación.
+
 ### Si estás en el PC (`device.presence`)
 
 Para que Muse elija cuándo y cómo avisar. La consulta no pregunta al dueño ni
@@ -397,7 +442,7 @@ Probado compilando esta app con salida detallada (187 KB): llegó el final
 Un agente de código trabaja tranquilo porque tiene git; Muse en un PC no lo
 tiene. `file_backup.py` es la red de seguridad:
 
-- Antes de que `file.edit` o `file.write` (con su último trozo) cambien un
+- Antes de que `file.create`, `file.edit` o `file.write` (con su último trozo) cambien un
   archivo, se guarda cómo estaba, y el resultado lleva un `backup` con el
   identificador de esa copia. Si el cambio no llega a hacerse, la copia se
   descarta.
@@ -513,8 +558,8 @@ en un comando aparte, sin tope, al que apuntan la guía y la descripción de
   y la lista de temas.
 - Con `topic` devuelve instrucciones: `approvals`, `clipboard`, `status`
   (ventanas abiertas, memoria, memoria gráfica por programa, discos),
-  `files`, `projects`, `screen`, `sessions`, `watch`, `recipes`, `admin` y
-  `limits`.
+  `files`, `projects`, `screen`, `sessions`, `watch`, `recipes`, `checking`,
+  `admin` y `limits`.
 - Nunca pregunta al dueño ni ejecuta nada en el PC: solo lee los ajustes de
   la app. Queda anotado en Actividad.
 - Es una consulta, no un aviso: si el dueño cambia un permiso, Muse lo ve la

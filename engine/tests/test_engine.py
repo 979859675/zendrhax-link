@@ -146,7 +146,7 @@ class ExecutorTest(unittest.TestCase):
 
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
-        self.assertEqual(sorted(specs), ["device.health", "device.help", "device.presence", "file.backups", "file.edit", "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
+        self.assertEqual(sorted(specs), ["device.health", "device.help", "device.presence", "file.backups", "file.create", "file.edit", "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 
@@ -503,8 +503,9 @@ class ServiceTest(unittest.TestCase):
             self.assertGreater(len(answer["payload"]["text"]), 200)
         self.assertIn("Set-Clipboard", pc_help.answer({"topic": "clipboard"}, pc_help.State())["payload"]["text"])
         files = pc_help.answer({"topic": "files"}, pc_help.State())["payload"]["text"]
-        for hint in ("From your machine to this PC: `file.write`", "From this PC to your machine: `file.read`",
-                     'explorer.exe /select,"C:\\full\\path\\file.ext"', "download it here from the start"):
+        for hint in ("it once with `file.create`, as plain text", "From this PC to your machine: `file.read`",
+                     'explorer.exe /select,"C:\\full\\path\\file.ext"', "download it on this PC from the start",
+                     "do not carry it through `file.write` unless it is tiny"):
             self.assertIn(hint, files)
         for bad in ("nope", 7, ["status"]):
             answer = pc_help.answer({"topic": bad}, pc_help.State())
@@ -2951,6 +2952,127 @@ class FakeAppLink:
     def ask(self, request: Request) -> Decision:
         self.window.append(request)
         return Decision.TIMEOUT
+
+
+class CreateTest(unittest.TestCase):
+    """``file.create``: un archivo de texto escrito con el texto tal cual, sin base64 ni huella."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-create-"))
+        self.executor = WindowsExecutor()
+        self.executor.backups = file_backup.Backups(self.folder / "backups")
+
+    def create(self, name: str, text: str, **more) -> dict:
+        return self.executor.run("file.create", {"path": str(self.folder / name), "text": text, **more})
+
+    def test_plain_text_arrives_exactly(self) -> None:
+        text = "<h1>Currículum de Ñandú</h1>\n<p>100 € · «comillas» · 日本語</p>\n"
+        result = self.create("web/cv.html", text)                      # la carpeta no existía
+        self.assertTrue(result["ok"], result)
+        payload = result["payload"]
+        written = (self.folder / "web" / "cv.html").read_bytes()
+        self.assertEqual(written, text.encode("utf-8"))                 # UTF-8, sin marca, líneas como llegaron
+        self.assertEqual((payload["created"], payload["replaced"], payload["size"], payload["total_lines"]),
+                         (True, False, len(written), 2))
+        self.assertEqual(payload["sha256"], hashlib.sha256(written).hexdigest())
+        self.assertIn("Not finished yet", payload["next"])
+        self.assertIn("topic `checking`", payload["next"])
+
+    def test_it_does_not_replace_a_file_unless_asked_and_keeps_the_old_one(self) -> None:
+        self.assertTrue(self.create("notas.txt", "primera")["ok"])
+        params = {"path": str(self.folder / "notas.txt"), "text": "segunda"}
+        self.assertIn("already exists", self.executor.objection("file.create", params))   # sin molestar al dueño
+        again = self.create("notas.txt", "segunda")
+        self.assertFalse(again["ok"])
+        self.assertIn("file.edit", again["error"])
+        self.assertEqual((self.folder / "notas.txt").read_text(encoding="utf-8"), "primera")
+        replaced = self.create("notas.txt", "segunda", overwrite=True)
+        self.assertEqual((replaced["payload"]["created"], replaced["payload"]["replaced"]), (False, True))
+        undone = self.executor.run("file.restore", {"id": replaced["payload"]["backup"]})
+        self.assertTrue(undone["ok"], undone)
+        self.assertEqual((self.folder / "notas.txt").read_text(encoding="utf-8"), "primera")
+
+    def test_undoing_a_creation_removes_the_file(self) -> None:
+        made = self.create("nuevo.txt", "x")
+        self.assertTrue(self.executor.run("file.restore", {"id": made["payload"]["backup"]})["ok"])
+        self.assertFalse((self.folder / "nuevo.txt").exists())
+
+    def test_windows_line_endings_and_bad_requests(self) -> None:
+        self.assertTrue(self.create("run.bat", "@echo off\r\necho hola\n", crlf=True)["ok"])
+        self.assertEqual((self.folder / "run.bat").read_bytes(), b"@echo off\r\necho hola\r\n")
+        objection = self.executor.objection
+        self.assertIn("absolute", objection("file.create", {"path": "relativo.txt", "text": "x"}))
+        self.assertIn("plain text", objection("file.create", {"path": str(self.folder / "a.txt")}))
+        self.assertIn("plain text", objection("file.create", {"path": str(self.folder / "a.txt"), "text": 5}))
+        self.assertIn("folder", objection("file.create", {"path": str(self.folder), "text": "x"}))
+        self.assertIn("MiB", objection("file.create", {"path": str(self.folder / "a.txt"),
+                                                        "text": "x" * (text_files.MAX_CREATE_BYTES + 1)}))
+        self.assertIn("true or false", objection("file.create", {"path": str(self.folder / "a.txt"), "text": "x",
+                                                                  "overwrite": "yes"}))
+        self.assertIsNone(objection("file.create", {"path": str(self.folder / "a.txt"), "text": ""}))
+        refused = self.create("sub/a.txt", "x", create_parents=False)
+        self.assertFalse(refused["ok"])
+        self.assertFalse((self.folder / "sub").exists())
+        self.assertEqual([p.name for p in self.folder.iterdir() if p.name.endswith(".musewin-new")], [])
+
+    def test_it_uses_the_write_permission_and_shows_the_owner_how_it_begins(self) -> None:
+        log = self.folder / "activity.jsonl"
+        chosen = Permissions(self.folder / "permissions.json")
+        asker = Asker(Decision.ALLOW)
+        service = WindowsService(identity=IDENTITY, executor=self.executor, display_name="PC",
+                                 approver=Approver(asker, permissions=chosen), activity=ActivityLog(log))
+        path = str(self.folder / "pagina.html")
+        text = "\n".join(f"línea {number}" for number in range(1, 31))
+        self.assertTrue(service.run_command("file.create", {"path": path, "text": text, "reason": "la landing"})["ok"])
+        request = asker.requests[0]
+        self.assertIn("crear", request.title)
+        self.assertTrue(request.detail.startswith(path + "\n\nlínea 1\nlínea 2"))
+        self.assertIn("… (+18)", request.detail)                        # solo el principio
+        self.assertNotIn("línea 13", request.detail)
+        chosen.set("file.write", "deny")                                # el mismo interruptor que file.write
+        self.assertFalse(service.run_command("file.create", {"path": path + "2", "text": "x"})["ok"])
+        self.assertFalse(Path(path + "2").exists())
+        chosen.set("file.write", "allow")
+        self.assertTrue(service.run_command("file.create", {"path": path + "3", "text": "x"})["ok"])
+        self.assertEqual(len(asker.asked), 1)
+        recorded = log.read_text(encoding="utf-8")
+        self.assertIn("pagina.html", recorded)
+        self.assertNotIn("línea 2", recorded)                           # el contenido no va al registro
+
+    def test_every_change_reminds_muse_to_check_and_the_help_says_how(self) -> None:
+        from musewin import pc_help
+        path = str(self.folder / "a.txt")
+        self.create("a.txt", "uno dos")
+        edited = self.executor.run("file.edit", {"path": path, "old_text": "dos", "new_text": "tres"})
+        self.assertIn("Not finished yet", edited["payload"]["next"])
+        data = b"binario"
+        written = self.executor.run("file.write", {"path": str(self.folder / "b.bin"), "final": True,
+                                                   "data_b64": base64.b64encode(data).decode(),
+                                                   "sha256": hashlib.sha256(data).hexdigest()})
+        self.assertIn("Not finished yet", written["payload"]["next"])
+        middle = self.executor.run("file.write", {"path": str(self.folder / "c.bin"),
+                                                  "data_b64": base64.b64encode(data).decode()})
+        self.assertNotIn("next", middle["payload"])                     # a mitad de un archivo, todavía no
+        checking = pc_help.answer({"topic": "checking"}, pc_help.State())["payload"]["text"]
+        for part in ("A document or a CV", "A web page", "A script or a program", "A picture or a video",
+                     "what you checked and what you could not", "--dump-dom 'file:///C:/path/page.html'",
+                     "ConvertFrom-Json", "py_compile", "node --check", "check\n`device.presence` first"):
+            self.assertIn(part, checking)
+        for line in checking.splitlines():
+            if line.startswith("  ") and not line.startswith("  numbers") and "`" not in line:
+                self.assertEqual(line.count("{"), line.count("}"), line)
+                self.assertEqual(line.count("("), line.count(")"), line)
+        overview = pc_help.answer({}, pc_help.State())["payload"]["text"]
+        self.assertIn("check it: topic `checking`", overview)
+        files = pc_help.answer({"topic": "files"}, pc_help.State())["payload"]["text"]
+        self.assertIn("send\n  it once with `file.create`, as plain text", files)
+        self.assertIn("Attach it to the chat", files)
+        specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
+        self.assertIn("No base64", specs["file.create"]["description"])
+        self.assertIn("file.create instead", specs["file.write"]["description"])
+        self.assertIn("use file.create", specs["file.edit"]["description"])
+        self.assertIn("`file.create`", windows_guide())
+        self.assertLessEqual(len(windows_guide().encode("utf-8")), 4096)
 
 
 class ChatApprovalTest(unittest.TestCase):

@@ -27,6 +27,7 @@ from __future__ import annotations
 import codecs
 import fnmatch
 import glob as globbing
+import hashlib
 import os
 import re
 import shutil
@@ -45,6 +46,11 @@ MAX_CONTEXT = 10
 MAX_GREP_FILE_BYTES = 8 * 1024 * 1024   # al buscar en una carpeta, los archivos mayores se saltan
 GLOB_BUDGET_S = 15.0
 MAX_EDIT_BYTES = 16 * 1024 * 1024
+MAX_CREATE_BYTES = 2 * 1024 * 1024  # un archivo de texto escrito de una vez
+# Va en la respuesta de cada cambio: es cuando Muse lo tiene delante, haya leído la ayuda o no.
+CHECK = ("Not finished yet. Before you tell the owner it is done, look at the result the way they will: "
+         "open it, run it or read it back, whatever this kind of work needs. Then say what you checked "
+         "and what you could not. How: device.help with topic `checking`.")
 MAX_EDITS = 50
 EDIT_CONTEXT = 3                    # líneas que se devuelven alrededor de cada cambio
 MAX_EDIT_SHOWN = 80
@@ -463,7 +469,71 @@ def edit(params: dict) -> dict:
         shown.extend(f"{number}\t{_shown(lines[number - 1])}" for number in range(first, until + 1))
         last = until
     return {"path": path, "replacements": total, "size": len(data), "encoding": encoding,
-            "total_lines": len(lines), "text": "\n".join(shown[:MAX_EDIT_SHOWN])}
+            "total_lines": len(lines), "text": "\n".join(shown[:MAX_EDIT_SHOWN]), "next": CHECK}
+
+
+def _new_text(params: dict) -> str:
+    text = params.get("text")
+    if not isinstance(text, str):
+        raise Problem("text is required: the whole content of the file, as plain text (not base64)")
+    if _flag(params, "crlf"):
+        text = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    if len(text.encode("utf-8", errors="replace")) > MAX_CREATE_BYTES:
+        raise Problem(f"text is over {MAX_CREATE_BYTES // (1024 * 1024)} MiB: write it in parts with system.run, "
+                      "or make this PC download it")
+    return text
+
+
+def create(params: dict) -> dict:
+    """``file.create``: escribe un archivo de texto entero, con el texto tal cual.
+
+    Es la forma de crear código, páginas y notas: sin base64 ni huella, que un
+    modelo de lenguaje no reproduce bien a mano. No pisa un archivo que ya
+    existe salvo con ``overwrite``. Se guarda en UTF-8, sin marca al principio.
+    """
+    path = params.get("path")
+    if not isinstance(path, str) or not os.path.isabs(path):
+        raise Problem("path must be an absolute Windows path")
+    text = _new_text(params)
+    overwrite = _flag(params, "overwrite")
+    parents = params.get("create_parents")
+    if parents is not None and not isinstance(parents, bool):
+        raise Problem("create_parents must be true or false")
+    if os.path.isdir(path):
+        raise Problem("path is a folder, not a file")
+    existed = os.path.exists(path)
+    if existed and not overwrite:
+        raise Problem("that file already exists. To change part of it use file.edit; to replace it whole, "
+                      "pass overwrite=true (the old one is kept as a backup)")
+    folder = os.path.dirname(path)
+    if not os.path.isdir(folder):
+        if parents is False:
+            raise Problem("the folder does not exist; leave create_parents out to create it")
+        os.makedirs(folder, exist_ok=True)
+    data = text.encode("utf-8")
+    temporary = f"{path}.{os.getpid()}.musewin-new"
+    try:
+        with open(temporary, "wb") as file:
+            file.write(data)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return {"path": path, "created": not existed, "replaced": existed, "size": len(data),
+            "total_lines": len(text.splitlines()), "encoding": "utf-8",
+            "sha256": hashlib.sha256(data).hexdigest(), "next": CHECK}
+
+
+def text_shown(params: dict) -> str:
+    """El principio de lo que ``file.create`` va a escribir, para que el dueño lo vea al decidir."""
+    text = params.get("text")
+    if not isinstance(text, str):
+        return ""
+    rows = text.replace("\r\n", "\n").split("\n")
+    shown = [row[:200] for row in rows[:MAX_SHOWN_ROWS]]
+    if len(rows) > MAX_SHOWN_ROWS:
+        shown.append(f"… (+{len(rows) - MAX_SHOWN_ROWS})")
+    return "\n".join(shown)
 
 
 def changes_shown(params: dict) -> str:
@@ -486,7 +556,8 @@ def changes_shown(params: dict) -> str:
     return "\n\n".join(blocks)
 
 
-OPERATIONS = {"file.text": read_text, "file.glob": glob, "file.grep": grep, "file.edit": edit}
+OPERATIONS = {"file.text": read_text, "file.glob": glob, "file.grep": grep, "file.edit": edit,
+              "file.create": create}
 
 
 def objection(command: str, params: dict) -> str | None:
@@ -510,6 +581,17 @@ def objection(command: str, params: dict) -> str | None:
             if not isinstance(path, str) or not os.path.isabs(path):
                 raise Problem("path must be an absolute Windows path")
             _edit_list(params)
+        elif command == "file.create":
+            path = params.get("path")
+            if not isinstance(path, str) or not os.path.isabs(path):
+                raise Problem("path must be an absolute Windows path")
+            _new_text(params)
+            _flag(params, "overwrite")
+            if os.path.isdir(path):
+                raise Problem("path is a folder, not a file")
+            if os.path.exists(path) and not _flag(params, "overwrite"):
+                raise Problem("that file already exists. To change part of it use file.edit; to replace it "
+                              "whole, pass overwrite=true (the old one is kept as a backup)")
         elif command == "file.grep":
             pattern = params.get("pattern")
             if not isinstance(pattern, str) or not pattern:

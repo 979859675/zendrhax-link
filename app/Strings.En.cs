@@ -16,6 +16,8 @@ internal static class Strings
         ["Permisos"] = "Permissions",
         ["Vigilancia"] = "Monitoring",
         ["Proyectos"] = "Projects",
+        ["Crear un archivo de texto"] = "Create a text file",
+        ["Cómo empieza el archivo"] = "How the file begins",
         ["No se pudo abrir esa carpeta: ya no está en ese sitio."] = "That folder could not be opened: it is no longer there.",
         ["Mantener el PC despierto mientras Muse trabaja"] = "Keep the PC awake while Muse works",
         ["Mientras Muse ejecuta algo, y unos minutos después, Windows no se suspende por inactividad: así no pierde el PC a mitad de un trabajo. La pantalla se apaga como siempre, y cerrar la tapa lo suspende igual. Con poca batería no se aplica."] =

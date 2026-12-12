@@ -67,6 +67,7 @@ SAME_AS = {"screen.read": "screen.capture",
            "file.text": "file.read", "file.glob": "file.read", "file.grep": "file.read",
            # Cambiar un trozo de un archivo es modificarlo.
            "file.edit": "file.write",
+           "file.create": "file.write",
            # Deshacer un cambio también es modificar el archivo.
            "file.restore": "file.write"}
 

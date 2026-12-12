@@ -79,5 +79,5 @@ the note what you will do then. `muse-watch help` shows the rest.
 
 - Up to four commands at once; each is stopped after 10 minutes at most (2
   by default).
-- Files: use `file.text`, `file.glob`, `file.grep`, `file.edit`;
-  `file.read`/`file.write` move raw bytes, 64 KiB a call.
+- Files: `file.text`, `file.glob`, `file.grep`, `file.edit`,
+  `file.create`; `file.read`/`file.write`: raw bytes, 64 KiB a call.

@@ -231,7 +231,7 @@ COMMAND_SPECS = {
             "appear once; add surrounding lines to make it unique, or pass "
             "replace_all. For several changes at once pass `edits`; all are "
             "applied or none. Keeps the file's encoding and line endings, and "
-            "returns the changed lines. To create a file, use file.write. The "
+            "returns the changed lines. To create a file, use file.create. The "
             "file as it was is kept first; the result's 'backup' id undoes the "
             "change with file.restore."
         ),
@@ -284,11 +284,37 @@ COMMAND_SPECS = {
             "reason": _REASON,
         },
     },
+    "file.create": {
+        "description": (
+            "Create a text file with its whole content given as plain text: code, "
+            "a web page, notes, a document in Markdown or HTML. No base64 and no "
+            "hash, so nothing to get wrong when you write it. Saved as UTF-8. It "
+            "does not replace a file that exists unless overwrite is true (then "
+            "the old one is kept and the result's 'backup' id undoes it with "
+            "file.restore); to change part of a file use file.edit. Missing "
+            "folders are created. The work is not done when the file is "
+            "written: check it as the owner will see it before you say so."
+        ),
+        "required": {
+            "path": {"type": "string", "description": _PATH_HINT},
+            "text": {"type": "string", "description": "The whole content of the file, as it should read. Up to 2 MiB."},
+        },
+        "optional": {
+            "overwrite": {"type": "boolean", "description": "Replace the file if it exists. Default false."},
+            "crlf": {"type": "boolean", "description": (
+                "Save with Windows line endings (CRLF), for .bat and .cmd files. Default false: as you sent them.")},
+            "create_parents": {"type": "boolean", "description": "Create missing folders. Default true."},
+            "reason": _REASON,
+        },
+    },
     "file.write": {
         **base.COMMAND_SPECS["file.write"],
         "description": base.COMMAND_SPECS["file.write"]["description"] + (
             " If the file already existed, a copy of it is kept first; the result's 'backup' "
-            "id undoes the change with file.restore."),
+            "id undoes the change with file.restore. For text (code, a page, notes) use "
+            "file.create instead: plain text, no base64. Every byte here passes through "
+            "your own writing, so keep this for small binary files and let this PC "
+            "download a big one from a link."),
         "required": {
             **base.COMMAND_SPECS["file.write"]["required"],
             "path": {"type": "string", "description": _PATH_HINT},
@@ -405,7 +431,7 @@ class WindowsExecutor(base.Executor):
                 return error(f"{type(exc).__name__}: {exc}")
         if command in text_files.OPERATIONS:
             # Antes de cambiar un archivo se guarda cómo estaba; si el cambio no se hace, la copia sobra.
-            kept = self._keep(command, params) if command == "file.edit" else None
+            kept = self._keep(command, params) if command in ("file.edit", "file.create") else None
             try:
                 payload = text_files.OPERATIONS[command](params)
             except text_files.Problem as exc:
@@ -440,6 +466,8 @@ class WindowsExecutor(base.Executor):
                 payload["backup"] = kept["id"]
             else:
                 self._forget(kept)
+            if isinstance(result, dict) and result.get("ok") and isinstance(payload, dict):
+                payload["next"] = text_files.CHECK
             return result
         return super().run(command, params, timeout_ms)
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 
 # Los comandos que cambian cosas en el PC.
-ACTING = ("system.run", "system.admin", "file.write", "file.edit", "file.restore", "screen.input")
+ACTING = ("system.run", "system.admin", "file.write", "file.edit", "file.create", "file.restore", "screen.input")
 
 ONLY_CHECK = (
     "The owner lets this run without asking, so nobody saw this command before it ran: "

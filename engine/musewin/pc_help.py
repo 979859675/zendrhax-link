@@ -31,7 +31,7 @@ SPEC = {
     "required": {},
     "optional": {
         "topic": {"type": "string", "description": (
-            "One of: approvals, clipboard, status, files, projects, screen, sessions, watch, recipes, admin, limits.")},
+            "One of: approvals, clipboard, status, files, projects, screen, sessions, watch, recipes, checking, admin, limits.")},
     },
 }
 
@@ -129,8 +129,9 @@ Files on this PC.
 
 - `file.text` reads a text file by lines (`offset`, `limit`, up to 20000 lines a call).
 - `file.glob` finds files by name pattern; `file.grep` searches inside them.
+- `file.create` writes a new text file from plain text (code, a page, notes): no base64, no hash.
 - `file.edit` replaces part of a file without rewriting it all.
-- Undo: before `file.write` or `file.edit` change a file, this PC keeps a copy of it (14 days,
+- Undo: before `file.create`, `file.write` or `file.edit` change a file, this PC keeps a copy of it (14 days,
   files up to 100 MB) and the result carries its `backup` id. `file.restore` with that id puts
   the file back as it was (or removes it, if it did not exist before); `file.backups` lists
   the copies. Nothing is kept for what you change or delete with `system.run`: there, copy the
@@ -142,14 +143,20 @@ Files on this PC.
 
 Between your own machine and this PC there is no whole-file channel: only these commands.
 
-- Decide first where the result should end up. If the owner wants it on this PC, make it or
-  download it here from the start (`system.run`, `Invoke-WebRequest -OutFile`): a download
-  arrives whole, at full speed. Don't build it on your machine and then carry it over.
-- From your machine to this PC: `file.write` to any folder, in pieces of up to 64 KiB, in order,
-  `final=true` on the last one (pass `sha256` so the PC checks the whole file;
-  `create_parents=true` creates the folder). Fine for small files; a 10 MB file is about 160
-  calls. For something big made on your machine, giving it to the owner in the chat is faster,
-  or put it somewhere with a link and download it here.
+Everything you send to this PC passes through your own writing, so what matters is the kind
+of file:
+
+- Text (code, a web page, notes, a CV in HTML or Markdown): write it wherever you like and send
+  it once with `file.create`, as plain text. Do not encode it in base64 for `file.write`: one
+  wrong character and the PC rejects the whole file, and you write it twice.
+- What your own machine makes that is not text (a picture, an edited photo, a video, a PDF):
+  do not carry it through `file.write` unless it is tiny (a few KB). Attach it to the chat for
+  the owner, or put it somewhere with a link and make this PC download it
+  (`Invoke-WebRequest -OutFile`, then compare its SHA-256): it arrives whole, at full speed,
+  without passing through you.
+- What comes from the internet: download it on this PC from the start.
+- `file.write` itself: pieces of up to 64 KiB, in order, `final=true` on the last one, and
+  `sha256` so the PC checks the whole file. A 10 MB file would be about 160 calls.
 - From this PC to your machine: `file.read`, piece by piece, following `next_offset` until
   `eof`. For a big file, shrink it first on the PC (zip it, cut out what you need) or work on
   it here.
@@ -244,6 +251,45 @@ What takes up space:
 - The size of each folder inside one:
   Get-ChildItem 'C:\\path' -Directory | ForEach-Object { [pscustomobject]@{ MB = [int]((Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum/1MB); Folder = $_.Name } } | Sort-Object MB -Descending
 """,
+    "checking": """\
+Check your work before you tell the owner it is done. They should not be the one who finds
+the mistake. Whatever you made (a web page, a script, a CV, a spreadsheet, a picture), look at
+the result the way they will see it, on this PC or on your own machine, wherever it is easier.
+Then say what you checked and what you could not: "written and opened, it shows fine" is an
+answer; "done" is not.
+
+By kind of work:
+
+- A document or a CV: read it back whole (`file.text`), not just its size. Names, dates and
+  numbers as the owner gave them; nothing cut off, no placeholder left, no text in the wrong
+  language. If its look matters, open it and look (below).
+- A web page: load it and read what it shows, and see that its scripts do not fail.
+- A script or a program: run it, with a real case. If running it would change things, check
+  its syntax and say you did not run it.
+- Data (JSON, CSV, a table): read it again and count: all the rows, the right columns.
+- A picture or a video you made: look at it yourself before you send it.
+- A file you moved or downloaded: its size and its SHA-256 (topic `recipes`).
+- An install or a setting: ask the PC whether it took effect, do not assume.
+
+Lines tried on a Windows PC through `system.run` (PowerShell 7):
+
+- What a page shows once its scripts have run, as text, without opening a window:
+  (& "${env:ProgramFiles(x86)}\\Microsoft\\Edge\\Application\\msedge.exe" --headless --disable-gpu --dump-dom 'file:///C:/path/page.html' 2>$null | Out-String) -replace '(?s)<script.*?</script>|<style.*?</style>', '' -replace '<[^>]+>', ' ' -replace '\\s+', ' '
+- Script errors of a page (nothing printed means none):
+  & "${env:ProgramFiles(x86)}\\Microsoft\\Edge\\Application\\msedge.exe" --headless --disable-gpu --enable-logging=stderr --v=0 --dump-dom 'file:///C:/path/page.html' 2>&1 | Select-String 'CONSOLE|Uncaught|ERR_' | ForEach-Object { ($_.Line -replace '^\\[[^\\]]*\\]\\s*', '') } | Select-Object -First 10
+- Is this JSON valid:
+  try { Get-Content -Raw 'C:\\path\\data.json' | ConvertFrom-Json | Out-Null; 'valid JSON' } catch { 'NOT valid: ' + $_.Exception.Message }
+- Syntax of a script, without running it:
+  python -m py_compile 'C:\\path\\script.py'; if ($LASTEXITCODE -eq 0) { 'no syntax errors' }
+  node --check 'C:\\path\\script.js'; if ($LASTEXITCODE -eq 0) { 'no syntax errors' }
+  $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('C:\\path\\script.ps1', [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Message)" } } else { 'no syntax errors' }
+- The size of a picture, in pixels:
+  Add-Type -AssemblyName System.Drawing; $i = [System.Drawing.Image]::FromFile('C:\\path\\picture.png'); "$($i.Width) x $($i.Height)"; $i.Dispose()
+
+To see how something looks: open it on the owner's screen (`Start-Process 'C:\\path\\file'`) and
+look with `screen.capture` and its `window`. That shows on their screen: check
+`device.presence` first, and not while they are busy.
+""",
     "admin": """\
 `system.admin` runs one PowerShell command as administrator. It is off unless the owner turned
 it on; they approve every use in the app and then in Windows' own prompt, at the PC, so expect
@@ -320,6 +366,7 @@ def _overview(state: State) -> str:
         "`muse-watch list` what you asked this PC to watch (both inside `system.run`).",
         "The clipboard, open windows, graphics memory and anything else PowerShell can reach are available "
         "through `system.run`: see topics `clipboard` and `status`.",
+        "Before you tell the owner something is done, check it: topic `checking`.",
         "Commands that were tried on a PC like this one (git before editing, testing a local website, ports, "
         "downloads and archives, what takes up space): topic `recipes`.",
         "Not possible from this PC: attaching a file to the chat (only pictures), or acting while the app is closed.",

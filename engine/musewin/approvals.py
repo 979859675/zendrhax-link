@@ -144,6 +144,11 @@ def presentation(name: str, params: dict) -> dict:
         reason = params.get("reason")
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
         return {"text": str(params.get("path", "")), "reason": reason, "action": "edit"}
+    if name == "file.create":
+        reason = params.get("reason")
+        reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        path = str(params.get("path", ""))
+        return {"text": path, "reason": reason, "action": "overwrite" if os.path.exists(path) else "create"}
     if name == "file.restore":      # el servicio añade el archivo y el momento de la copia
         reason = params.get("reason")
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
@@ -221,6 +226,10 @@ def describe(name: str, params: dict) -> tuple[str, str]:
         return "Muse quiere leer este archivo de tu PC:", str(params.get("path", ""))
     if name == "file.edit":
         return "Muse quiere cambiar este archivo de tu PC:", text_files.changes_shown(params)
+    if name == "file.create":
+        action = "sobrescribir" if os.path.exists(str(params.get("path", ""))) else "crear"
+        return (f"Muse quiere {action} este archivo en tu PC:",
+                f"{params.get('path', '')}\n\n{text_files.text_shown(params)}".rstrip())
     if name == "file.restore":
         if params.get("new"):
             return ("Muse quiere deshacer un cambio quitando este archivo, que antes no existía:",
@@ -266,7 +275,7 @@ def summary(name: str, params: dict) -> str:
         return f"{params.get('path', '')} @{offset}"
     if name in ("file.glob", "file.grep"):
         return f"{str(params.get('pattern', ''))[:200]} · {text_files.where(name, params)}"
-    if name in ("file.edit", "file.restore"):
+    if name in ("file.edit", "file.restore", "file.create"):
         return str(params.get("path", ""))
     if name == "file.backups":
         return str(params.get("path") or "")

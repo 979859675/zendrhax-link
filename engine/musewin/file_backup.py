@@ -210,7 +210,7 @@ class Backups:
     def objection(self, params: dict) -> str | None:
         """Lo que está mal en una petición de ``file.restore``, antes de preguntar al dueño."""
         if not isinstance(params.get("id"), str) or not params["id"].strip():
-            return "id is required: the 'backup' id from file.write or file.edit, or one from file.backups"
+            return "id is required: the 'backup' id from file.create, file.edit or file.write, or one from file.backups"
         entry = self.find(params["id"])
         if entry is None:
             return "there is no backup with that id; file.backups lists the ones that are kept"

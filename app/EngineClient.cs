@@ -131,6 +131,7 @@ public sealed class ActivityEntry
         "file.grep" => Loc.T("Buscar un texto en archivos"),
         "file.write" => Loc.T("Guardar un archivo"),
         "file.edit" => Loc.T("Cambiar un archivo"),
+        "file.create" => Loc.T("Crear un archivo de texto"),
         "file.restore" => Loc.T("Deshacer un cambio en un archivo"),
         "file.backups" => Loc.T("Ver las copias de archivos guardadas"),
         "device.health" => Loc.T("Ver el estado del PC"),
