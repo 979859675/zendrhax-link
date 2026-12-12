@@ -15,7 +15,7 @@ tools of your PC.
 ![Permissions page: one switch per kind of action](media/screenshots/02-permissions.png)
 
 **[Download the latest installer](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
-[Demo video (1 min, Spanish captions)](media/zendrhax-link-demo.mp4)
+[Download the demo video (1 min, 5 MB, Spanish captions)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
 
 ## What Muse can do on your PC
 

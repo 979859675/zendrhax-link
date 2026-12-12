@@ -15,7 +15,7 @@ herramientas de tu PC.
 ![Página de permisos: un interruptor por cada tipo de acción](media/capturas/02-permisos.png)
 
 **[Descargar el último instalador](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
-[Vídeo de demostración (1 min)](media/zendrhax-link-demo.mp4)
+[Descargar el vídeo de demostración (1 min, 5 MB)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
 
 ## Qué puede hacer Muse en tu PC
 
