@@ -33,6 +33,8 @@ De la app al motor:
 - ``{"op": "pairing_state"}``, ``{"op": "pairing_start", "lend": bool, "force": bool}``,
   ``{"op": "pairing_cancel"}``, ``{"op": "pairing_return"}``, ``{"op": "pairing_remove_linux"}``:
   el asistente de vinculación. ``lend`` es el sí del dueño a prestar el Bluetooth a WSL.
+- ``{"op": "app_version", "installed": "0.1.22", "available": "0.1.23" | null}``: la versión
+  de la app y la última publicada, si la app la conoce. El motor no busca versiones.
 - ``{"op": "stop"}``
 
 Si la app se cierra, la entrada se acaba: las preguntas pendientes se dan por

@@ -114,6 +114,12 @@ public static class Loc
             case PasswordBox box:
                 box.PlaceholderText = T(box.PlaceholderText);
                 break;
+            case AutoSuggestBox search:
+                search.PlaceholderText = T(search.PlaceholderText);
+                break;
+            case CalendarDatePicker picker:
+                picker.PlaceholderText = T(picker.PlaceholderText);
+                break;
             case ComboBox combo:
                 foreach (var item in combo.Items)
                 {

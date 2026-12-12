@@ -104,6 +104,7 @@ sustituye lo que depende de Linux:
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
 | `caution.py` | No sustituye nada: lo que el PC le recuerda a Muse cuando un comando se ejecuta sin que el dueño lo vea |
 | `pc_help.py` | No sustituye nada: `device.help`, lo que Muse puede hacer en este PC ahora mismo y cómo |
+| `app_update.py` | No sustituye nada: lo que la app cuenta de su versión, para que Muse lo sepa y avise de una nueva |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
 | `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
 
@@ -584,7 +585,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
   las fechas en el orden del idioma.
 - Ventana principal, con menú a la izquierda: **Muse** (muse.ai en WebView2,
   sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
-  pidió Muse y qué pasó, sin nombres técnicos), **Permisos** (un interruptor
+  pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones), **Permisos** (un interruptor
   por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
   confirmación; "Actuar como administrador" y "Usar el ratón y el teclado" vienen apagados; también las terminales que Muse
   tiene abiertas y lo aceptado para siempre), **Vigilancia** (de qué se entera Muse sin que se lo digan: los
@@ -675,6 +676,12 @@ adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
   página de descarga.
 - Límite: el instalador no está firmado, así que la huella garantiza que el
   archivo es el publicado en el repositorio, no quién lo publicó.
+- Muse también se entera (`engine/musewin/app_update.py`): la app le dice al
+  motor qué versión hay instalada y si hay una más nueva. `device.help` lo
+  muestra, y el PC le escribe a Muse una vez por versión para que se lo cuente
+  al dueño aunque no esté delante del PC. Usa el permiso de los avisos del PC
+  a Muse. Muse no puede instalarla: no hay comando para ello y el aviso se lo
+  dice; actualizar sigue siendo cosa del dueño en la app.
 - Probado de punta a punta el 12-12-2026, de la 0.1.19 a la 0.1.20: detectó
   la release, descargó, verificó, se cerró, se actualizó y se reabrió sola,
   conservando la vinculación y los permisos.

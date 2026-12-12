@@ -285,5 +285,26 @@ public sealed partial class SettingsView : UserControl
     private void OnOpenLogs(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.Data } });
 
-    private void OnQuit(object sender, RoutedEventArgs e) => ((App)Application.Current).Quit();
+    private async void OnQuit(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Cerrar Zendrhax Link?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "Muse dejará de poder usar este PC hasta que vuelvas a abrir la app, y las terminales " +
+                    "que tenga abiertas se cerrarán."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Cerrar Zendrhax Link"),
+            CloseButtonText = Loc.T("Cancelar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            ((App)Application.Current).Quit();
+        }
+    }
 }

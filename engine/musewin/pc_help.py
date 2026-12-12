@@ -40,7 +40,8 @@ class State:
     modes: dict = field(default_factory=lambda: dict(modes.DEFAULTS))
     chat: bool = False                  # las aprobaciones se pueden responder en el chat
     notifications: bool | None = None   # avisos de Windows cuando Muse escribe; None si no se sabe
-    version: str = ""
+    app_version: str = ""               # la versión instalada de la app, si la app la dijo
+    app_update: str = ""                # una versión más nueva ya publicada, si la hay
 
 
 _KINDS = (
@@ -251,8 +252,12 @@ def _overview(state: State) -> str:
         "",
         "Topics (`device.help` with `topic`): " + ", ".join(TOPICS) + ".",
     ]
-    if state.version:
-        lines.append(f"App version: {state.version}.")
+    if state.app_version:
+        lines.append(
+            f"App on this PC: Zendrhax Link {state.app_version}. "
+            + (f"A newer version, {state.app_update}, is available. Only the owner can install it (in the "
+               "app, Settings, Updates); you cannot. It disconnects this PC from you for about a minute."
+               if state.app_update else "No newer version is known."))
     return "\n".join(lines)
 
 

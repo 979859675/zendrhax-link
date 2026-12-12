@@ -63,6 +63,7 @@ public partial class App : Application
     {
         Updater.CleanUp();
         Updater.Changed += () => _ui.TryEnqueue(NotifyUpdate);
+        Updater.Changed += () => _ui.TryEnqueue(() => _engine.TellVersion());
         await Task.Delay(TimeSpan.FromSeconds(20));
         while (!_quitting)
         {

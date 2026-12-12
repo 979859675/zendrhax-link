@@ -43,7 +43,7 @@ from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
                      senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
-from musewin import chat_approval  # noqa: E402
+from musewin import app_update, chat_approval  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -1878,6 +1878,93 @@ class SensesTest(unittest.TestCase):
         self.assertIn("drive D: is almost full", session.said[0])
         self.assertEqual([(entry["command"], entry["decision"]) for entry in entries], [("pc.notice", "auto")])
         self.assertIn("drive D", entries[0]["summary"])
+
+
+class AppUpdateTest(unittest.TestCase):
+    """La app dice qué versión hay; el PC se lo avisa a Muse una vez por versión y Muse no instala nada."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-appupdate-"))
+        self.update = app_update.AppUpdate(self.folder / "app-update.json", "MiPC")
+
+    def test_only_a_newer_version_counts(self) -> None:
+        self.assertIsNone(self.update.pending())                    # la app aún no ha dicho nada
+        self.assertTrue(self.update.set("0.1.22", None))
+        self.assertEqual((self.update.installed, self.update.available), ("0.1.22", ""))
+        for same_or_older in ("0.1.22", "0.1.9", "0.0.99"):
+            self.assertTrue(self.update.set("0.1.22", same_or_older))
+            self.assertIsNone(self.update.pending(), same_or_older)
+        self.assertTrue(self.update.set("0.1.22", "0.1.100"))       # se compara por números, no por texto
+        self.assertEqual(self.update.available, "0.1.100")
+        for bad in ((None, "0.1.23"), ("0.1.22", 23), ("1", None), ("0.1.22; rm", None), ("0.1.22", "v0.1.23")):
+            self.assertFalse(self.update.set(*bad), bad)
+        self.assertEqual((self.update.installed, self.update.available), ("0.1.22", "0.1.100"))
+
+    def test_muse_is_told_once_per_version_and_cannot_install(self) -> None:
+        self.update.set("0.1.22", "0.1.23")
+        notice = self.update.pending()
+        self.assertEqual(notice["version"], "0.1.23")
+        text = notice["text"]
+        self.assertIn("Automatic message from the PC 'MiPC'", text)
+        self.assertIn("is available: 0.1.23 (installed: 0.1.22)", text)
+        self.assertIn("Only the owner can install it", text)
+        self.assertIn("must not try", text)
+        self.update.sent(notice)
+        self.assertIsNone(self.update.pending())
+        again = app_update.AppUpdate(self.folder / "app-update.json", "MiPC")      # tras reiniciar el motor
+        again.set("0.1.22", "0.1.23")
+        self.assertIsNone(again.pending())
+        again.set("0.1.22", "0.1.24")                               # otra versión: otro aviso
+        self.assertEqual(again.pending()["version"], "0.1.24")
+
+    def test_the_engine_sends_it_when_allowed_and_connected(self) -> None:
+        session = WatchLoopTest.Session()
+        service = WindowsService(identity=Identity("AA:BB:CC:DD:EE:FF"), executor=WindowsExecutor(),
+                                 app_update=self.update)
+        entries: list[dict] = []
+        activity = ActivityLog(self.folder / "activity.jsonl", on_record=entries.append)
+        allowed = [False]
+
+        def loop() -> None:
+            async def main() -> None:
+                task = asyncio.ensure_future(service_win.tell_update(
+                    service, self.update, lambda: allowed[0], activity, poll_s=0.01))
+                await asyncio.sleep(0.3)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            asyncio.run(main())
+
+        self.update.set("0.1.22", "0.1.23")
+        service.live = session
+        loop()
+        self.assertEqual(session.said, [])                          # el dueño apagó los avisos del PC
+        allowed[0] = True
+        service.live = None
+        loop()
+        self.assertEqual(session.said, [])                          # sin conexión, espera
+        service.live = session
+        session.broken = True
+        loop()
+        self.assertEqual(session.said, [])
+        self.assertIsNotNone(self.update.pending())                 # no salió: sigue pendiente
+        session.broken = False
+        loop()
+        self.assertEqual(len(session.said), 1)                      # una vez, aunque el bucle siga
+        self.assertIn("0.1.23", session.said[0])
+        self.assertEqual([(e["command"], e["summary"]) for e in entries],
+                         [("pc.notice", "app update 0.1.23 available")])
+
+    def test_help_says_the_version_and_who_installs_it(self) -> None:
+        from musewin import pc_help
+        service = WindowsService(identity=Identity("AA:BB:CC:DD:EE:FF"), executor=WindowsExecutor(),
+                                 app_update=self.update)
+        self.assertNotIn("Zendrhax Link", service.run_command("device.help", {})["payload"]["text"])
+        self.update.set("0.1.22", None)
+        self.assertIn("App on this PC: Zendrhax Link 0.1.22. No newer version is known.",
+                      service.run_command("device.help", {})["payload"]["text"])
+        self.update.set("0.1.22", "0.1.23")
+        text = service.run_command("device.help", {})["payload"]["text"]
+        self.assertIn("A newer version, 0.1.23, is available. Only the owner can install it", text)
 
 
 class WatchToolTest(unittest.TestCase):

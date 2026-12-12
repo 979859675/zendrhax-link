@@ -11,9 +11,78 @@
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Text="Todo lo que Muse ha pedido hacer en este PC y qué pasó, de lo más reciente a lo más antiguo."
                        TextWrapping="Wrap" />
+            <AutoSuggestBox x:Name="SearchBox"
+                            AutomationProperties.Name="Buscar en la actividad"
+                            PlaceholderText="Buscar en la actividad"
+                            QueryIcon="Find"
+                            TextChanged="OnSearchChanged" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="DateBox"
+                          HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Fecha"
+                          SelectionChanged="OnFilterChanged">
+                    <ComboBoxItem Content="Cualquier fecha" Tag="all" />
+                    <ComboBoxItem Content="Hoy" Tag="today" />
+                    <ComboBoxItem Content="Ayer" Tag="yesterday" />
+                    <ComboBoxItem Content="Últimos 7 días" Tag="week" />
+                    <ComboBoxItem Content="Últimos 30 días" Tag="month" />
+                    <ComboBoxItem Content="Un día concreto" Tag="day" />
+                </ComboBox>
+                <ComboBox x:Name="KindBox"
+                          Grid.Column="1"
+                          HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Tipo de acción"
+                          SelectionChanged="OnFilterChanged">
+                    <ComboBoxItem Content="Todos los tipos" Tag="all" />
+                    <ComboBoxItem Content="Comandos" Tag="commands" />
+                    <ComboBoxItem Content="Archivos" Tag="files" />
+                    <ComboBoxItem Content="Pantalla, ratón y teclado" Tag="screen" />
+                    <ComboBoxItem Content="Avisos del PC a Muse" Tag="notices" />
+                    <ComboBoxItem Content="Estado y ayuda" Tag="queries" />
+                </ComboBox>
+                <ComboBox x:Name="ResultBox"
+                          Grid.Column="2"
+                          HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Resultado"
+                          SelectionChanged="OnFilterChanged">
+                    <ComboBoxItem Content="Cualquier resultado" Tag="all" />
+                    <ComboBoxItem Content="Hecho" Tag="done" />
+                    <ComboBoxItem Content="Falló" Tag="failed" />
+                    <ComboBoxItem Content="No se ejecutó" Tag="blocked" />
+                </ComboBox>
+            </Grid>
+            <Grid Margin="0,0,0,4" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <CalendarDatePicker x:Name="DayPicker"
+                                    DateChanged="OnDayChanged"
+                                    PlaceholderText="Elige un día"
+                                    Visibility="Collapsed" />
+                <TextBlock x:Name="CountText"
+                           Grid.Column="1"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Style="{StaticResource CaptionTextBlockStyle}" />
+                <HyperlinkButton x:Name="ClearButton"
+                                 Grid.Column="2"
+                                 Click="OnClear"
+                                 Content="Quitar filtros"
+                                 Visibility="Collapsed" />
+            </Grid>
             <TextBlock x:Name="EmptyText" Text="Muse todavía no ha pedido nada a este PC." />
-            <ItemsControl x:Name="List">
-                <ItemsControl.ItemTemplate>
+            <TextBlock x:Name="NoMatchText"
+                       Text="Nada coincide con esos filtros."
+                       Visibility="Collapsed" />
+            <ItemsRepeater x:Name="List">
+                <ItemsRepeater.ItemTemplate>
                     <DataTemplate x:DataType="app:ActivityEntry">
                         <Border Margin="0,0,0,4"
                                 Padding="16,12,16,12"
@@ -57,8 +126,8 @@
                             </Grid>
                         </Border>
                     </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -58,6 +58,47 @@ public sealed class ActivityEntry
 
     public bool Allowed => Decision is "allow" or "always" or "rule" or "auto" or "allow_chat";
 
+    private DateTimeOffset? _when;
+    private bool _whenRead;
+    private string? _searchText;
+
+    /// <summary>Cuándo fue, o null si la hora no se entiende.</summary>
+    public DateTimeOffset? When
+    {
+        get
+        {
+            if (!_whenRead)
+            {
+                _whenRead = true;
+                _when = DateTimeOffset.TryParse(Time, out var when) ? when : null;
+            }
+            return _when;
+        }
+    }
+
+    /// <summary>El grupo por el que se filtra en Actividad.</summary>
+    public string Group => Command switch
+    {
+        "system.run" or "system.admin" => "commands",
+        "pc.notice" => "notices",
+        _ when Command.StartsWith("file.", StringComparison.Ordinal) => "files",
+        _ when Command.StartsWith("screen.", StringComparison.Ordinal) => "screen",
+        _ when Command.StartsWith("device.", StringComparison.Ordinal) => "queries",
+        _ => "other",
+    };
+
+    /// <summary>Cómo acabó, para filtrar: hecho, con fallo o sin ejecutarse.</summary>
+    public string Result => !Allowed ? "blocked" : Ok ? "done" : "failed";
+
+    /// <summary>Si la palabra aparece en lo que se ve de esta acción, sin mirar mayúsculas ni acentos.</summary>
+    public bool Mentions(string word)
+    {
+        _searchText ??= string.Join('\n', Kind, Detail, Outcome, Error, Command);
+        return System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(
+            _searchText, word,
+            System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+    }
+
     /// <summary>Qué pasó, como lo diría una persona.</summary>
     public string Outcome => Decision switch
     {
@@ -291,7 +332,7 @@ public sealed class Watch
 /// </summary>
 public sealed class EngineClient
 {
-    private const int MaxActivity = 200;
+    private const int MaxActivity = 2000;
 
     private readonly DispatcherQueue _ui;
     private readonly object _writeLock = new();
@@ -504,6 +545,7 @@ public sealed class EngineClient
             switch (ActivityEntry.Text(message, "event"))
             {
                 case "hello":
+                    TellVersion();      // cada motor que arranca vuelve a saber qué versión hay
                     NodeId = ActivityEntry.Text(message, "node_id");
                     Shell = ActivityEntry.Text(message, "shell");
                     var paired = message.TryGetProperty("paired", out var value) && value.ValueKind == JsonValueKind.True;
@@ -775,6 +817,14 @@ public sealed class EngineClient
 
     /// <summary>mode: "ask", "allow" o "deny". El motor lo guarda y responde con el estado nuevo.</summary>
     public void SetPermission(string command, string mode) => Send(new { op = "set_permission", command, mode });
+
+    /// <summary>Le dice al motor qué versión hay instalada y si hay una más nueva, para que Muse lo sepa.</summary>
+    public void TellVersion() => Send(new
+    {
+        op = "app_version",
+        installed = Updater.Current.ToString(3),
+        available = Updater.Available ? Updater.Latest!.Version.ToString(3) : null,
+    });
 
     /// <summary>Guarda el token SDK en el motor. No se registra ni vuelve a salir de él.</summary>
     public void SetToken(string token) => Send(new { op = "set_token", token });

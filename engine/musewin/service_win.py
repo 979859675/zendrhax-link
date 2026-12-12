@@ -29,7 +29,7 @@ from musegadget.link_client import acknowledgement
 from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
-from musewin import caution, first_setup, pc_help
+from musewin import app_update, caution, first_setup, pc_help
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -145,6 +145,8 @@ class WindowsService(Service):
     chat_approvals: ChatApprovals | None = None
     # Si ya se le dijo a Muse, en este arranque, que sin preguntas el único filtro es él.
     reminded: bool = False
+    # Lo que la app cuenta de su versión, para ``device.help`` y el aviso de versión nueva.
+    app_update: app_update.AppUpdate | None = None
 
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse: se pregunta primero y se anota siempre. Nunca lanza."""
@@ -194,6 +196,8 @@ class WindowsService(Service):
             modes=current,
             chat=self.chat_approvals is not None and current.get("chat.approve") == modes.ALLOW,
             notifications=notifications,
+            app_version=self.app_update.installed if self.app_update is not None else "",
+            app_update=self.app_update.available if self.app_update is not None else "",
         )
 
     def _remind(self, name: str, params: dict, result: dict) -> None:
@@ -436,6 +440,41 @@ async def sense_pc(service: WindowsService, watching: senses.Senses, allowed: Ca
             log.exception("sensing the PC failed")
 
 
+async def tell_update(service: WindowsService, update: app_update.AppUpdate, allowed: Callable[[], bool],
+                      activity: ActivityLog | None, poll_s: float = 20.0) -> None:
+    """Le dice a Muse, una vez por versión, que hay una versión nueva de la app.
+
+    Sin conexión, el aviso espera a la pasada siguiente. Muse solo se lo cuenta al dueño.
+    """
+    failing = False
+    while True:
+        await asyncio.sleep(poll_s)
+        try:
+            notice = update.pending() if allowed() else None
+            session = service.live
+            if notice is None or session is None or not session.registered.is_set():
+                continue
+            started = time.monotonic()
+            try:
+                await session.send_chat(notice["text"])
+            except Exception as exc:
+                if not failing:
+                    log.warning("app update: the message could not be sent, will keep trying: %s",
+                                type(exc).__name__)
+                failing = True
+                continue
+            failing = False
+            await asyncio.to_thread(update.sent, notice)
+            log.info("app update: told the Muse about %s", notice["version"])
+            if activity is not None:
+                activity.record("pc.notice", {"what": notice["what"]}, Decision.AUTO, {"ok": True},
+                                int((time.monotonic() - started) * 1000))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("telling the Muse about the app update failed")
+
+
 def senses_path() -> Path:
     return config.state_dir().parent / "senses.json"
 
@@ -474,6 +513,8 @@ def run(app: bool = False) -> int:
     watching = senses.Senses(senses_path(), lambda sense: permissions.mode("sense." + sense) == "allow",
                              pc_name=platform.node() or "PC",
                              may_act=lambda: permissions.mode("sense.act") == "allow")
+    # Lo que la app cuente de su versión: Muse lo ve en la ayuda y avisa de una versión nueva.
+    update = app_update.AppUpdate(config.state_dir().parent / "app-update.json", platform.node() or "PC")
     # Con la app, el dueño puede responder a los permisos desde el chat cuando no está en el PC.
     chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id,
                          admin=lambda: permissions.mode("chat.approve.admin") == "allow") if link else None
@@ -500,6 +541,7 @@ def run(app: bool = False) -> int:
                                  on_record=(lambda entry: send({"event": "activity", "entry": entry}))
                                  if send else None),
             on_status=send,
+            app_update=update,
         )
         log.info("commands run as %s with %s", executor.account.name, executor.shell)
         if link is not None:
@@ -549,6 +591,10 @@ def run(app: bool = False) -> int:
                     pairing.give_back()
                 elif message.get("op") == "pairing_remove_linux":
                     pairing.remove_linux()
+                elif message.get("op") == "app_version":
+                    if update.set(message.get("installed"), message.get("available")):
+                        log.info("the app is version %s; newer version published: %s",
+                                 update.installed, update.available or "none known")
                 elif message.get("op") == "stop":
                     loop.call_soon_threadsafe(service.stop)
 
@@ -569,7 +615,8 @@ def run(app: bool = False) -> int:
                 pairing.refresh()
         activity = service.activity
         tasks = [asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
-                 asyncio.ensure_future(sense_pc(service, watching, may_notify, activity))]
+                 asyncio.ensure_future(sense_pc(service, watching, may_notify, activity)),
+                 asyncio.ensure_future(tell_update(service, update, may_notify, activity))]
         if send is not None:
             tasks.append(asyncio.ensure_future(watch_sessions(send)))
         try:
