@@ -130,9 +130,29 @@ Files on this PC.
   Approving the first piece of a file covers its next pieces for 10 minutes.
 - To move, copy, zip, download or convert a file, do it on the PC with `system.run`
   (Copy-Item, Compress-Archive, Invoke-WebRequest...) instead of passing its bytes through you.
+
+Between your own machine and this PC there is no whole-file channel: only these commands.
+
+- Decide first where the result should end up. If the owner wants it on this PC, make it or
+  download it here from the start (`system.run`, `Invoke-WebRequest -OutFile`): a download
+  arrives whole, at full speed. Don't build it on your machine and then carry it over.
+- From your machine to this PC: `file.write` to any folder, in pieces of up to 64 KiB, in order,
+  `final=true` on the last one (pass `sha256` so the PC checks the whole file;
+  `create_parents=true` creates the folder). Fine for small files; a 10 MB file is about 160
+  calls. For something big made on your machine, giving it to the owner in the chat is faster,
+  or put it somewhere with a link and download it here.
+- From this PC to your machine: `file.read`, piece by piece, following `next_offset` until
+  `eof`. For a big file, shrink it first on the PC (zip it, cut out what you need) or work on
+  it here.
+
+Handing a file to the owner:
+
 - You cannot attach a file to the chat from this PC: the only thing it can send to the chat is
-  a picture (`screen.capture`). To hand the owner a file, save it on the PC and tell them where.
-  To get a file they have, ask where it is on the PC.
+  a picture (`screen.capture`). Save the file on the PC and tell them the full path.
+- You can also open its folder with the file selected, so they can open it or drag it into the
+  chat themselves:  explorer.exe /select,"C:\\full\\path\\file.ext"   (inside `system.run`; it
+  opens a File Explorer window on their screen, so say so).
+- To get a file they have, ask where it is on the PC.
 """,
     "screen": """\
 Seeing and using the screen.

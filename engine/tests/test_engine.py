@@ -479,6 +479,10 @@ class ServiceTest(unittest.TestCase):
             self.assertEqual(answer["payload"]["topic"], topic)
             self.assertGreater(len(answer["payload"]["text"]), 200)
         self.assertIn("Set-Clipboard", pc_help.answer({"topic": "clipboard"}, pc_help.State())["payload"]["text"])
+        files = pc_help.answer({"topic": "files"}, pc_help.State())["payload"]["text"]
+        for hint in ("From your machine to this PC: `file.write`", "From this PC to your machine: `file.read`",
+                     'explorer.exe /select,"C:\\full\\path\\file.ext"', "download it here from the start"):
+            self.assertIn(hint, files)
         for bad in ("nope", 7, ["status"]):
             answer = pc_help.answer({"topic": bad}, pc_help.State())
             self.assertFalse(answer["ok"])

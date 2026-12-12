@@ -406,6 +406,14 @@ los alcanza con `system.run` (`Get-Clipboard`, `Set-Clipboard`, `Get-Process`,
 contadores de GPU), con el permiso de ejecutar comandos, y la ayuda le dice
 cómo. Leer el portapapeles está probado; escribirlo, no.
 
+El tema `files` explica además cómo mover archivos entre la máquina de Muse y
+el PC, porque el SDK no da un canal de archivo entero: `file.write` y
+`file.read` por trozos de 64 KiB, descargar directamente en el PC lo que
+viene de internet, y decidir antes dónde debe acabar el resultado. Al chat el
+PC solo puede mandar imágenes; para entregar un archivo, Muse lo guarda y
+puede abrir el Explorador con él seleccionado (`explorer.exe /select`, probado
+desde un comando), y el dueño lo abre o lo arrastra al chat.
+
 ### La ventana de permiso
 
 Está pensada para quien no sabe leer un comando:
