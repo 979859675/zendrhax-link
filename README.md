@@ -667,6 +667,9 @@ adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
   página de descarga.
 - Límite: el instalador no está firmado, así que la huella garantiza que el
   archivo es el publicado en el repositorio, no quién lo publicó.
+- Probado de punta a punta el 12-12-2026, de la 0.1.19 a la 0.1.20: detectó
+  la release, descargó, verificó, se cerró, se actualizó y se reabrió sola,
+  conservando la vinculación y los permisos.
 - Lleva la guía de vinculación (`docs/`) y los scripts de WSL (`engine/tools/wsl/`).
 - Emparejar un PC nuevo sigue siendo el paso de WSL de abajo.
 
