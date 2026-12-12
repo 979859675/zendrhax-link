@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from musegadget.executor import error, ok
 
 from musewin import permissions as modes
+from musewin import projects as project_list
 
 COMMAND = "device.help"
 
@@ -22,14 +23,15 @@ SPEC = {
     "description": (
         "What you can do on this Windows PC right now, and how. Without `topic`: the owner's "
         "current permissions for each kind of action, where they answer approval requests "
-        "(the chat or only the PC), what the app has turned on, and the list of topics. With "
+        "(the chat or only the PC), what the app has turned on, the owner's projects (where "
+        "their work is on this PC) and the list of topics. With "
         "`topic`: how to do that. Never asks the owner and changes nothing. Call it before "
         "telling the owner that something can't be done here."
     ),
     "required": {},
     "optional": {
         "topic": {"type": "string", "description": (
-            "One of: approvals, clipboard, status, files, screen, sessions, watch, admin, limits.")},
+            "One of: approvals, clipboard, status, files, projects, screen, sessions, watch, admin, limits.")},
     },
 }
 
@@ -42,6 +44,7 @@ class State:
     notifications: bool | None = None   # avisos de Windows cuando Muse escribe; None si no se sabe
     app_version: str = ""               # la versión instalada de la app, si la app la dijo
     app_update: str = ""                # una versión más nueva ya publicada, si la hay
+    projects: object = None             # los proyectos del dueño (``projects.Projects``), si hay lista
 
 
 _KINDS = (
@@ -160,6 +163,7 @@ Handing a file to the owner:
   opens a File Explorer window on their screen, so say so).
 - To get a file they have, ask where it is on the PC.
 """,
+    "projects": project_list.TOPIC,
     "screen": """\
 Seeing and using the screen.
 
@@ -250,6 +254,8 @@ def _overview(state: State) -> str:
         lines.append(
             "When you write in the chat and the owner is not looking at it, this PC shows them a Windows "
             "notification: " + ("on." if state.notifications else "turned off by the owner."))
+    listed = state.projects.overview() if state.projects is not None else ""
+    lines += ["", listed or "The owner has not listed any project in the app yet (topic `projects`)."]
     lines += [
         "",
         "What is running right now is not listed here: `muse-session list` shows your open terminals and "
@@ -277,4 +283,6 @@ def answer(params: dict, state: State) -> dict:
     if not isinstance(topic, str) or topic.strip().lower() not in TOPICS:
         return error("unknown topic; topics: " + ", ".join(TOPICS) + ". Call device.help without a topic for the overview.")
     name = topic.strip().lower()
+    if name == "projects" and state.projects is not None:   # con la lista de ahora, sus notas y su git
+        return ok({"format": "markdown", "topic": name, "topics": list(TOPICS), "text": state.projects.topic()})
     return ok({"format": "markdown", "topic": name, "topics": list(TOPICS), "text": TOPICS[name]})

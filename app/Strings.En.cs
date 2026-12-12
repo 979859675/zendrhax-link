@@ -15,6 +15,24 @@ internal static class Strings
         ["Actividad"] = "Activity",
         ["Permisos"] = "Permissions",
         ["Vigilancia"] = "Monitoring",
+        ["Proyectos"] = "Projects",
+        ["Las carpetas donde trabajas. Muse las ve y sabe dónde está cada cosa sin que le des la ruta en el chat. No lo encierran ahí ni cambian sus permisos."] =
+            "The folders you work in. Muse sees them and knows where everything is without you giving it the path in the chat. They do not confine it there or change its permissions.",
+        ["Añadir carpeta…"] = "Add folder…",
+        ["Todavía no hay ninguno. Añade la carpeta de un proyecto para que Muse la conozca."] =
+            "None yet. Add a project's folder so Muse knows about it.",
+        ["Quitar un proyecto solo lo saca de esta lista: la carpeta no se toca. Muse puede guardar lo que aprende de cada proyecto (cómo se compila, cómo se prueba) en un archivo AGENTS.md dentro de su carpeta; puedes leerlo y corregirlo."] =
+            "Removing a project only takes it off this list: the folder is not touched. Muse can keep what it learns about each project (how to build it, how to test it) in an AGENTS.md file inside its folder; you can read and correct it.",
+        ["Esa carpeta ya está en la lista."] = "That folder is already on the list.",
+        ["Ya hay demasiados proyectos. Quita alguno antes de añadir otro."] = "There are too many projects. Remove one before adding another.",
+        ["Esa carpeta no se puede añadir. Elige una carpeta de este PC."] = "That folder cannot be added. Choose a folder on this PC.",
+        ["Añadir proyecto"] = "Add project",
+        ["Cambiar proyecto"] = "Edit project",
+        ["Nombre"] = "Name",
+        ["Nota para Muse (opcional)"] = "Note for Muse (optional)",
+        ["Qué es, cómo se compila o se prueba, qué no debe tocar…"] = "What it is, how to build or test it, what it must not touch…",
+        ["La carpeta no está ahora mismo"] = "The folder is not there right now",
+        ["Cambiar"] = "Edit",
         ["Muse puede cambiar cosas en este PC sin preguntarte cuando reciba un aviso de esta página."] =
             "Muse can change things on this PC without asking you when it gets a notice from this page.",
         ["De qué se entera Muse sin que tú se lo digas. Él te lo cuenta; las decisiones son tuyas."] =

@@ -1,0 +1,72 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MuseWindows.Views.ProjectsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:MuseWindows">
+    <ScrollViewer>
+        <StackPanel MaxWidth="820" Padding="32,24,32,40" Spacing="8">
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Proyectos" />
+            <TextBlock Margin="0,0,0,12"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="Las carpetas donde trabajas. Muse las ve y sabe dónde está cada cosa sin que le des la ruta en el chat. No lo encierran ahí ni cambian sus permisos."
+                       TextWrapping="Wrap" />
+            <Button x:Name="AddButton" Click="OnAdd" Content="Añadir carpeta…" Style="{StaticResource AccentButtonStyle}" />
+            <InfoBar x:Name="ProblemBar" IsClosable="True" IsOpen="False" Severity="Warning" />
+            <TextBlock x:Name="NoProjectsText"
+                       Margin="0,12,0,0"
+                       Text="Todavía no hay ninguno. Añade la carpeta de un proyecto para que Muse la conozca."
+                       TextWrapping="Wrap" />
+            <ItemsControl x:Name="ProjectsList" Margin="0,12,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="app:Project">
+                        <Border Margin="0,0,0,4"
+                                Padding="16,12,12,12"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}"
+                                               Text="{x:Bind Name}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               IsTextSelectionEnabled="True"
+                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                               Text="{x:Bind PathText}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock IsTextSelectionEnabled="True"
+                                               MaxLines="6"
+                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                               Text="{x:Bind Note}"
+                                               TextTrimming="CharacterEllipsis"
+                                               TextWrapping="Wrap"
+                                               Visibility="{x:Bind NoteVisibility}" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Click="OnEdit"
+                                        Content="{x:Bind EditLabel}" />
+                                <Button Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Click="OnRemove"
+                                        Content="{x:Bind RemoveLabel}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Margin="0,20,0,0"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Text="Quitar un proyecto solo lo saca de esta lista: la carpeta no se toca. Muse puede guardar lo que aprende de cada proyecto (cómo se compila, cómo se prueba) en un archivo AGENTS.md dentro de su carpeta; puedes leerlo y corregirlo."
+                       TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

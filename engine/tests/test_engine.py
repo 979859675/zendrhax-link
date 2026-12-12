@@ -16,6 +16,7 @@ import asyncio
 import io
 import os
 import struct
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,7 +44,7 @@ from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
                      senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
-from musewin import app_update, chat_approval, file_backup, long_output  # noqa: E402
+from musewin import app_update, chat_approval, file_backup, long_output, projects  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -2141,6 +2142,113 @@ class LongOutputTest(unittest.TestCase):
         self.assertEqual(len(asker.asked), 1)
         self.assertFalse(service.run_command("file.write", {"path": str(kept), "data_b64": "", "final": True})["ok"])
         self.assertEqual(len(asker.asked), 2)           # escribir ahí sí se pregunta
+
+
+class ProjectsTest(unittest.TestCase):
+    """Las carpetas de trabajo del dueño: la app las guarda y Muse las ve en su ayuda."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="musewin-projects-"))
+        self.web = self.root / "Mi Web"
+        self.web.mkdir()
+        self.listed = projects.Projects(self.root / "data" / "projects.json")
+
+    def test_the_owner_adds_changes_and_removes_and_it_is_kept(self) -> None:
+        self.assertIsNone(self.listed.add(str(self.web), "  La   web ", "Sitio en HTML.\r\n\r\n  No tocar img.  "))
+        (item,) = self.listed.listing()
+        self.assertEqual((item["name"], item["path"], item["note"], item["missing"]),
+                         ("La web", str(self.web), "Sitio en HTML.\nNo tocar img.", False))
+        self.assertEqual(self.listed.add(str(self.web).upper() + "\\"), "already_listed")   # la misma carpeta
+        for bad in ("relativa", str(self.root / "no-existe"), str(self.root / "data" / "projects.json"), None, 7):
+            self.assertEqual(self.listed.add(bad), "not_a_folder", bad)
+        self.assertIsNone(self.listed.add(str(self.root)))                       # sin nombre: el de la carpeta
+        self.assertEqual(self.listed.listing()[1]["name"], self.root.name)
+        self.assertTrue(self.listed.update(item["id"], "Web nueva", ""))
+        self.assertFalse(self.listed.update("no-existe", "x", "y"))
+        self.assertTrue(self.listed.update(item["id"], "   ", "nota"))          # un nombre vacío no borra el que había
+        again = projects.Projects(self.root / "data" / "projects.json")         # sobrevive a un reinicio
+        self.assertEqual([(entry["name"], entry["note"]) for entry in again.listing()],
+                         [("Web nueva", "nota"), (self.root.name, "")])
+        self.assertTrue(again.remove(item["id"]))
+        self.assertFalse(again.remove(item["id"]))
+        self.assertEqual(len(projects.Projects(self.root / "data" / "projects.json").listing()), 1)
+        self.assertTrue(self.web.is_dir())                                       # quitar no toca la carpeta
+
+    def test_limits_and_a_damaged_file(self) -> None:
+        long_name, long_note = "n" * 200, "x" * 5000
+        self.listed.add(str(self.web), long_name, long_note)
+        (item,) = self.listed.listing()
+        self.assertEqual((len(item["name"]), len(item["note"])), (projects.MAX_NAME_CHARS, projects.MAX_NOTE_CHARS))
+        for number in range(projects.MAX_PROJECTS + 3):
+            folder = self.root / f"p{number}"
+            folder.mkdir()
+            self.listed.add(str(folder))
+        self.assertEqual(len(self.listed.listing()), projects.MAX_PROJECTS)
+        self.assertEqual(self.listed.add(str(self.root)), "too_many")
+        broken = self.root / "roto.json"
+        broken.write_text("{ esto no es una lista", encoding="utf-8")
+        self.assertEqual(projects.Projects(broken).listing(), [])
+        broken.write_text(json.dumps([{"id": "a", "path": "C:\\x"}, {"id": 3}, "x", {"path": "C:\\y"}]), encoding="utf-8")
+        self.assertEqual([entry["name"] for entry in projects.Projects(broken).listing()], ["x"])
+
+    def test_muse_sees_them_in_the_help(self) -> None:
+        from musewin import pc_help
+        empty = pc_help.answer({}, pc_help.State(projects=self.listed))["payload"]["text"]
+        self.assertIn("has not listed any project", empty)
+        self.assertIn("has not listed any project yet", pc_help.answer({"topic": "projects"},
+                                                                         pc_help.State(projects=self.listed))["payload"]["text"])
+        self.listed.add(str(self.web), "La web", "Se prueba abriendo index.html")
+        gone = self.root / "Juego"
+        gone.mkdir()
+        self.listed.add(str(gone), "Juego viejo")
+        gone.rmdir()
+        overview = pc_help.answer({}, pc_help.State(projects=self.listed))["payload"]["text"]
+        self.assertIn(f"- La web: {self.web}", overview)
+        self.assertIn(f"- Juego viejo: {gone}", overview)
+        self.assertNotIn("Se prueba abriendo", overview)                         # la nota va en el tema
+        topic = pc_help.answer({"topic": "projects"}, pc_help.State(projects=self.listed))["payload"]["text"]
+        for expected in ("do not ask them for the path", "## La web", f"- Folder: {self.web}",
+                         "- The owner's note: Se prueba abriendo index.html", "Notes file: none yet",
+                         "## Juego viejo", "The folder is not there right now", "Only the owner changes this list"):
+            self.assertIn(expected, topic)
+        (self.web / "AGENTS.md").write_text("npm test\n", encoding="utf-8")
+        topic = pc_help.answer({"topic": "projects"}, pc_help.State(projects=self.listed))["payload"]["text"]
+        self.assertIn(f"- Notes file: {self.web / 'AGENTS.md'} (read it before you start)", topic)
+        self.assertIn("projects", pc_help.SPEC["optional"]["topic"]["description"])
+        self.assertGreater(len(pc_help.answer({"topic": "projects"}, pc_help.State())["payload"]["text"]), 200)
+
+    @unittest.skipUnless(shutil.which("git"), "git no está instalado")
+    def test_git_state_in_one_sentence(self) -> None:
+        self.assertEqual(projects.git_state(str(self.web)), "not a git repository")
+
+        def git(*args: str) -> None:
+            subprocess.run(["git", "-C", str(self.web), "-c", "user.name=prueba", "-c", "user.email=prueba@example.com",
+                            "-c", "commit.gpgsign=false", *args], check=True, capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+
+        git("init", "-q", "-b", "main")
+        self.assertEqual(projects.git_state(str(self.web)), "branch main (no commits yet); clean, nothing uncommitted")
+        (self.web / "index.html").write_text("hola\n", encoding="utf-8")
+        self.assertEqual(projects.git_state(str(self.web)),
+                         "branch main (no commits yet); 0 changed and 1 new files not committed")
+        git("add", "-A")
+        git("commit", "-q", "-m", "inicio")
+        self.assertEqual(projects.git_state(str(self.web)), "branch main; clean, nothing uncommitted")
+        (self.web / "index.html").write_text("adios\n", encoding="utf-8")
+        (self.web / "nuevo.txt").write_text("x\n", encoding="utf-8")
+        self.assertEqual(projects.git_state(str(self.web)), "branch main; 1 changed and 1 new files not committed")
+        self.assertIn("- Git: branch main; 1 changed", projects_topic(self.listed, self.web))
+
+    def test_the_service_answers_help_with_the_projects(self) -> None:
+        self.listed.add(str(self.web), "La web")
+        service = WindowsService(identity=IDENTITY, executor=WindowsExecutor(), display_name="PC", projects=self.listed)
+        self.assertIn(f"- La web: {self.web}", service.run_command("device.help", {})["payload"]["text"])
+        self.assertIn("## La web", service.run_command("device.help", {"topic": "projects"})["payload"]["text"])
+
+
+def projects_topic(listed, folder) -> str:
+    listed.add(str(folder), "La web")
+    return listed.topic()
 
 
 class AppUpdateTest(unittest.TestCase):

@@ -107,6 +107,7 @@ sustituye lo que depende de Linux:
 | `app_update.py` | No sustituye nada: lo que la app cuenta de su versión, para que Muse lo sepa y avise de una nueva |
 | `file_backup.py` | No sustituye nada: guarda cada archivo antes de que `file.write` o `file.edit` lo cambien, y añade `file.backups` y `file.restore` para deshacer |
 | `long_output.py` | No sustituye nada: guarda entera la salida de un comando que no cabe en un mensaje y devuelve su principio, su final y dónde está |
+| `projects.py` | No sustituye nada: la lista de carpetas de trabajo del dueño, que Muse ve en `device.help` con sus notas y el estado de git |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
 | `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
 
@@ -300,6 +301,28 @@ línea. `file.edit` (también en `text_files.py`) sustituye `old_text` por
   recordar: cada cambio se pregunta.
 - No crea archivos (eso es `file.write`) ni toca binarios o archivos de más
   de 16 MB.
+
+### Proyectos (`projects.py`)
+
+Un agente de código se abre dentro de una carpeta y ahí lo encuentra todo.
+Muse llega al PC «desde fuera»: el dueño tenía que darle la ruta en el chat
+cada vez. La página **Proyectos** de la app guarda las carpetas de trabajo,
+cada una con un nombre y una nota corta.
+
+- **Muse las ve en su ayuda:** `device.help` lista nombre y ruta, y el tema
+  `projects` añade la nota del dueño, el archivo de notas y el estado de git
+  (rama y cuántos cambios hay sin confirmar).
+- **Notas que crecen con el uso:** si la carpeta tiene `AGENTS.md` (o
+  `CLAUDE.md`), Muse lo lee antes de empezar; lo que aprende (cómo se compila,
+  cómo se prueba) lo apunta ahí con el permiso de archivos de siempre. El
+  dueño puede leerlo y corregirlo.
+- **La lista es del dueño:** Muse solo la lee. Quitar un proyecto lo saca de
+  la lista y no toca la carpeta.
+- **No encierra a Muse** ni cambia ningún permiso: solo dice dónde están las
+  cosas. Se guarda en `%LOCALAPPDATA%\MuseWindows\projects.json` (hasta 40).
+
+Probado en la app con datos aparte: añadir con el selector de carpetas de
+Windows, cambiar, cancelar, quitar, carpeta repetida y carpeta que ya no está.
 
 ### La salida larga de un comando (`long_output.py`)
 
@@ -634,7 +657,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
   pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones), **Permisos** (un interruptor
   por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
   confirmación; "Actuar como administrador" y "Usar el ratón y el teclado" vienen apagados; también las terminales que Muse
-  tiene abiertas y lo aceptado para siempre), **Vigilancia** (de qué se entera Muse sin que se lo digan: los
+  tiene abiertas y lo aceptado para siempre), **Proyectos** (las carpetas donde trabajas, para que Muse sepa dónde está cada cosa), **Vigilancia** (de qué se entera Muse sin que se lo digan: los
   avisos del PC, lo que vigila por su cuenta y lo que Muse le tiene encargado) y **Configuración** (iniciar con Windows, seguir en segundo
   plano, avisos de mensajes, idioma, volver a conectar, token y vinculación, desvincular, cerrar Muse).
 - **Primeros pasos**: aparece sola en un PC sin configurar. Paso 1, guardar el
@@ -656,7 +679,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `Program.cs`, `App.xaml.cs` | Arranque, una sola instancia, bandeja y ventanas de permiso |
 | `EngineClient.cs` | Proceso del motor y sus mensajes |
 | `MainWindow.xaml` | Barra de título, menú lateral y el chat |
-| `Views/` | Las páginas Primeros pasos, la guía de vinculación, Actividad, Permisos, Vigilancia y Configuración |
+| `Views/` | Las páginas Primeros pasos, la guía de vinculación, Actividad, Permisos, Proyectos, Vigilancia y Configuración |
 | `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con sus interruptores) |
 | `AppSettings.cs` | Inicio con Windows, segundo plano, avisos, idioma y actualizaciones |
 | `Updater.cs` | Actualizaciones: consulta la última versión publicada en GitHub, baja su instalador, comprueba su huella y lo ejecuta |

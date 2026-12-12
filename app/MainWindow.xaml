@@ -97,6 +97,11 @@
                         <FontIcon Glyph="&#xEA18;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="ProjectsItem" Content="Proyectos" Tag="projects">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8B7;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem x:Name="WatchItem" Content="Vigilancia" Tag="watch">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE7B3;" />
@@ -127,6 +132,7 @@
                 <views:GuideView x:Name="GuidePage" Visibility="Collapsed" />
                 <views:ActivityView x:Name="ActivityPage" Visibility="Collapsed" />
                 <views:PermissionsView x:Name="PermissionsPage" Visibility="Collapsed" />
+                <views:ProjectsView x:Name="ProjectsPage" Visibility="Collapsed" />
                 <views:WatchView x:Name="WatchPage" Visibility="Collapsed" />
                 <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
             </Grid>

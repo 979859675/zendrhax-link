@@ -29,7 +29,7 @@ from musegadget.link_client import acknowledgement
 from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
-from musewin import app_update, caution, file_backup, first_setup, long_output, pc_help
+from musewin import app_update, caution, file_backup, first_setup, long_output, pc_help, projects
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -147,6 +147,7 @@ class WindowsService(Service):
     reminded: bool = False
     # Lo que la app cuenta de su versión, para ``device.help`` y el aviso de versión nueva.
     app_update: app_update.AppUpdate | None = None
+    projects: projects.Projects | None = None
 
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse: se pregunta primero y se anota siempre. Nunca lanza."""
@@ -211,6 +212,7 @@ class WindowsService(Service):
             notifications=notifications,
             app_version=self.app_update.installed if self.app_update is not None else "",
             app_update=self.app_update.available if self.app_update is not None else "",
+            projects=self.projects,
         )
 
     def _remind(self, name: str, params: dict, result: dict) -> None:
@@ -530,6 +532,7 @@ def run(app: bool = False) -> int:
                              may_act=lambda: permissions.mode("sense.act") == "allow")
     # Lo que la app cuente de su versión: Muse lo ve en la ayuda y avisa de una versión nueva.
     update = app_update.AppUpdate(config.state_dir().parent / "app-update.json", platform.node() or "PC")
+    listed = projects.Projects(config.state_dir().parent / "projects.json")
     # Con la app, el dueño puede responder a los permisos desde el chat cuando no está en el PC.
     chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id,
                          admin=lambda: permissions.mode("chat.approve.admin") == "allow") if link else None
@@ -557,6 +560,7 @@ def run(app: bool = False) -> int:
                                  if send else None),
             on_status=send,
             app_update=update,
+            projects=listed,
         )
         log.info("commands run as %s with %s", executor.account.name, executor.shell)
         if link is not None:
@@ -606,6 +610,16 @@ def run(app: bool = False) -> int:
                     pairing.give_back()
                 elif message.get("op") == "pairing_remove_linux":
                     pairing.remove_linux()
+                elif message.get("op") == "project_add":
+                    # Lo añade el dueño desde la app; Muse solo lee la lista.
+                    problem = listed.add(message.get("path"), message.get("name"), message.get("note"))
+                    link.send({"event": "projects", "projects": listed.listing(), "problem": problem})
+                elif message.get("op") == "project_update":
+                    listed.update(message.get("id"), message.get("name"), message.get("note"))
+                    link.send({"event": "projects", "projects": listed.listing()})
+                elif message.get("op") == "project_remove":
+                    listed.remove(message.get("id"))
+                    link.send({"event": "projects", "projects": listed.listing()})
                 elif message.get("op") == "app_version":
                     if update.set(message.get("installed"), message.get("available")):
                         log.info("the app is version %s; newer version published: %s",
@@ -624,6 +638,7 @@ def run(app: bool = False) -> int:
             link.send({"event": "permissions", "permissions": permissions.as_dict()})
             link.send({"event": "rules", "rules": rules.list()})
             link.send({"event": "watches", "watches": watcher.listing()})
+            link.send({"event": "projects", "projects": listed.listing()})
             link.start()
             # Si el motor murió con el Bluetooth prestado a WSL, se devuelve antes de nada.
             if not pairing.recover():

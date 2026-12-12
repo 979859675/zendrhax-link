@@ -1,0 +1,207 @@
+"""Los proyectos del dueño: dónde está cada cosa en este PC.
+
+Un agente de código se abre dentro de una carpeta y ahí lo encuentra todo.
+Muse llega al PC «desde fuera» y no sabe dónde está nada: el dueño tenía que
+darle la ruta en el chat cada vez. Aquí el dueño apunta sus carpetas de
+trabajo, con un nombre y una nota corta, y Muse las ve en ``device.help``.
+
+- La lista la lleva el dueño desde la app (página «Proyectos»). Muse solo la
+  lee: no puede añadir, cambiar ni quitar proyectos.
+- No encierra a Muse ni cambia ningún permiso: solo dice dónde están las cosas.
+- Si la carpeta es un repositorio git, se le dice la rama y si hay cambios sin
+  confirmar, para que mire antes de editar.
+- Las notas largas (cómo se compila, cómo se prueba) van en un archivo
+  ``AGENTS.md`` dentro de la carpeta: Muse lo lee al empezar y apunta ahí lo
+  que aprende, con el permiso de archivos de siempre. El dueño puede leerlo y
+  corregirlo, y lo usan también otros agentes de código.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import subprocess
+import threading
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+MAX_PROJECTS = 40
+MAX_NAME_CHARS = 60
+MAX_NOTE_CHARS = 600
+NOTES_FILES = ("AGENTS.md", "CLAUDE.md")    # el primero que exista; si no hay, Muse crea AGENTS.md
+GIT_TIMEOUT_S = 6
+
+TOPIC = """\
+Projects: the folders the owner works in, listed by them in the app (Projects page).
+
+- When the owner names a project ("the web", "the invoice app"), find it in this list and work in
+  that folder: do not ask them for the path. Pass it as `cwd` to `system.run` and `muse-session`.
+- The list does not fence you in: you can still work anywhere your permissions allow.
+- Before you start in a project, read its notes file if it has one (shown below, `AGENTS.md`):
+  how to build, how to test, what not to touch. When you learn something that will matter next
+  time (the command that builds, where the tests are, a trap), add it there with `file.edit`, or
+  create `AGENTS.md` in the project folder with `file.write`. Keep it short. The owner reads and
+  corrects that file; it is better than your memory because it lives with the project.
+- In a git repository, look at the state shown below before you edit: if there are uncommitted
+  changes that are not yours, say so and do not mix yours into them without asking.
+- Only the owner changes this list. If a project is missing, ask them to add it in the app.
+"""
+
+
+def _clean(value: object, limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.replace("\x00", " ").split())[:limit]
+
+
+def _note(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    lines = [" ".join(line.split()) for line in value.replace("\x00", " ").splitlines()]
+    return "\n".join(line for line in lines if line)[:MAX_NOTE_CHARS]
+
+
+class Projects:
+    """La lista, guardada en un archivo de la carpeta de datos."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._items: list[dict] = []
+        try:
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = []
+        for item in saved if isinstance(saved, list) else []:
+            if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("path"), str):
+                self._items.append({
+                    "id": item["id"], "path": item["path"],
+                    "name": _clean(item.get("name"), MAX_NAME_CHARS) or os.path.basename(item["path"]) or item["path"],
+                    "note": _note(item.get("note")),
+                })
+        del self._items[MAX_PROJECTS:]
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.path.with_name(self.path.name + ".tmp")
+            temporary.write_text(json.dumps(self._items, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(temporary, self.path)
+        except OSError as exc:
+            log.warning("the projects could not be saved: %s", exc.strerror or type(exc).__name__)
+
+    def listing(self) -> list[dict]:
+        """Para la app: cada proyecto, y si su carpeta sigue ahí."""
+        with self._lock:
+            return [{**item, "missing": not os.path.isdir(item["path"])} for item in self._items]
+
+    def add(self, path: object, name: object = None, note: object = None) -> str | None:
+        """Añade una carpeta. Devuelve el motivo si no se pudo, en claro para el dueño."""
+        if not isinstance(path, str) or not os.path.isabs(path) or "\x00" in path:
+            return "not_a_folder"
+        folder = os.path.normpath(path)
+        if not os.path.isdir(folder):
+            return "not_a_folder"
+        with self._lock:
+            if any(os.path.normcase(item["path"]) == os.path.normcase(folder) for item in self._items):
+                return "already_listed"
+            if len(self._items) >= MAX_PROJECTS:
+                return "too_many"
+            self._items.append({
+                "id": os.urandom(4).hex(), "path": folder,
+                "name": _clean(name, MAX_NAME_CHARS) or os.path.basename(folder) or folder,
+                "note": _note(note),
+            })
+            self._save()
+        return None
+
+    def update(self, project_id: object, name: object, note: object) -> bool:
+        with self._lock:
+            for item in self._items:
+                if item["id"] == project_id:
+                    item["name"] = _clean(name, MAX_NAME_CHARS) or item["name"]
+                    item["note"] = _note(note)
+                    self._save()
+                    return True
+        return False
+
+    def remove(self, project_id: object) -> bool:
+        """Quita el proyecto de la lista. La carpeta no se toca."""
+        with self._lock:
+            kept = [item for item in self._items if item["id"] != project_id]
+            if len(kept) == len(self._items):
+                return False
+            self._items = kept
+            self._save()
+        return True
+
+    # --- lo que ve Muse ---
+
+    def overview(self) -> str:
+        """Una línea por proyecto para el resumen de ``device.help``. Vacío si no hay ninguno."""
+        with self._lock:
+            items = [dict(item) for item in self._items]
+        if not items:
+            return ""
+        lines = ["The owner's projects on this PC (topic `projects` has their notes and git state):"]
+        lines += [f"- {item['name']}: {item['path']}" for item in items]
+        return "\n".join(lines)
+
+    def topic(self) -> str:
+        """El tema ``projects``: cómo usar la lista, y cada proyecto con su nota y su estado."""
+        with self._lock:
+            items = [dict(item) for item in self._items]
+        if not items:
+            return TOPIC + ("\nThe owner has not listed any project yet. Ask them where the work is, and "
+                            "suggest adding it in the app (Projects page) so you need not ask again.")
+        lines = [TOPIC, "The projects:"]
+        for item in items:
+            lines.append("")
+            lines.append(f"## {item['name']}")
+            lines.append(f"- Folder: {item['path']}")
+            if not os.path.isdir(item["path"]):
+                lines.append("- The folder is not there right now (moved, renamed, or on a drive that is not connected).")
+                continue
+            if item["note"]:
+                lines.append("- The owner's note: " + item["note"].replace("\n", " / "))
+            notes = next((name for name in NOTES_FILES if os.path.isfile(os.path.join(item["path"], name))), None)
+            lines.append(f"- Notes file: {os.path.join(item['path'], notes)} (read it before you start)" if notes else
+                         "- Notes file: none yet (create AGENTS.md here when you learn something worth keeping)")
+            lines.append("- Git: " + git_state(item["path"]))
+        return "\n".join(lines)
+
+
+def git_state(folder: str) -> str:
+    """La rama y si hay cambios sin confirmar, en una frase. Nunca lanza."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", folder, "status", "--porcelain=v1", "--branch"],
+            capture_output=True, timeout=GIT_TIMEOUT_S, stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"})
+    except FileNotFoundError:
+        return "git is not installed on this PC"
+    except subprocess.TimeoutExpired:
+        return "git took too long to answer here; run `git status` yourself"
+    except OSError:
+        return "could not be checked"
+    text = done.stdout.decode("utf-8", errors="replace")
+    if done.returncode != 0:
+        problem = done.stderr.decode("utf-8", errors="replace").lower()
+        return ("not a git repository" if "not a git repository" in problem
+                else "could not be checked; run `git status` yourself")
+    lines = text.splitlines()
+    head = lines[0][3:] if lines and lines[0].startswith("## ") else ""
+    branch = head.split("...")[0] if head else "unknown"
+    if branch.startswith("No commits yet on "):
+        branch = branch[len("No commits yet on "):] + " (no commits yet)"
+    elif branch.startswith("HEAD (no branch)"):
+        branch = "no branch (detached)"
+    extra = head[head.index("["):] if "[" in head else ""
+    changed = [line for line in lines[1:] if line.strip()]
+    untracked = sum(1 for line in changed if line.startswith("??"))
+    state = ("clean, nothing uncommitted" if not changed else
+             f"{len(changed) - untracked} changed and {untracked} new files not committed")
+    return f"branch {branch}{' ' + extra if extra else ''}; {state}"

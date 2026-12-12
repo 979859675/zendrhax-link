@@ -288,6 +288,27 @@ public sealed class PairingState
     public string Running => StepIds.FirstOrDefault(id => Step(id) == "running") ?? "";
 }
 
+/// <summary>Una carpeta de trabajo del dueño. Muse la ve en su ayuda para saber dónde está cada cosa.</summary>
+public sealed class Project
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Path { get; init; } = "";
+    public string Note { get; init; } = "";
+
+    /// <summary>La carpeta no está ahora mismo (movida, renombrada o en un disco sin conectar).</summary>
+    public bool Missing { get; init; }
+
+    public string PathText => Missing ? Path + " · " + Loc.T("La carpeta no está ahora mismo") : Path;
+
+    public Microsoft.UI.Xaml.Visibility NoteVisibility =>
+        Note.Length > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public string EditLabel => Loc.T("Cambiar");
+
+    public string RemoveLabel => Loc.T("Quitar");
+}
+
 /// <summary>Algo que Muse le dejó encargado al PC (muse-watch): cuando ocurra, el PC le escribe.</summary>
 public sealed class Watch
 {
@@ -345,6 +366,12 @@ public sealed class EngineClient
     public ObservableCollection<ActivityEntry> Activity { get; } = new();
     public ObservableCollection<AllowRule> Rules { get; } = new();
     public ObservableCollection<Watch> Watches { get; } = new();
+
+    /// <summary>Las carpetas de trabajo del dueño, como las tiene guardadas el motor.</summary>
+    public ObservableCollection<Project> Projects { get; } = new();
+
+    /// <summary>El motor no pudo añadir una carpeta: "already_listed", "too_many" o "not_a_folder".</summary>
+    public event Action<string>? ProjectProblem;
     public ObservableCollection<MuseSession> Sessions { get; } = new();
 
     /// <summary>La respuesta a <see cref="RequestSessionScreen"/>.</summary>
@@ -722,6 +749,27 @@ public sealed class EngineClient
                         ActivityEntry.Text(message, "name"), Flag(message, "gone"), Flag(message, "open"),
                         Flag(message, "terminal"), lines, (long)Number(message, "seq")));
                     break;
+                case "projects":
+                    Projects.Clear();
+                    if (message.TryGetProperty("projects", out var projects) && projects.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var project in projects.EnumerateArray())
+                        {
+                            Projects.Add(new Project
+                            {
+                                Id = ActivityEntry.Text(project, "id"),
+                                Name = ActivityEntry.Text(project, "name"),
+                                Path = ActivityEntry.Text(project, "path"),
+                                Note = ActivityEntry.Text(project, "note"),
+                                Missing = Flag(project, "missing"),
+                            });
+                        }
+                    }
+                    if (ActivityEntry.Text(message, "problem") is { Length: > 0 } projectProblem)
+                    {
+                        ProjectProblem?.Invoke(projectProblem);
+                    }
+                    break;
                 case "watches":
                     Watches.Clear();
                     if (message.TryGetProperty("watches", out var watches) && watches.ValueKind == JsonValueKind.Array)
@@ -806,6 +854,15 @@ public sealed class EngineClient
 
     /// <summary>Quita un encargo de Muse al PC. El motor responde con la lista nueva.</summary>
     public void CancelWatch(Watch watch) => Send(new { op = "cancel_watch", id = watch.Id });
+
+    /// <summary>Añade una carpeta a los proyectos. El motor responde con la lista nueva.</summary>
+    public void AddProject(string path, string name, string note) => Send(new { op = "project_add", path, name, note });
+
+    public void UpdateProject(Project project, string name, string note) =>
+        Send(new { op = "project_update", id = project.Id, name, note });
+
+    /// <summary>Lo saca de la lista. La carpeta no se toca.</summary>
+    public void RemoveProject(Project project) => Send(new { op = "project_remove", id = project.Id });
 
     public void RequestSessionScreen(string name) => Send(new { op = "session_screen", name });
 
