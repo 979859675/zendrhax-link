@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import ctypes
+import json
 import logging
 import platform
 import sys
@@ -28,12 +29,13 @@ from musegadget.link_client import acknowledgement
 from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
-from musewin import caution, first_setup
+from musewin import caution, first_setup, pc_help
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import pair_assistant, senses, sessions, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
+from musewin import permissions as modes
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -147,6 +149,12 @@ class WindowsService(Service):
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse: se pregunta primero y se anota siempre. Nunca lanza."""
         started = time.monotonic()
+        if name == pc_help.COMMAND:     # solo lee los ajustes de la app: no hay nada que preguntar
+            result = pc_help.answer(params, self._help_state())
+            if self.activity is not None:
+                self.activity.record(name, params, Decision.AUTO, result,
+                                     int((time.monotonic() - started) * 1000))
+            return result
         decision = Decision.DENY
         objection = getattr(self.executor, "objection", None)
         problem = objection(name, params) if objection is not None else None
@@ -171,6 +179,22 @@ class WindowsService(Service):
             self.activity.record(name, params, decision, result,
                                  int((time.monotonic() - started) * 1000))
         return result
+
+    def _help_state(self) -> pc_help.State:
+        """Lo que la app tiene configurado ahora, para ``device.help``."""
+        current = self.approver.modes() if self.approver is not None else dict(modes.DEFAULTS)
+        notifications = None
+        try:
+            saved = json.loads((config.state_dir().parent / "app-settings.json").read_text(encoding="utf-8"))
+            if isinstance(saved, dict):
+                notifications = saved.get("notify_messages", True) is not False
+        except (OSError, ValueError):
+            pass
+        return pc_help.State(
+            modes=current,
+            chat=self.chat_approvals is not None and current.get("chat.approve") == modes.ALLOW,
+            notifications=notifications,
+        )
 
     def _remind(self, name: str, params: dict, result: dict) -> None:
         """Nadie vio este comando antes de ejecutarse: se lo recuerda a Muse en el resultado."""

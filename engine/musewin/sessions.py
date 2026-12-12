@@ -67,6 +67,18 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _NEW_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 _DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0)
 
+
+def _host_flags() -> int:
+    """Cómo se arranca el proceso de una sesión: suelto y sin ventana.
+
+    En un entorno virtual (desarrollo y pruebas), ``python.exe`` es un lanzador
+    que arranca el intérprete real como hijo; sin consola que heredar, Windows
+    le abriría una ventana a cada sesión. Con una consola oculta, la hereda.
+    """
+    if sys.prefix != sys.base_prefix:
+        return _NO_WINDOW | _NEW_GROUP
+    return _DETACHED | _NEW_GROUP
+
 # Lo primero que recibe el PowerShell de una sesión, en una sola línea: salida en
 # UTF-8 y la función que ejecuta un comando guardado y avisa al terminar.
 _BOOT = (
@@ -650,7 +662,7 @@ def _open(root: Path, name: str | None, cwd: str | None, prefix: str,
     subprocess.Popen(
         [sys.executable, "-I", os.path.abspath(__file__), "host", str(directory)],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        cwd=str(directory), creationflags=_DETACHED | _NEW_GROUP)
+        cwd=str(directory), creationflags=_host_flags())
     deadline = time.monotonic() + START_TIMEOUT_S
     while time.monotonic() < deadline:
         meta = _read_json(directory / "meta.json") or {}

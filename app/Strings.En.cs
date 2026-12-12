@@ -142,6 +142,7 @@ internal static class Strings
             "It will see the lines where that text appears, in any file in that folder",
         ["Guardar un archivo"] = "Save a file",
         ["Ver el estado del PC"] = "See the PC's status",
+        ["Consultar qué puede hacer en este PC"] = "Check what it can do on this PC",
         ["Todas las pantallas"] = "All screens",
         ["La pantalla principal"] = "The main screen",
         ["La pantalla {0}"] = "Screen {0}",

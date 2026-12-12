@@ -103,6 +103,7 @@ sustituye lo que depende de Linux:
 | `permissions.py` | Qué deja hacer el dueño por tipo de acción: desactivado, preguntar o sin preguntar |
 | `approvals.py` | Pregunta al usuario antes de cada comando; reglas de "permitir siempre"; registro de actividad |
 | `caution.py` | No sustituye nada: lo que el PC le recuerda a Muse cuando un comando se ejecuta sin que el dueño lo vea |
+| `pc_help.py` | No sustituye nada: `device.help`, lo que Muse puede hacer en este PC ahora mismo y cómo |
 | `service_win.py` | Arranque del servicio; se registra como `windows-pc` con su guía (`data/guide.md`) |
 | `app_link.py` | Conversación con la app: una línea JSON por mensaje (`python -m musewin serve`) |
 
@@ -377,6 +378,33 @@ cuenta al dueño en el chat (y de ahí al aviso de Windows y al teléfono).
   notificaciones) y, sin `sense.act`, Muse no toca nada.
 - Límites: cada aviso despierta a Muse y es un mensaje en el chat del dueño;
   solo se vigila con la app abierta y la sesión iniciada.
+
+### La ayuda para Muse (`device.help`)
+
+La guía del dispositivo (`data/guide.md`) tiene un tope de 4096 bytes que pone
+el protocolo de Meta, y Muse solo la lee cuando la necesita; lo que tiene
+siempre delante son las descripciones de los comandos. Por eso el detalle vive
+en un comando aparte, sin tope, al que apuntan la guía y la descripción de
+`system.run`:
+
+- `device.help` sin parámetros devuelve el estado real en ese momento: cómo
+  está cada tipo de acción (sin preguntar, con aprobación o apagado), si el
+  dueño responde a las aprobaciones en el chat o solo en el PC, si
+  administrador se puede aprobar por chat, qué vigila el PC por su cuenta y
+  si Muse puede actuar sobre ello, si los avisos de Windows están encendidos,
+  y la lista de temas.
+- Con `topic` devuelve instrucciones: `approvals`, `clipboard`, `status`
+  (ventanas abiertas, memoria, memoria gráfica por programa, discos),
+  `files`, `screen`, `sessions`, `watch`, `admin` y `limits`.
+- Nunca pregunta al dueño ni ejecuta nada en el PC: solo lee los ajustes de
+  la app. Queda anotado en Actividad.
+- Es una consulta, no un aviso: si el dueño cambia un permiso, Muse lo ve la
+  próxima vez que la llame o cuando un comando falle diciendo por qué.
+
+El portapapeles y el estado detallado del PC no son comandos propios: Muse
+los alcanza con `system.run` (`Get-Clipboard`, `Set-Clipboard`, `Get-Process`,
+contadores de GPU), con el permiso de ejecutar comandos, y la ayuda le dice
+cómo. Leer el portapapeles está probado; escribirlo, no.
 
 ### La ventana de permiso
 

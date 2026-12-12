@@ -1,0 +1,247 @@
+"""``device.help``: lo que Muse puede hacer en este PC ahora mismo, y cómo.
+
+La guía del dispositivo tiene un tope de 4096 bytes y es texto fijo. Esto no
+tiene tope y lleva el estado real: qué permisos ha dado el dueño, dónde
+responde a las aprobaciones y qué tiene encendido en la app. Nunca pregunta
+al dueño ni toca nada: solo lee los ajustes de la app.
+
+Sin ``topic`` devuelve el resumen; con uno, las instrucciones de ese tema.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from musegadget.executor import error, ok
+
+from musewin import permissions as modes
+
+COMMAND = "device.help"
+
+SPEC = {
+    "description": (
+        "What you can do on this Windows PC right now, and how. Without `topic`: the owner's "
+        "current permissions for each kind of action, where they answer approval requests "
+        "(the chat or only the PC), what the app has turned on, and the list of topics. With "
+        "`topic`: how to do that. Never asks the owner and changes nothing. Call it before "
+        "telling the owner that something can't be done here."
+    ),
+    "required": {},
+    "optional": {
+        "topic": {"type": "string", "description": (
+            "One of: approvals, clipboard, status, files, screen, sessions, watch, admin, limits.")},
+    },
+}
+
+
+@dataclass
+class State:
+    """Lo que la app tiene configurado en este momento."""
+    modes: dict = field(default_factory=lambda: dict(modes.DEFAULTS))
+    chat: bool = False                  # las aprobaciones se pueden responder en el chat
+    notifications: bool | None = None   # avisos de Windows cuando Muse escribe; None si no se sabe
+    version: str = ""
+
+
+_KINDS = (
+    ("system.run", "Run commands (system.run)"),
+    ("system.admin", "Run commands as administrator (system.admin)"),
+    ("screen.capture", "See the screen (screen.read, screen.capture)"),
+    ("screen.input", "Use the mouse and keyboard (screen.input)"),
+    ("file.read", "Read files (file.text, file.glob, file.grep, file.read)"),
+    ("file.write", "Change files (file.edit, file.write)"),
+    ("device.health", "PC status (device.health)"),
+)
+_MODE = {
+    modes.ALLOW: "runs without asking the owner",
+    modes.ASK: "the owner approves each one",
+    modes.DENY: "turned off by the owner",
+}
+
+_SENSES = (("disk", "low disk space"), ("crash", "programs that crash"),
+           ("downloads", "finished downloads"), ("restart", "a pending restart"))
+
+TOPICS = {
+    "approvals": """\
+How approvals work on this PC.
+
+- Each kind of action is in one of three states, set by the owner in the app (Permissions):
+  turned off, approve each time, or run without asking. `device.help` without a topic shows
+  the current state of each.
+- Approve each time, answered on the PC: a window shows the owner the exact command or file
+  and your `reason`. No answer in two minutes counts as no. If they decline or don't answer,
+  the command fails saying so: don't retry it, tell them.
+- Approve each time, answered in the chat (when the owner turned that on): the command comes
+  back with "not run yet". Ask the owner in the chat, in their language and in plain words,
+  what you want to do and why, and ask for just yes or no. End your turn. Only their very
+  next message counts. After a yes, call the same command again with exactly the same
+  parameters; the yes works once. After a no, don't retry.
+- "Always allow": the owner can approve a command for good; that exact command in that folder
+  then runs without asking.
+- Without asking: nobody sees your command before it runs. Weigh anything that cannot be
+  undone (deleting, overwriting, uninstalling, system settings): is it clearly what they asked
+  for, is there a way back (Recycle Bin, a copy)? If in doubt, ask in the chat first.
+  Afterwards, say what you changed.
+- Always pass `reason`: one short sentence in the owner's language, without technical words.
+""",
+    "clipboard": """\
+The owner's clipboard, from inside `system.run` (PowerShell):
+
+- Read its text:   Get-Clipboard -Raw
+- Write text:      Set-Clipboard -Value 'the text'      (or:  $text | Set-Clipboard)
+- Copy a file's text:   Get-Content -Raw 'C:\\path\\file.txt' | Set-Clipboard
+
+It is the owner's own clipboard. Writing replaces what they had copied, so tell them. Read it
+only when the task needs it: it may hold a password or something private. It carries text;
+pictures and copied files are not read this way.
+""",
+    "status": """\
+The state of the PC.
+
+`device.health` returns the Windows version, uptime, memory and disk space.
+
+For more, use one `system.run` with the lines you need (several lines in one command give
+you everything in one call):
+
+- Open windows:
+  Get-Process | Where-Object MainWindowTitle | Select-Object Id, ProcessName, MainWindowTitle
+- Memory by program:
+  Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 10 Id, ProcessName, @{n='MB';e={[int]($_.WorkingSet64/1MB)}}
+- Graphics memory by program (any brand of card):
+  (Get-Counter '\\GPU Process Memory(*)\\Dedicated Usage').CounterSamples | Sort-Object CookedValue -Descending | Select-Object -First 8 @{n='Id';e={$_.InstanceName -replace '^pid_(\\d+)_.*','$1'}}, @{n='MB';e={[int]($_.CookedValue/1MB)}}
+- NVIDIA cards, total and used graphics memory and load:
+  nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv
+- Processor load:
+  (Get-Counter '\\Processor(_Total)\\% Processor Time').CounterSamples.CookedValue
+- Disks:
+  Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{n='FreeGB';e={[int]($_.Free/1GB)}}, @{n='UsedGB';e={[int]($_.Used/1GB)}}
+
+`screen.read` without a window also lists what is on screen. The PC can tell you by itself
+when a disk fills up, a program crashes or a restart is pending, if the owner turned that on
+(Monitoring in the app).
+""",
+    "files": """\
+Files on this PC.
+
+- `file.text` reads a text file by lines (`offset`, `limit`, up to 20000 lines a call).
+- `file.glob` finds files by name pattern; `file.grep` searches inside them.
+- `file.edit` replaces part of a file without rewriting it all.
+- `file.read` and `file.write` move raw bytes, 64 KiB a call; continue with `offset`.
+  Approving the first piece of a file covers its next pieces for 10 minutes.
+- To move, copy, zip, download or convert a file, do it on the PC with `system.run`
+  (Copy-Item, Compress-Archive, Invoke-WebRequest...) instead of passing its bytes through you.
+- You cannot attach a file to the chat from this PC: the only thing it can send to the chat is
+  a picture (`screen.capture`). To hand the owner a file, save it on the PC and tell them where.
+  To get a file they have, ask where it is on the PC.
+""",
+    "screen": """\
+Seeing and using the screen.
+
+- `screen.read` returns a window's buttons, fields and text as a numbered list, inside the
+  result. Nothing shows in the chat. Prefer it.
+- `screen.capture` sends a picture to the chat as a message from this PC. The owner sees every
+  picture, so use it when reading is not enough (games, video, drawings).
+- `screen.input` clicks, types and presses keys. Point with `element`, a number from your last
+  `screen.read`; its result brings a new reading, or a new picture when the window can't be
+  read. It never acts on this app's own windows. Never type passwords or payment details.
+""",
+    "sessions": """\
+`system.run` starts a new PowerShell each time. For work in several steps, long jobs, or a
+program that asks questions, use `muse-session` inside it: a terminal that stays open and
+keeps its folder, variables and running programs. `muse-session help` shows every action:
+start, send, read, run (a background job), keys and -Tty (a real terminal for full-screen
+programs), list, stop. The owner can watch these terminals in the app. At most 8; all end
+when the app closes.
+""",
+    "watch": """\
+Having this PC message you later, in the chat: `muse-watch`, inside `system.run`.
+
+- `muse-watch session job '<note>'`: when that background job ends.
+- `muse-watch in 20min '<note>'`, `muse-watch at 17:00 '<note>'`.
+- `muse-watch process <name|pid> '<note>'`: when that program closes.
+- `muse-watch file <path> '<note>'`, `muse-watch battery 20 '<note>'`, `muse-watch back '<note>'`
+  (the owner returned to the PC). `muse-watch list` and `muse-watch cancel <id>` manage them.
+Put in the note what you will do then. `muse-watch help` shows the rest. Separately, the PC
+watches some things by itself (disk space, crashes, downloads, pending restart) and tells
+you, if the owner turned that on. These messages only tell you; what to do is still decided
+with the owner unless they said otherwise.
+""",
+    "admin": """\
+`system.admin` runs one PowerShell command as administrator. It is off unless the owner turned
+it on; they approve every use in the app and then in Windows' own prompt, at the PC, so expect
+a wait. It cannot be set to run without asking. Use it only when a command failed for lack of
+rights, and say why in `reason`. It has no `muse-session`. Ordinary commands run as the
+owner's own Windows account, without a window and without administrator rights.
+""",
+    "limits": """\
+Limits of this PC as a device.
+
+- Up to four commands at once. A command is stopped after 10 minutes at most (2 by default;
+  set `timeout_ms`).
+- Output over 96 KiB per stream is cut. For long output, write it to a file and read parts.
+- Raw file transfer is 64 KiB a call. Pictures to the chat: 2 MB.
+- Nothing works while the app is closed or the PC is asleep or off.
+- The PC cannot send files to the chat or act on this app's own windows.
+""",
+}
+
+
+def _overview(state: State) -> str:
+    lines = ["What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
+    for name, label in _KINDS:
+        lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")
+    notices = state.modes.get("pc.notice", modes.ALLOW) == modes.ALLOW
+    lines.append("- Messages from this PC to you (muse-watch): " + ("on" if notices else "turned off by the owner"))
+    lines.append("")
+    if any(state.modes.get(name) == modes.ALLOW for name in ("system.run", "file.write", "screen.input")):
+        lines.append(
+            "Where it runs without asking, nobody sees your command before it runs: you are the only "
+            "check. Weigh what cannot be undone and say afterwards what you changed (topic `approvals`).")
+    if state.chat:
+        admin = state.modes.get("chat.approve.admin", modes.DENY) == modes.ALLOW
+        lines.append(
+            "When something needs approval, the owner answers in the chat, from any device, so they can "
+            "approve from their phone: see topic `approvals` for exactly how to ask. "
+            + ("Administrator commands can be approved from the chat too, plus Windows' own prompt at the PC."
+               if admin else "Administrator commands are the exception: those are approved only at the PC."))
+    else:
+        lines.append(
+            "When something needs approval, the owner answers in a window on the PC: they must be at "
+            "the PC. Approving from the chat is turned off in the app.")
+    watched = [label for name, label in _SENSES if state.modes.get("sense." + name) == modes.ALLOW]
+    if watched:
+        lines.append(
+            "This PC watches by itself and messages you about: " + ", ".join(watched) + ". "
+            + ("The owner lets you act on those messages on your own."
+               if state.modes.get("sense.act") == modes.ALLOW else
+               "On those messages you only tell the owner: they decide what to do."))
+    else:
+        lines.append("The PC is not watching anything by itself (Monitoring is off in the app).")
+    if state.notifications is not None:
+        lines.append(
+            "When you write in the chat and the owner is not looking at it, this PC shows them a Windows "
+            "notification: " + ("on." if state.notifications else "turned off by the owner."))
+    lines += [
+        "",
+        "What is running right now is not listed here: `muse-session list` shows your open terminals and "
+        "`muse-watch list` what you asked this PC to watch (both inside `system.run`).",
+        "The clipboard, open windows, graphics memory and anything else PowerShell can reach are available "
+        "through `system.run`: see topics `clipboard` and `status`.",
+        "Not possible from this PC: attaching a file to the chat (only pictures), or acting while the app is closed.",
+        "",
+        "Topics (`device.help` with `topic`): " + ", ".join(TOPICS) + ".",
+    ]
+    if state.version:
+        lines.append(f"App version: {state.version}.")
+    return "\n".join(lines)
+
+
+def answer(params: dict, state: State) -> dict:
+    """El resultado de ``device.help``. Nunca lanza."""
+    topic = params.get("topic") if isinstance(params, dict) else None
+    if topic is None or topic == "":
+        return ok({"format": "markdown", "topics": list(TOPICS), "text": _overview(state)})
+    if not isinstance(topic, str) or topic.strip().lower() not in TOPICS:
+        return error("unknown topic; topics: " + ", ".join(TOPICS) + ". Call device.help without a topic for the overview.")
+    name = topic.strip().lower()
+    return ok({"format": "markdown", "topic": name, "topics": list(TOPICS), "text": TOPICS[name]})

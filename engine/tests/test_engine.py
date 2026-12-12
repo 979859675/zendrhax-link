@@ -145,7 +145,7 @@ class ExecutorTest(unittest.TestCase):
 
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
-        self.assertEqual(sorted(specs), ["device.health", "file.edit", "file.glob", "file.grep", "file.read", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
+        self.assertEqual(sorted(specs), ["device.health", "device.help", "file.edit", "file.glob", "file.grep", "file.read", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 
@@ -364,6 +364,11 @@ class AppLinkTest(unittest.TestCase):
         self.assertEqual(seen, [{"op": "forget_rule", "rule": {"command": "system.run"}}])
 
 
+def permissions_defaults() -> dict:
+    from musewin import permissions
+    return dict(permissions.DEFAULTS)
+
+
 class RecordingExecutor(WindowsExecutor):
     def __init__(self) -> None:
         super().__init__()
@@ -441,6 +446,63 @@ class ServiceTest(unittest.TestCase):
             self.assertFalse(caution.hard_to_undo("system.run", {"command": command}), command)
         self.assertFalse(caution.hard_to_undo("file.write", {"path": "C:\\x"}))
         self.assertIn("only check", windows_guide())
+
+    def test_help_says_what_the_owner_allows_right_now(self) -> None:
+        from musewin import pc_help
+        log = Path(tempfile.mkdtemp()) / "activity.jsonl"
+        chosen = Permissions(Path(tempfile.mkdtemp()) / "permissions.json")
+        chosen.set("system.run", "allow")
+        chosen.set("screen.input", "deny")
+        service, executor = self.service(Asker(Decision.DENY), log)     # nunca se pregunta al dueño
+        service.approver = Approver(Asker(Decision.DENY), permissions=chosen)
+        result = service.run_command("device.help", {})
+        self.assertTrue(result["ok"])
+        text = result["payload"]["text"]
+        self.assertIn("Run commands (system.run): runs without asking", text)
+        self.assertIn("Use the mouse and keyboard (screen.input): turned off", text)
+        self.assertIn("Read files (file.text, file.glob, file.grep, file.read): the owner approves each one", text)
+        self.assertIn("answers in a window on the PC", text)        # sin app, no hay chat que valga
+        self.assertIn("you are the only check", text)
+        self.assertEqual(result["payload"]["topics"], list(pc_help.TOPICS))
+        self.assertEqual(executor.ran, [])                          # no ejecuta nada en el PC
+        chosen.set("system.run", "ask")                             # un cambio se ve en la siguiente consulta
+        self.assertIn("Run commands (system.run): the owner approves each one",
+                      service.run_command("device.help", {})["payload"]["text"])
+        entry = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
+        self.assertEqual((entry["command"], entry["decision"], entry["ok"]), ("device.help", "auto", True))
+
+    def test_help_topics_and_where_approvals_are_answered(self) -> None:
+        from musewin import pc_help
+        for topic in pc_help.TOPICS:
+            answer = pc_help.answer({"topic": topic.upper() + " "}, pc_help.State())
+            self.assertTrue(answer["ok"], topic)
+            self.assertEqual(answer["payload"]["topic"], topic)
+            self.assertGreater(len(answer["payload"]["text"]), 200)
+        self.assertIn("Set-Clipboard", pc_help.answer({"topic": "clipboard"}, pc_help.State())["payload"]["text"])
+        for bad in ("nope", 7, ["status"]):
+            answer = pc_help.answer({"topic": bad}, pc_help.State())
+            self.assertFalse(answer["ok"])
+            self.assertIn("clipboard", answer["error"])
+        modes = {**permissions_defaults(), "chat.approve": "allow"}
+        chat = pc_help.answer({}, pc_help.State(modes=modes, chat=True, notifications=True))["payload"]["text"]
+        self.assertIn("answers in the chat, from any device", chat)
+        self.assertIn("approved only at the PC", chat)              # administrador, apagado en el chat
+        self.assertIn("Windows notification: on", chat)
+        self.assertIn("not watching anything by itself", chat)
+        modes.update({"sense.disk": "allow", "sense.restart": "allow"})
+        watching = pc_help.answer({}, pc_help.State(modes=modes))["payload"]["text"]
+        self.assertIn("messages you about: low disk space, a pending restart.", watching)
+        self.assertIn("you only tell the owner", watching)
+        modes["sense.act"] = "allow"
+        self.assertIn("act on those messages on your own", pc_help.answer({}, pc_help.State(modes=modes))["payload"]["text"])
+        modes["chat.approve.admin"] = "allow"
+        both = pc_help.answer({}, pc_help.State(modes=modes, chat=True, notifications=False))["payload"]["text"]
+        self.assertIn("can be approved from the chat too", both)
+        self.assertIn("notification: turned off", both)
+        self.assertNotIn("notification", pc_help.answer({}, pc_help.State())["payload"]["text"])
+        self.assertIn("device.help", windows_guide())
+        self.assertIn("device.help", self.service(None, Path(tempfile.mkdtemp()) / "a.jsonl")[1].specs(
+            node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide()))
 
     def test_registers_with_muse_and_runs_an_approved_command(self) -> None:
         from test_link_client import FakeVm, Pipe

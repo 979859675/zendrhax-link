@@ -354,6 +354,10 @@ class Approver:
         self._lock = threading.Lock()
         self._continuations: dict[tuple[str, str], float] = {}
 
+    def modes(self) -> dict:
+        """Lo que el dueño permite ahora, por tipo de acción."""
+        return self._permissions.as_dict() if self._permissions is not None else dict(modes.DEFAULTS)
+
     def check(self, name: str, params: dict) -> Decision:
         """Nunca lanza: ante cualquier fallo, no se ejecuta."""
         try:

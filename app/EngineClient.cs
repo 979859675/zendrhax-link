@@ -91,6 +91,7 @@ public sealed class ActivityEntry
         "file.write" => Loc.T("Guardar un archivo"),
         "file.edit" => Loc.T("Cambiar un archivo"),
         "device.health" => Loc.T("Ver el estado del PC"),
+        "device.help" => Loc.T("Consultar qué puede hacer en este PC"),
         "pc.notice" => Loc.T("Aviso del PC a Muse"),
         _ => Command,
     };

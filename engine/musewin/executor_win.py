@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
-from musewin import desktop_input, elevated, screen, screen_text, text_files
+from musewin import desktop_input, elevated, pc_help, screen, screen_text, text_files
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -102,7 +102,9 @@ COMMAND_SPECS = {
             "jobs, answer prompts and use a real terminal for full-screen "
             "programs. `muse-watch help` shows how to have this "
             "PC message you later: when a job ends, at a time, when a file "
-            "appears or when the owner is back."
+            "appears or when the owner is back. `device.help` says what else "
+            "this PC lets you do right now (clipboard, open windows, graphics "
+            "memory, approvals from the chat)."
         ),
         "required": {
             "command": {"type": "string", "description": "PowerShell command line to run."},
@@ -289,6 +291,7 @@ COMMAND_SPECS = {
         **base.COMMAND_SPECS["device.health"],
         "description": "PC status: Windows version, uptime, memory, disk, software version.",
     },
+    pc_help.COMMAND: pc_help.SPEC,
 }
 
 

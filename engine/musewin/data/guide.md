@@ -1,11 +1,15 @@
 # Windows PC
 
-This device is the owner's Windows PC. Muse uses it only through the commands
-it lists; each command's description says what it does and returns.
+This device is the owner's Windows PC. Muse uses it through the commands it
+lists; each description says what it does and returns.
+
+**`device.help` says what you can do here right now and how** (the owner's
+permissions, approvals from the chat, clipboard, PC status, files). Check it
+before saying something can't be done.
 
 ## Using it
 
-- `system.run` runs PowerShell (7 if installed, else 5.1), not bash or cmd.
+- `system.run` runs PowerShell, not bash or cmd.
   Use PowerShell syntax and Windows paths; `$HOME` is the owner's folder.
 - The owner's app on this PC shows your chat in a web view: what they type
   there reaches you marked as from the web, though they are at this PC.
@@ -56,16 +60,13 @@ work in several steps, long jobs, or a program that asks questions, use
   what came next. Give `system.run` a `timeout_ms` longer than the wait.
 - While a command is running, `send` types its text as that program's input:
   that is how to answer its questions.
-- `muse-session run 'long command' -Name job` runs one command in the
-  background and closes when it ends; `read job` shows its output and exit
-  code.
-- Also `list`, `stop build` and `help`.
+- Also `run` (a background job), `list`, `stop build` and `help`.
 
 The last line of every answer says whether the session is ready, still
 running or closed. Quote the command in single quotes (double a `'` inside).
 For full-screen programs, or ones that read keys, open a real terminal:
 `muse-session start x -Tty`, then `send`, `keys` and `read` (see `help`).
-At most 8 sessions; all end when the app closes.
+All end when the app closes.
 
 ## Being told when something happens
 
