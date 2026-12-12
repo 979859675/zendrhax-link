@@ -26,19 +26,23 @@
             <Border Width="20"
                     Height="20"
                     VerticalAlignment="Center"
+                    Background="#111317"
+                    BorderBrush="#33FFFFFF"
+                    BorderThickness="1"
                     CornerRadius="5">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Offset="0" Color="#7C3AED" />
-                        <GradientStop Offset="1" Color="#D946EF" />
-                    </LinearGradientBrush>
-                </Border.Background>
-                <TextBlock HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           FontSize="12"
-                           FontWeight="Bold"
-                           Foreground="White"
-                           Text="M" />
+                <Path Width="10"
+                      Height="9.6"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Data="M26 27h48v11.5L42.5 61.5H74V73H26V61.5L57.5 38.5H26z"
+                      Stretch="Fill">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Offset="0" Color="#00E5FF" />
+                            <GradientStop Offset="1" Color="#26E8A0" />
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
             </Border>
             <TextBlock Grid.Column="1"
                        VerticalAlignment="Center"

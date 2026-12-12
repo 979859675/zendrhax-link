@@ -25,7 +25,7 @@
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <StartupObject>MuseWindows.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets\muse.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\zendrhax-link.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -43,7 +43,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="Assets\muse.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\zendrhax-link.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

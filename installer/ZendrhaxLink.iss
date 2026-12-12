@@ -43,7 +43,7 @@ DisableReadyPage=yes
 DisableWelcomePage=no
 ShowLanguageDialog=no
 WizardStyle=modern
-SetupIconFile=..\app\Assets\muse.ico
+SetupIconFile=..\app\Assets\zendrhax-link.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 Compression=lzma2/max
@@ -79,6 +79,7 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs i
 [InstallDelete]
 ; Lo que dejó una versión con el nombre anterior: su ejecutable y sus accesos directos.
 Type: files; Name: "{app}\MuseWindows.*"
+Type: files; Name: "{app}\Assets\muse.ico"
 Type: files; Name: "{autoprograms}\{#OldName}.lnk"
 Type: files; Name: "{autodesktop}\{#OldName}.lnk"
 

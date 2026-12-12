@@ -19,7 +19,7 @@ public static class Paths
     public static string ActivityLog => Path.Combine(Data, "activity.jsonl");
     public static string EngineLog => Path.Combine(Data, "engine.log");
     public static string AppLog => Path.Combine(Data, "app.log");
-    public static string Icon => Path.Combine(AppContext.BaseDirectory, "Assets", "muse.ico");
+    public static string Icon => Path.Combine(AppContext.BaseDirectory, "Assets", "zendrhax-link.ico");
 
     /// <summary>La guía para vincular el PC, que va junto a la carpeta del motor (docs/).</summary>
     public static string? PairingGuide()

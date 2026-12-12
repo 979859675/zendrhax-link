@@ -563,7 +563,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `Toasts.cs` | Notificaciones de Windows |
 | `ApprovalWindow.xaml` | La pregunta al usuario |
 | `TrayIcon.cs`, `Win32.cs` | Icono de bandeja con la API de Windows |
-| `tools/make_icon.py` | Genera `Assets/muse.ico` |
+| `tools/make_icon.py` | Genera `Assets/zendrhax-link.ico`, el icono propio de la app (una Z con dos eslabones, en los colores de Zendrhax) |
 
 **Textos nuevos.** Se escriben en español, en el `.xaml` o con `Loc.T("…")`, y
 se añade su traducción en `Strings.En.cs`. `python tools/check_strings.py`
