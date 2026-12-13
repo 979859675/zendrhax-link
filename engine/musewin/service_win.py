@@ -18,6 +18,7 @@ import json
 import logging
 import platform
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,7 +34,7 @@ from musewin import app_update, awake, caution, file_backup, first_setup, long_o
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
-from musewin import pair_assistant, pause, senses, sessions, watches
+from musewin import notices, pair_assistant, pause, senses, sessions, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -54,9 +55,12 @@ _REFUSALS = {
     Decision.DENY_CHAT: "the owner answered no to this command from the chat; do not retry it, ask them first",
     Decision.ASKED_CHAT: "not run yet: this needs the owner's permission, and they answer in the chat. Ask them for "
                          "it now, in the chat, in their language and in plain words: say exactly what you want to "
-                         "do on their PC and why, hide nothing it does, and ask them to answer just yes or no. Then "
+                         "do on their PC and why, hide nothing it does, and ask them to answer just yes or no. If "
+                         "your chat can show reply options the owner taps, offer exactly two, labelled only "
+                         "\"Sí\" and \"No\" (\"Yes\" and \"No\" in English) with nothing added, so they answer "
+                         "with one tap; otherwise they type it. Then "
                          "end your turn. The PC reads their answer in the chat itself, and only their very next "
-                         "message counts. After a yes, call this same command again with exactly the same "
+                         "message counts, and only if it is that one word. After a yes, call this same command again with exactly the same "
                          "parameters: the yes works once and only for what you were refused. After a no, do not retry.",
     Decision.TIMEOUT: "the owner did not answer the approval request on the PC in time; ask them before you try again",
     Decision.OFF: "the owner has turned off this kind of action for Muse in the app on the PC "
@@ -370,6 +374,47 @@ class WindowsService(Service):
             self.on_status({"event": "status", "state": state, "muse_name": muse_name})
 
 
+def owner_restore(executor, activity: ActivityLog | None, name: object) -> dict:
+    """El dueño deshace un cambio desde Actividad: no se pregunta a nadie y queda anotado como suyo.
+
+    Devuelve lo que se le cuenta a la app: ``ok`` y, si no, ``code`` (el estado de
+    ``Backups.compare`` que lo impide, o ``failed`` con el ``detail`` técnico).
+    """
+    backups = getattr(executor, "backups", None)
+    if backups is None:
+        return {"ok": False, "code": "failed", "detail": "no backups"}
+    seen = backups.compare(name)
+    if seen["state"] not in file_backup.UNDOABLE:
+        return {"ok": False, "code": seen["state"], "path": seen.get("path", "")}
+    started = time.monotonic()
+    params = backups.resolved({"id": seen["id"]})
+    result = executor.run(file_backup.RESTORE, {"id": seen["id"]})
+    if activity is not None:
+        activity.record(file_backup.RESTORE, params, Decision.OWNER, result,
+                        int((time.monotonic() - started) * 1000))
+    if not result.get("ok"):
+        log.warning("the owner's restore failed")
+        return {"ok": False, "code": "failed", "path": seen["path"], "detail": str(result.get("error", ""))[:300]}
+    payload = result.get("payload") or {}
+    return {"ok": True, "path": seen["path"], "removed": bool(payload.get("removed")),
+            "backup": payload.get("backup", "")}
+
+
+def recovery_answer(executor, activity: ActivityLog | None, asked: dict) -> dict:
+    """Lo que se le contesta a la app cuando el dueño pide ver una copia (``backup_show``) o deshacer."""
+    restoring = asked.get("op") == "backup_restore"
+    try:
+        if restoring:
+            answer = {"event": "backup_restored", **owner_restore(executor, activity, asked.get("id"))}
+        else:
+            answer = {"event": "backup", **executor.backups.compare(asked.get("id"))}
+    except Exception:
+        log.exception("recovery request from the app failed")
+        answer = ({"event": "backup_restored", "ok": False, "code": "failed"} if restoring
+                  else {"event": "backup", "state": "unreadable"})
+    return {**answer, "asked": asked.get("id")}
+
+
 def permissions_path() -> Path:
     return config.state_dir().parent / "permissions.json"
 
@@ -456,7 +501,7 @@ async def watch_pc(service: WindowsService, watcher: watches.Watcher, allowed: C
                 await asyncio.to_thread(watcher.sent, watch)
                 log.info("pc notice %s (%s) sent to the Muse", watch["id"], watch.get("kind"))
                 if activity is not None:
-                    what = notice.get("what", "")
+                    what = notice.get("said") or notice.get("what", "")
                     note = watch.get("note", "")
                     activity.record("pc.notice", {"what": f"{what} - {note}" if note else what},
                                     Decision.AUTO, {"ok": True}, int((time.monotonic() - now) * 1000))
@@ -502,7 +547,7 @@ async def sense_pc(service: WindowsService, watching: senses.Senses, allowed: Ca
             log.info("pc senses: told the Muse about %s",
                      ", ".join(sorted({event["sense"] for event in notice["events"]})))
             if activity is not None:
-                activity.record("pc.notice", {"what": notice["what"]}, Decision.AUTO, {"ok": True},
+                activity.record("pc.notice", {"what": notice.get("said") or notice["what"]}, Decision.AUTO, {"ok": True},
                                 int((time.monotonic() - now) * 1000))
         except asyncio.CancelledError:
             raise
@@ -537,7 +582,7 @@ async def tell_update(service: WindowsService, update: app_update.AppUpdate, all
             await asyncio.to_thread(update.sent, notice)
             log.info("app update: told the Muse about %s", notice["version"])
             if activity is not None:
-                activity.record("pc.notice", {"what": notice["what"]}, Decision.AUTO, {"ok": True},
+                activity.record("pc.notice", {"what": notice.get("said") or notice["what"]}, Decision.AUTO, {"ok": True},
                                 int((time.monotonic() - started) * 1000))
         except asyncio.CancelledError:
             raise
@@ -580,13 +625,17 @@ def run(app: bool = False) -> int:
     may_notify = lambda: permissions.mode("pc.notice") != "deny" and not brake.active     # noqa: E731
     executor.may_notify = may_notify
     probes = watches.Probes(sessions_dir())
-    watcher = watches.Watcher(watches_dir(), probes, platform.node() or "PC")
+    # Lo que el PC le escribe a Muse sale en el chat: la frase para el dueño va en el idioma de la app.
+    spoken = lambda: notices.language(config.state_dir().parent)     # noqa: E731
+    executor.language = spoken
+    watcher = watches.Watcher(watches_dir(), probes, platform.node() or "PC", language=spoken)
     # Y lo que el dueño mandó vigilar siempre: Muse lo cuenta; solo actúa si el dueño lo encendió.
     watching = senses.Senses(senses_path(), lambda sense: permissions.mode("sense." + sense) == "allow",
                              pc_name=platform.node() or "PC",
-                             may_act=lambda: permissions.mode("sense.act") == "allow")
+                             may_act=lambda: permissions.mode("sense.act") == "allow", language=spoken)
     # Lo que la app cuente de su versión: Muse lo ve en la ayuda y avisa de una versión nueva.
-    update = app_update.AppUpdate(config.state_dir().parent / "app-update.json", platform.node() or "PC")
+    update = app_update.AppUpdate(config.state_dir().parent / "app-update.json", platform.node() or "PC",
+                                  language=spoken)
     listed = projects.Projects(config.state_dir().parent / "projects.json")
     # Mientras Muse trabaja, el PC no se suspende por inactividad; el dueño puede apagarlo.
     keeper = awake.Awake(
@@ -646,6 +695,11 @@ def run(app: bool = False) -> int:
                         if cut:
                             log.info("pause: %d running command(s) cut off", cut)
                     link.send(brake.snapshot(saved))
+                elif message.get("op") in ("backup_show", "backup_restore"):
+                    # Lo pide el dueño desde Actividad. En un hilo: comparar o copiar puede tardar.
+                    threading.Thread(
+                        target=lambda asked=message: link.send(recovery_answer(executor, service.activity, asked)),
+                        name="musewin-recovery", daemon=True).start()
                 elif message.get("op") == "cancel_watch":
                     watches.cancel(watches_dir(), message.get("id"))
                     link.send({"event": "watches", "watches": watcher.listing()})

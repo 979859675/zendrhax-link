@@ -29,6 +29,18 @@ import sys
 import time
 from ctypes import wintypes
 from pathlib import Path
+from typing import Callable
+
+try:
+    from musewin import notices
+except ModuleNotFoundError:
+    # muse-watch ejecuta este archivo suelto y aislado (``python -I``): su carpeta no está en la ruta
+    # de módulos, así que el que redacta los avisos se carga por su ruta, de al lado de este archivo.
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location("musewin_notices", Path(__file__).with_name("notices.py"))
+    notices = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(notices)
+Fact = notices.Fact
 
 MAX_WATCHES = 20
 MAX_NOTE_CHARS = 500
@@ -274,17 +286,21 @@ def happened(watch: dict, probes: Probes) -> str | None:
         if watch.get("repeat") and _CLOCK.match(target):
             hour, minute = (int(part) for part in target.split(":"))
             watch["due"] = _next_clock(hour, minute, now)
-        return f"it is time (set for {when})" + (
-            f"; this comes {_minutes(late)} late because the PC or the app was off" if late > 300 else "")
+        return Fact(f"it is time (set for {when})" + (
+            f"; this comes {_minutes(late)} late because the PC or the app was off" if late > 300 else ""),
+            "time", when=when, late=late)
     if kind == "session":
         how, result = probes.session(target)
         if how == "busy":
             return None
         if how == "ready":
-            return f"the command in session {target!r} finished" + (f": {result}" if result else "")
-        return f"what ran in session {target!r} ended" + (f" ({result})" if result else "")
+            return Fact(f"the command in session {target!r} finished" + (f": {result}" if result else ""),
+                        "session_done", target=target, result=result)
+        return Fact(f"what ran in session {target!r} ended" + (f" ({result})" if result else ""),
+                    "session_ended", target=target, result=result)
     if kind == "process":
-        return None if probes.running(target) else f"the program {target!r} is no longer running"
+        return None if probes.running(target) else Fact(
+            f"the program {target!r} is no longer running", "closed", target=target)
     if kind == "file":
         seen = probes.signature(target)
         if "base" not in state:
@@ -301,16 +317,17 @@ def happened(watch: dict, probes: Probes) -> str | None:
         base, state["base"] = state["base"], seen
         state.pop("seen", None)
         if seen is None:
-            return f"{target} was deleted"
+            return Fact(f"{target} was deleted", "file_deleted", target=target)
         if base is None:
-            return f"{target} appeared"
+            return Fact(f"{target} appeared", "file_appeared", target=target)
         if seen[0] == "dir" and base[0] == "dir":
             new = [name for name in seen[1] if name not in set(base[1])]
             if not new:
                 return None                 # solo se quitó algo: no es lo que se esperaba
             more = f" and {len(new) - 5} more" if len(new) > 5 else ""
-            return f"new in {target}: {', '.join(new[:5])}{more}"
-        return f"{target} changed"
+            return Fact(f"new in {target}: {', '.join(new[:5])}{more}", "file_new",
+                        target=target, names=new[:5], more=max(0, len(new) - 5))
+        return Fact(f"{target} changed", "file_changed", target=target)
     if kind == "battery":
         level = probes.battery()
         low = level is not None and level[0] and level[1] <= int(watch["amount"])
@@ -320,7 +337,7 @@ def happened(watch: dict, probes: Probes) -> str | None:
         if not state.get("armed", True):
             return None
         state["armed"] = False
-        return f"the battery is at {level[1]}% and the PC is not plugged in"
+        return Fact(f"the battery is at {level[1]}% and the PC is not plugged in", "battery", level=level[1])
     if kind == "disk":
         free = probes.free_gb(target)
         low = free is not None and free < float(watch["amount"])
@@ -330,7 +347,7 @@ def happened(watch: dict, probes: Probes) -> str | None:
         if not state.get("armed", True):
             return None
         state["armed"] = False
-        return f"drive {target}: has {free:.1f} GB free"
+        return Fact(f"drive {target}: has {free:.1f} GB free", "disk_free", target=target, free=round(free, 1))
     idle = probes.idle_s()
     wanted = float(watch["amount"]) * 60
     if kind == "away":
@@ -340,35 +357,35 @@ def happened(watch: dict, probes: Probes) -> str | None:
         if not state.get("armed", True):
             return None
         state["armed"] = False
-        return f"nobody has used the PC for {_minutes(idle)}"
+        return Fact(f"nobody has used the PC for {_minutes(idle)}", "away", idle=idle)
     if kind == "back":
         if idle >= wanted:
             state["away"] = max(float(state.get("away", 0)), idle)
             return None
         if idle < BACK_S and state.get("away"):
             away = state.pop("away")
-            return f"the owner is using the PC again after about {_minutes(away)} away"
+            return Fact(f"the owner is using the PC again after about {_minutes(away)} away", "back", away=away)
     return None
 
 
-def message(watch: dict, what: str, pc_name: str) -> str:
-    """El mensaje que recibe Muse. No lo escribió el dueño, y se le dice."""
-    lines = [f"Automatic message from the PC {pc_name!r}; the owner did not type it.",
-             f"You asked this PC to tell you (muse-watch {watch['id']}): {what}."]
-    if watch.get("note"):
-        lines.append(f"Your note: {watch['note']}")
-    if watch.get("repeat"):
-        lines.append(f"It keeps watching; `muse-watch cancel {watch['id']}` stops it.")
-    return "\n".join(lines)
+def message(watch: dict, what: str, pc_name: str, lang: str = notices.ENGLISH) -> str:
+    """Lo que sale al chat: una frase para el dueño y, entre corchetes, lo que es para Muse.
+
+    No lo escribió el dueño, y se le dice. Lleva la nota que el propio Muse dejó al pedir el aviso.
+    """
+    return notices.for_watch(lang, pc_name, notices.sentence(what, lang), watch["id"],
+                             str(watch.get("note") or ""), bool(watch.get("repeat")))
 
 
 class Watcher:
     """Mira los encargos y guarda los avisos hasta que salen. Lo usa el motor."""
 
-    def __init__(self, directory: Path, probes: Probes | None = None, pc_name: str = "PC") -> None:
+    def __init__(self, directory: Path, probes: Probes | None = None, pc_name: str = "PC",
+                 language: Callable[[], str] = lambda: notices.ENGLISH) -> None:
         self.directory = directory
         self.probes = probes or Probes()
         self.pc_name = pc_name
+        self.language = language
 
     def tick(self) -> list[dict]:
         """Una pasada. Devuelve los encargos con un aviso por salir, el más antiguo primero."""
@@ -390,7 +407,9 @@ class Watcher:
                     what = None
                 if what:
                     watch["fired"] = now
-                    watch["notice"] = {"at": now, "what": what, "text": message(watch, what, self.pc_name)}
+                    lang = self.language()
+                    watch["notice"] = {"at": now, "what": str(what), "said": notices.said(what, lang),
+                                       "text": message(watch, what, self.pc_name, lang)}
             if json.dumps(watch, sort_keys=True) != before:
                 with contextlib.suppress(OSError):
                     _write(self.directory, watch)

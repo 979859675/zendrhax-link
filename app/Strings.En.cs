@@ -392,6 +392,50 @@ internal static class Strings
             "The new language applies when the app restarts. Your PC disconnects from Muse for a few seconds " +
             "and any terminals Muse has open are closed.",
         ["Reiniciar ahora"] = "Restart now",
+        ["Ver qué cambió y deshacer"] = "See what changed and undo",
+        ["Lo deshiciste tú desde Actividad"] = "You undid it from Activity",
+        ["Quisiste deshacerlo desde Actividad, pero falló"] =
+            "You tried to undo it from Activity, but it failed",
+        ["Deshacer este cambio"] = "Undo this change",
+        ["No hay nada que deshacer"] = "Nothing to undo",
+        ["Deshacer"] = "Undo",
+        ["Quitar el archivo"] = "Remove the file",
+        ["Qué cambió"] = "What changed",
+        ["Copia guardada el {0}, justo antes de este cambio."] =
+            "Copy kept on {0}, right before this change.",
+        ["Rojo (−): como estaba en la copia y como volverá. Verde (+): como está ahora; se quitará."] =
+            "Red (−): how it was in the copy, and how it will be again. Green (+): how it is now; it will be removed.",
+        ["Y {0} líneas más que no caben aquí."] = "And {0} more lines that do not fit here.",
+        ["Se compara con el archivo tal como está ahora, con todo lo que cambió después. Antes de deshacer se guarda otra copia, así que podrás volver atrás desde aquí."] =
+            "It is compared with the file as it is now, including everything that changed afterwards. Another copy is kept before undoing, so you can go back from here.",
+        ["Este archivo no existía antes de ese cambio. Deshacer lo quita de su carpeta."] =
+            "This file did not exist before that change. Undoing removes it from its folder.",
+        ["Este archivo ya no existe. Deshacer lo devuelve como estaba en la copia."] =
+            "This file no longer exists. Undoing brings it back as it was in the copy.",
+        ["Líneas añadidas desde esa copia: {0}. Líneas quitadas: {1}. Deshacer lo deja como estaba."] =
+            "Lines added since that copy: {0}. Lines removed: {1}. Undoing puts it back as it was.",
+        ["El archivo cambió, pero es demasiado grande para enseñarlo línea a línea (antes {0}, ahora {1}). Deshacer lo deja como estaba."] =
+            "The file changed, but it is too big to show line by line (before {0}, now {1}). Undoing puts it back as it was.",
+        ["El archivo cambió, pero no es texto que se pueda enseñar línea a línea (antes {0}, ahora {1}). Deshacer lo deja como estaba."] =
+            "The file changed, but it is not text that can be shown line by line (before {0}, now {1}). Undoing puts it back as it was.",
+        ["El archivo ya está igual que en esa copia."] = "The file is already the same as in that copy.",
+        ["Ese archivo no existía antes de ese cambio, y ahora tampoco."] =
+            "That file did not exist before that change, and it does not exist now either.",
+        ["Ahora hay una carpeta con ese nombre, así que el archivo no se puede devolver."] =
+            "There is a folder with that name now, so the file cannot be put back.",
+        ["No se pudo leer el archivo o su copia. Puede que otro programa lo tenga abierto."] =
+            "The file or its copy could not be read. Another program may have it open.",
+        ["Esa copia ya no se guarda. Las copias se borran a los 14 días, o antes si entre todas pasan de 1 GB."] =
+            "That copy is no longer kept. Copies are deleted after 14 days, or sooner if together they go over 1 GB.",
+        ["Esa copia ya no se guarda."] = "That copy is no longer kept.",
+        ["Hecho: se quitó {0}."] = "Done: {0} was removed.",
+        ["Hecho: {0} vuelve a estar como antes."] = "Done: {0} is back as it was.",
+        ["No se pudo deshacer; el archivo no se ha tocado. Puede que otro programa lo tenga abierto."] =
+            "It could not be undone; the file was not touched. Another program may have it open.",
+        ["{0} bytes"] = "{0} bytes",
+        ["{0:N0} KB"] = "{0:N0} KB",
+        ["{0:N1} MB"] = "{0:N1} MB",
+        ["— Línea {0} —"] = "— Line {0} —",
         ["Más tarde"] = "Later",
         ["Conexión con Muse"] = "Connection to Muse",
         ["Este PC"] = "This PC",

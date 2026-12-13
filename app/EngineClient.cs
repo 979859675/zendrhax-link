@@ -56,7 +56,7 @@ public sealed class ActivityEntry
 
     public string TimeText => DateTimeOffset.TryParse(Time, out var when) ? Loc.DayAndTime(when) : Time;
 
-    public bool Allowed => Decision is "allow" or "always" or "rule" or "auto" or "allow_chat";
+    public bool Allowed => Decision is "allow" or "always" or "rule" or "auto" or "allow_chat" or "owner";
 
     private DateTimeOffset? _when;
     private bool _whenRead;
@@ -109,6 +109,7 @@ public sealed class ActivityEntry
         "allow_chat" => Loc.T("Lo permitiste desde el chat"),
         "off" => Loc.T("Desactivado en Permisos"),
         "paused" => Loc.T("Muse estaba en pausa"),
+        "owner" => Ok ? Loc.T("Lo deshiciste tú desde Actividad") : Loc.T("Quisiste deshacerlo desde Actividad, pero falló"),
         _ when !Ok => Loc.T("Permitido, pero falló"),
         "always" => Loc.T("Permitido siempre"),
         "rule" => Loc.T("Permitido (ya lo habías aceptado)"),
@@ -185,6 +186,7 @@ public sealed class ActivityEntry
     public string Backup { get; init; } = "";
     public string BackupText => Loc.T("Copia de recuperación · {0}", Backup);
     public bool HasBackup => Backup.Length > 0;
+    public string UndoLabel => Loc.T("Ver qué cambió y deshacer");
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
 
     public static ActivityEntry? Parse(JsonElement entry)
@@ -208,6 +210,20 @@ public sealed class ActivityEntry
     internal static string Text(JsonElement parent, string name) =>
         parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 }
+
+/// <summary>Una copia de recuperación frente al archivo de ahora, como la ve el motor (<c>Backups.compare</c>).</summary>
+/// <param name="Asked">El identificador por el que se preguntó.</param>
+/// <param name="State">missing, gone, folder, already, same, unreadable, created, deleted o changed.</param>
+/// <param name="Kind">En changed: text (con <paramref name="Diff"/>), binary o big.</param>
+public sealed record BackupComparison(
+    string Asked, string State, string Kind, string Path, string Time, IReadOnlyList<string> Diff,
+    int More, int Added, int Removed, long SizeBefore, long SizeNow)
+{
+    public bool CanUndo => State is "created" or "deleted" or "changed";
+}
+
+/// <summary>Cómo acabó un deshacer pedido por el dueño.</summary>
+public sealed record BackupRestoreResult(string Asked, bool Ok, string Code, string Path, bool Removed);
 
 /// <summary>Una regla de "permitir siempre" guardada por el motor.</summary>
 public sealed class AllowRule
@@ -472,6 +488,18 @@ public sealed class EngineClient
 
     /// <summary>Pone o quita la pausa general. El cambio vale cuando el motor lo confirma.</summary>
     public void SetPaused(bool paused) => Send(new { op = "set_pause", paused });
+
+    /// <summary>La respuesta a <see cref="CompareBackup"/>.</summary>
+    public event Action<BackupComparison>? BackupCompared;
+
+    /// <summary>La respuesta a <see cref="RestoreBackup"/>.</summary>
+    public event Action<BackupRestoreResult>? BackupRestored;
+
+    /// <summary>Pide al motor qué cambiaría al volver a una copia. No cambia nada.</summary>
+    public void CompareBackup(string id) => Send(new { op = "backup_show", id });
+
+    /// <summary>El dueño deshace un cambio: el archivo vuelve a como estaba en esa copia.</summary>
+    public void RestoreBackup(string id) => Send(new { op = "backup_restore", id });
 
     public string StatusText => Paused ? Loc.T("En pausa") + " · " + LinkText : LinkText;
 
@@ -818,6 +846,27 @@ public sealed class EngineClient
                     SessionScreenArrived?.Invoke(new SessionScreen(
                         ActivityEntry.Text(message, "name"), Flag(message, "gone"), Flag(message, "open"),
                         Flag(message, "terminal"), lines, (long)Number(message, "seq")));
+                    break;
+                case "backup":
+                    var diff = new List<string>();
+                    if (message.TryGetProperty("diff", out var diffLines) && diffLines.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var changed in diffLines.EnumerateArray())
+                        {
+                            diff.Add(changed.ValueKind == JsonValueKind.String ? changed.GetString() ?? "" : "");
+                        }
+                    }
+                    BackupCompared?.Invoke(new BackupComparison(
+                        ActivityEntry.Text(message, "asked"), ActivityEntry.Text(message, "state"),
+                        ActivityEntry.Text(message, "kind"), ActivityEntry.Text(message, "path"),
+                        ActivityEntry.Text(message, "time"), diff, (int)Number(message, "more"),
+                        (int)Number(message, "added"), (int)Number(message, "removed"),
+                        (long)Number(message, "size_before"), (long)Number(message, "size_now")));
+                    break;
+                case "backup_restored":
+                    BackupRestored?.Invoke(new BackupRestoreResult(
+                        ActivityEntry.Text(message, "asked"), Flag(message, "ok"), ActivityEntry.Text(message, "code"),
+                        ActivityEntry.Text(message, "path"), Flag(message, "removed")));
                     break;
                 case "pause":
                     Paused = Flag(message, "paused");

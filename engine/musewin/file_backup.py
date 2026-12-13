@@ -19,6 +19,8 @@ pasan de 1 GiB, se borran las más antiguas.
 
 from __future__ import annotations
 
+import codecs
+import difflib
 import json
 import logging
 import os
@@ -40,6 +42,13 @@ MAX_FILE_BYTES = 100 * 1024 ** 2
 DEFAULT_LISTED = 20
 MAX_LISTED = 100
 INDEX = "index.jsonl"
+
+# Lo que el dueño ve al comparar una copia con el archivo de ahora (``Backups.compare``).
+COMPARE_MAX_BYTES = 1024 ** 2       # más grande que esto no se compara línea a línea
+COMPARE_MAX_LINES = 400             # líneas de diferencia que se enseñan
+COMPARE_LINE_CHARS = 240
+# Con estos estados hay algo que deshacer.
+UNDOABLE = ("created", "deleted", "changed")
 
 LIST_SPEC = {
     "description": (
@@ -291,6 +300,60 @@ class Backups:
                     "Changes made with system.run are not here.",
         }
 
+    def compare(self, name: object) -> dict:
+        """Para el dueño, desde Actividad: qué pasaría al volver a esta copia. No cambia nada.
+
+        ``state`` dice el caso: ``missing`` (no hay tal copia), ``gone`` (su archivo ya no está),
+        ``folder`` (ahora hay una carpeta con ese nombre), ``already`` (era un archivo nuevo y ya
+        no existe), ``same`` (el archivo está igual que en la copia), ``created`` (Muse lo creó:
+        deshacer lo quita), ``deleted`` (ya no existe: deshacer lo devuelve) o ``changed``. En
+        ``changed``, ``kind`` es ``text`` con las líneas de ``diff`` (``-`` como estaba en la
+        copia, ``+`` como está ahora), o ``binary`` / ``big`` si no se puede enseñar.
+        """
+        with self._lock:
+            entry = self.find(name)
+            if entry is None:
+                return {"state": "missing"}
+            path = entry["path"]
+            seen = {"id": entry["id"], "path": path, "time": entry.get("time", ""),
+                    "before": entry.get("command", ""), "new": bool(entry["new"])}
+            try:
+                if os.path.isdir(path):
+                    return {**seen, "state": "folder"}
+                exists = os.path.isfile(path)
+                if exists:
+                    seen["size_now"] = os.path.getsize(path)
+                if entry["new"]:
+                    return {**seen, "state": "created" if exists else "already"}
+                copy = self.folder / str(entry.get("copy"))
+                if not copy.is_file():
+                    return {**seen, "state": "gone"}
+                seen["size_before"] = copy.stat().st_size
+                if not exists:
+                    return {**seen, "state": "deleted"}
+                if seen["size_before"] > COMPARE_MAX_BYTES or seen["size_now"] > COMPARE_MAX_BYTES:
+                    same = seen["size_before"] == seen["size_now"] and _same_bytes(copy, Path(path))
+                    return {**seen, "state": "same"} if same else {**seen, "state": "changed", "kind": "big"}
+                before, now = copy.read_bytes(), Path(path).read_bytes()
+            except OSError as exc:
+                log.warning("backup compare failed: %s", type(exc).__name__)
+                return {**seen, "state": "unreadable"}
+        if before == now:
+            return {**seen, "state": "same"}
+        old, new = _as_text(before), _as_text(now)
+        if old is None or new is None:
+            return {**seen, "state": "changed", "kind": "binary"}
+        lines = [line.rstrip("\r\n") for line in difflib.unified_diff(
+            old.splitlines(), new.splitlines(), lineterm="", n=2)][2:]      # sin la cabecera de archivos
+        if not lines:       # solo cambian los finales de línea o la codificación
+            return {**seen, "state": "changed", "kind": "binary"}
+        shown = [line if len(line) <= COMPARE_LINE_CHARS else line[:COMPARE_LINE_CHARS] + "…"
+                 for line in lines[:COMPARE_MAX_LINES]]
+        return {**seen, "state": "changed", "kind": "text", "diff": shown,
+                "more": max(0, len(lines) - COMPARE_MAX_LINES),
+                "added": sum(1 for line in lines if line.startswith("+")),
+                "removed": sum(1 for line in lines if line.startswith("-"))}
+
     def restore(self, params: dict) -> dict:
         """``file.restore``: deja el archivo como en la copia, guardando antes lo que hay."""
         problem = self.objection(params)
@@ -334,3 +397,30 @@ class Backups:
                     os.unlink(temporary)
             return {"path": path, "size": os.path.getsize(path), "as_of": entry.get("time", ""),
                     **({"backup": current["id"]} if current else {})}
+
+
+def _same_bytes(one: Path, other: Path) -> bool:
+    with one.open("rb") as a, other.open("rb") as b:
+        while True:
+            left, right = a.read(1024 * 1024), b.read(1024 * 1024)
+            if left != right:
+                return False
+            if not left:
+                return True
+
+
+def _as_text(data: bytes) -> str | None:
+    """El texto de un archivo, o None si no parece texto."""
+    for mark, encoding in ((codecs.BOM_UTF8, "utf-8-sig"), (codecs.BOM_UTF16_LE, "utf-16"),
+                           (codecs.BOM_UTF16_BE, "utf-16")):
+        if data.startswith(mark):
+            try:
+                return data.decode(encoding)
+            except UnicodeDecodeError:
+                return None
+    if b"\x00" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None

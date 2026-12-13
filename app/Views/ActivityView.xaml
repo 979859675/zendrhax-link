@@ -11,6 +11,7 @@
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Text="Las últimas 2.000 acciones de Muse en este PC, de la más reciente a la más antigua."
                        TextWrapping="Wrap" />
+            <InfoBar x:Name="UndoNotice" IsClosable="True" IsOpen="False" />
             <AutoSuggestBox x:Name="SearchBox"
                             AutomationProperties.Name="Buscar en la actividad"
                             PlaceholderText="Buscar en la actividad"
@@ -122,8 +123,19 @@
                                     <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                Style="{StaticResource CaptionTextBlockStyle}"
                                                Text="{x:Bind Outcome}" />
-                                    <TextBlock Text="{x:Bind BackupText}" Visibility="{x:Bind HasBackup}"
-                                               IsTextSelectionEnabled="True" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    <StackPanel Orientation="Horizontal"
+                                                Spacing="10"
+                                                Visibility="{x:Bind HasBackup}">
+                                        <TextBlock VerticalAlignment="Center"
+                                                   IsTextSelectionEnabled="True"
+                                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Text="{x:Bind BackupText}" />
+                                        <HyperlinkButton Padding="6,2,6,2"
+                                                         Click="OnUndo"
+                                                         Content="{x:Bind UndoLabel}"
+                                                         FontSize="12"
+                                                         Tag="{x:Bind}" />
+                                    </StackPanel>
                                 </StackPanel>
                             </Grid>
                         </Border>

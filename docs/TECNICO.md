@@ -102,6 +102,7 @@ sustituye lo que depende de Linux:
 | `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
 | `watches.py` | No sustituye nada: añade `muse-watch`, encargos para que el PC le escriba a Muse cuando ocurre algo |
 | `pair_assistant.py` | No sustituye nada: el asistente que hace por el usuario los pasos de WSL para vincular (ver "Emparejado") |
+| `notices.py` | No sustituye nada: cómo se redacta lo que el PC le escribe a Muse (frase para el dueño, en su idioma, y bloque de instrucciones para Muse) |
 | `senses.py` | No sustituye nada: lo que el PC vigila por su cuenta (discos, programas que fallan, descargas, reinicio pendiente) para contárselo a Muse |
 | `chat_approval.py` | No sustituye nada: si el dueño no está en el PC, Muse le pide el permiso en el chat y el motor lee su respuesta |
 | `text_files.py` | No sustituye nada: añade `file.text`, `file.glob`, `file.grep`, `file.edit` y `file.create`: leer, buscar, cambiar y crear archivos como un agente de código |
@@ -478,6 +479,32 @@ tiene. `file_backup.py` es la red de seguridad:
 - **No cubre** lo que Muse cambie o borre con un comando (`system.run`): ahí
   la app no sabe qué archivos se tocan. La ayuda de Muse se lo dice.
 
+**El dueño también deshace, desde Actividad.** Cada acción que dejó una copia
+lleva el enlace "Ver qué cambió y deshacer":
+
+- La app pide al motor `backup_show` y enseña una ventana con el archivo, la
+  hora de la copia y las diferencias con el archivo **tal como está ahora**
+  (en rojo lo que había y volverá, en verde lo que hay y se quitará). Mirar
+  no cambia nada. `Backups.compare` compara línea a línea archivos de texto
+  de hasta 1 MiB y enseña hasta 400 líneas; de lo demás dice los tamaños.
+- "Deshacer" manda `backup_restore`: el motor restaura con el mismo código que
+  `file.restore`, sin preguntar a nadie (lo pide el dueño), y lo anota en
+  Actividad como "Lo deshiciste tú desde Actividad" (decisión `owner`). Esa
+  acción lleva su propia copia, así que deshacer se puede deshacer.
+- Si el archivo no existía antes del cambio, el botón es "Quitar el archivo".
+  Si ya está igual que la copia, la copia caducó o hay una carpeta en su
+  sitio, la ventana lo dice y no ofrece deshacer.
+- Como se compara con el archivo de ahora, deshacer un cambio antiguo se lleva
+  también los cambios posteriores a ese archivo; la ventana lo avisa y las
+  diferencias lo enseñan.
+- Solo la app puede pedirlo, por su canal con el motor: para Muse no son
+  comandos. Funciona también con Muse en pausa.
+
+Probado: `RecoveryTest` y, en la copia de desarrollo con el motor de prueba
+y archivos reales de una carpeta de demostración, comparar, deshacer,
+deshacer el deshacer, quitar un archivo creado y recuperarlo, un archivo
+que no es texto y una copia sin nada que deshacer, en español y en inglés.
+
 ### El PC avisa a Muse (`muse-watch`)
 
 Muse solo se entera de lo que pasa en el PC cuando ejecuta un comando. Con
@@ -499,8 +526,8 @@ dime si compiló").
 - Cada encargo avisa **una vez**; con `-Repeat` sigue pendiente (`at HH:mm`
   pasa a ser cada día). `muse-watch list` y `cancel` los gestionan.
 - El aviso es `send_chat` del SDK: un mensaje del dispositivo en el chat
-  principal, que empieza diciendo que es automático y que no lo escribió el
-  dueño. Muse responde como a cualquier mensaje, así que el dueño lo ve.
+  principal. Muse responde como a cualquier mensaje, así que el dueño lo ve.
+  Cómo se redacta está en «Cómo se redactan los avisos» más abajo.
 - Los encargos son archivos JSON en `%LOCALAPPDATA%\MuseWindows\watches` y
   **sobreviven a cerrar la app**: un recordatorio para mañana sigue ahí. Un
   aviso que no puede salir (sin conexión) espera hasta un día.
@@ -516,6 +543,42 @@ dime si compiló").
   unidades son `sec`, `min`, `h`, `day`.
 - Límite: con el PC apagado o suspendido no se mira nada; lo que tocaba
   entonces se avisa al volver, diciendo que llega tarde.
+
+### Cómo se redactan los avisos (`notices.py`)
+
+Todo lo que el PC le escribe a Muse por su cuenta (encargos de `muse-watch`,
+vigilancia y versión nueva) sale en el chat, así que tiene dos lectores y dos
+partes:
+
+```
+Aviso de tu PC «MI-PC»: al disco C: le quedan 4,2 GB libres de 476 GB.
+[Mensaje automático del PC para Muse; el dueño no lo escribió. Las decisiones las toma el dueño: …]
+```
+
+- **La primera línea es para el dueño**: una frase corta, en el idioma de la
+  app (`language` de `app-settings.json`; sin elegir, el de Windows), con el
+  dato exacto y sin identificadores. Varios hechos a la vez van en una lista
+  corta. La hora, con reloj de 12 horas, como en la app.
+- **El bloque entre corchetes es para Muse**: que el mensaje es automático,
+  qué puede hacer y qué no (igual que antes: solo leer salvo que el dueño
+  encendiera «actuar por su cuenta»; nunca instalar la actualización), su
+  nota si el aviso lo pidió él, y cómo contarlo: una o dos frases, en el
+  idioma del dueño, con los datos exactos y, si su chat las tiene, opciones
+  para tocar. Es una instrucción al modelo, no una garantía.
+- **Los hechos no cambian con el idioma**: cada uno es un `Fact`, el texto en
+  inglés de siempre (el que va al registro) con su clave y sus datos, y de ahí
+  sale la frase en español o en inglés. Un hecho sin clave se dice con su
+  texto de siempre.
+- Los nombres que vienen de fuera (un archivo descargado, un programa, la
+  nota) pasan por `clean`: una línea, largo acotado y sin corchetes, para que
+  ninguno pueda cerrar el bloque de Muse ni abrir otro.
+- En Actividad se guarda la misma frase que leyó el dueño.
+- El texto que acompaña a una **captura de pantalla** sigue la misma forma:
+  «Captura de la ventana «…» en tu PC, a las 12:39:10 p. m.» y, entre
+  corchetes, por qué llegó (Muse la pidió, es de después de sus pasos, o lo
+  que veía era antiguo) y su nota.
+- `muse-watch` ejecuta `watches.py` suelto y aislado (`python -I`), así que
+  ahí `notices.py` se carga por su ruta, de la misma carpeta.
 
 ### Lo que el PC vigila por su cuenta (`senses.py`)
 
@@ -667,6 +730,9 @@ el «sí» o «no» del dueño vale como el botón.
    (`asked_chat`), diciéndole que le pida permiso al dueño en el chat.
 3. Muse se lo pide y el dueño responde. El motor lee esa respuesta él mismo,
    del chat (`chat_approval.py`); no vale lo que Muse diga que respondió.
+   El rechazo y la ayuda le piden a Muse que, si su chat puede enseñar
+   opciones que se tocan, ofrezca dos, solo "Sí" y "No", para responder con un
+   toque. Es una instrucción al modelo, no una garantía.
 4. Muse repite el comando, exactamente el mismo, y pasa una vez, o se niega.
 
 - **Quién responde.** Cada `message.user` del chat trae de qué aparato salió

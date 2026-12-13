@@ -22,7 +22,8 @@ herramientas de tu PC.
 - Ejecutar comandos y mantener terminales abiertas entre mensajes, también
   como administrador si lo activas.
 - Leer, buscar, crear y editar archivos como un agente de código, con copia
-  de cada archivo antes de cambiarlo y forma de deshacer.
+  de cada archivo antes de cambiarlo. En Actividad ves qué cambió y lo
+  deshaces tú con un clic.
 - Ver la pantalla, como foto o como texto, y usar el ratón y el teclado.
 - Saber cuáles son tus carpetas de trabajo (Proyectos), para que no tengas
   que pegar rutas en el chat.

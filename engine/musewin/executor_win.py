@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
-from musewin import desktop_input, elevated, file_backup, long_output, pc_help, presence, screen, screen_text, text_files
+from musewin import desktop_input, elevated, file_backup, long_output, notices, pc_help, presence, screen, screen_text, text_files
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -366,6 +366,8 @@ class WindowsExecutor(base.Executor):
         self.may_read_screen = None
         # ¿Puede Muse recibir fotos de la pantalla sin preguntar? Lo pone el servicio.
         self.may_send_screen = None
+        # Lo pone el servicio: el idioma de la app, para la línea de las capturas que el dueño ve en el chat.
+        self.language = None
         # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
         self.may_notify = None
         # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
@@ -622,9 +624,7 @@ class WindowsExecutor(base.Executor):
         desktop_input.remember(shot)        # las próximas coordenadas de Muse son de esta foto
         note = params.get("note")
         note = " ".join(note.split())[:500] if isinstance(note, str) else ""
-        message = (f"Screenshot of {shot.what} on the owner's Windows PC, taken at "
-                   f"{time.strftime('%H:%M:%S')} because you asked for it with screen.capture."
-                   + (f" Your note: {note}" if note else ""))
+        message = notices.for_shot(self._spoken(), shot.what, note)
         try:
             sent = self._send_shot(shot, message, params.get("session_id"), SEND_IMAGE_WAIT_S)
         except Exception as exc:
@@ -651,7 +651,10 @@ class WindowsExecutor(base.Executor):
             sending.add_done_callback(_log_late_image)
             return False
 
-    def _picture_after(self, title: str, params: dict, why: str = "right after your screen.input steps") -> dict | None:
+    def _spoken(self) -> str:
+        return self.language() if self.language is not None else notices.ENGLISH
+
+    def _picture_after(self, title: str, params: dict, reason: str = "after") -> dict | None:
         """La ventana que no se deja leer, en foto y sin que Muse la pida: un viaje menos por cada paso.
 
         Solo si el dueño deja a Muse ver la pantalla sin preguntar; None si no se mandó nada.
@@ -666,9 +669,7 @@ class WindowsExecutor(base.Executor):
                     raise
                 shot = self._capture(None, None)        # la ventana no se dejó: la pantalla entera
             desktop_input.remember(shot)                # las próximas coordenadas de Muse son de esta foto
-            message = (f"Screenshot of {shot.what} on the owner's Windows PC, taken at {time.strftime('%H:%M:%S')} "
-                       f"{why}. That window cannot be read as text, so the PC sent "
-                       "this by itself: you did not need to ask for it.")
+            message = notices.for_shot(self._spoken(), shot.what, reason=reason)
             sent = self._send_shot(shot, message, params.get("session_id"), PICTURE_AFTER_WAIT_S)
         except Exception as exc:
             log.info("screen.input: no picture afterwards: %s", type(exc).__name__)
@@ -699,7 +700,7 @@ class WindowsExecutor(base.Executor):
                 return (nothing + "Here is the window read again just now. Its numbers replace the earlier ones: "
                         "send your steps again using them.\n" + screen_text.render(reading, limit=STALE_SHOWN))
         picture = self._picture_after(reading.title if reading is not None else "", params,
-                                      "because what you last saw was too old to click on")
+                                      "stale")
         if picture is not None:
             return (nothing + "A picture of the window as it is now "
                     + ("was sent" if picture["picture"]["sent"] else "is on its way")

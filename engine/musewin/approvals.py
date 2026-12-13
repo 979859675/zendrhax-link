@@ -53,10 +53,12 @@ class Decision(enum.Enum):
     DENY_CHAT = "deny_chat"     # ... o «no»
     ASKED_CHAT = "asked_chat"   # no se ejecuta aún: la pregunta está en el chat, esperando al dueño
     PAUSED = "paused"           # el dueño tiene la app en pausa (``pause``): no se ejecuta nada
+    OWNER = "owner"             # lo hizo el propio dueño desde la app (deshacer un cambio)
 
     @property
     def allowed(self) -> bool:
-        return self in (Decision.ALLOW, Decision.ALLOW_ALWAYS, Decision.RULE, Decision.AUTO, Decision.ALLOW_CHAT)
+        return self in (Decision.ALLOW, Decision.ALLOW_ALWAYS, Decision.RULE, Decision.AUTO, Decision.ALLOW_CHAT,
+                        Decision.OWNER)
 
 
 @dataclass(frozen=True)

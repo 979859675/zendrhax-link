@@ -16,6 +16,10 @@ Del motor a la app:
 - ``{"event": "permissions", "permissions": {comando: "ask" | "allow" | "deny"}}``
 - ``{"event": "pause", "paused": bool, "since": hora | "", "saved": bool}``: la pausa general
   (``pause.py``); al arrancar y cada vez que el dueño la cambia.
+- ``{"event": "backup", "asked": id, "state", "kind", "path", "time", "diff": [...], "more", "added",
+  "removed", "size_before", "size_now"}``: una copia frente al archivo de ahora
+  (``Backups.compare``). ``{"event": "backup_restored", "asked": id, "ok", "code", "path",
+  "removed"}``: cómo acabó el deshacer del dueño.
 - ``{"event": "setup", "has_token", "paired", "node_id", "ble_name", "advertised_name"}``:
   qué falta para que el PC esté listo; al arrancar y cuando cambia.
 - ``{"event": "token", "ok", "problem"}``: resultado de guardar el token SDK.
@@ -30,6 +34,8 @@ De la app al motor:
 - ``{"op": "forget_rule", "rule": {...}}``
 - ``{"op": "set_permission", "command": ..., "mode": "ask" | "allow" | "deny"}``
 - ``{"op": "set_pause", "paused": bool}``: pone o quita la pausa general.
+- ``{"op": "backup_show", "id": ...}``: qué cambiaría al volver a esa copia; no cambia nada.
+  ``{"op": "backup_restore", "id": ...}``: el dueño deshace ese cambio desde Actividad.
 - ``{"op": "set_token", "token": ...}``: guarda el token SDK. Nunca se registra.
 - ``{"op": "unpair"}``: olvida el emparejado de este PC.
 - ``{"op": "setup_state"}``: pide otra vez el evento ``setup`` (tras vincular fuera de la app).

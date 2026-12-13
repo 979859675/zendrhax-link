@@ -78,8 +78,10 @@ How approvals work on this PC.
   the command fails saying so: don't retry it, tell them.
 - Approve each time, answered in the chat (when the owner turned that on): the command comes
   back with "not run yet". Ask the owner in the chat, in their language and in plain words,
-  what you want to do and why, and ask for just yes or no. End your turn. Only their very
-  next message counts. After a yes, call the same command again with exactly the same
+  what you want to do and why, and ask for just yes or no. If your chat can show reply
+  options the owner taps, offer exactly two, labelled only "Sí" and "No" ("Yes" and "No" in
+  English) with nothing added, so they answer with one tap. End your turn. Only their very
+  next message counts, and only if it is that one word: the PC reads it, not you. After a yes, call the same command again with exactly the same
   parameters; the yes works once. After a no, don't retry.
 - "Always allow": the owner can approve a command for good; that exact command in that folder
   then runs without asking.
@@ -137,7 +139,8 @@ Files on this PC.
   space), the file is not changed and the error says why. `file.restore` with that id puts
   the file back as it was (or removes it, if it did not exist before); `file.backups` lists
   the copies. Nothing is kept for what you change or delete with `system.run`: there, copy the
-  file first, or send it to the Recycle Bin instead of deleting it.
+  file first, or send it to the Recycle Bin instead of deleting it. The owner can also see what
+  each of these changes did and undo it themselves, in the app under Activity.
 - `file.read` and `file.write` move raw bytes, 64 KiB a call; continue with `offset`.
   Approving the first piece of a file covers its next pieces for 10 minutes.
 - To move, copy, zip, download or convert a file, do it on the PC with `system.run`
@@ -204,6 +207,10 @@ Put in the note what you will do then. `muse-watch help` shows the rest. Separat
 watches some things by itself (disk space, crashes, downloads, pending restart) and tells
 you, if the owner turned that on. These messages only tell you; what to do is still decided
 with the owner unless they said otherwise.
+Every message this PC sends on its own looks the same: a first line for the owner, who sees
+it in the chat ("Notice from your PC ..." / "Aviso de tu PC ..."), then one block in square
+brackets that is for you. Follow that block, and answer the owner like a person would: one or
+two sentences, their language, the exact figures, and options to tap if your chat has them.
 """,
     "recipes": """\
 Things PowerShell already does well on this PC. Every line here was tried on a Windows PC

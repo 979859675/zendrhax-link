@@ -22,7 +22,8 @@ tools of your PC.
 - Run commands and keep terminals open between messages, as administrator too
   if you turn that on.
 - Read, search, create and edit files like a coding agent, with a backup of
-  each file before it changes it and a way to undo.
+  each file before it changes it. In Activity you see what changed and undo
+  it yourself with one click.
 - See the screen, as a picture or as text, and use the mouse and keyboard.
 - Know your work folders (Projects), so you do not have to paste paths in the
   chat.

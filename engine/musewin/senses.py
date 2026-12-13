@@ -36,6 +36,9 @@ import winreg
 from pathlib import Path
 from typing import Callable
 
+from musewin import notices
+from musewin.notices import Fact
+
 SENSES = ("disk", "crash", "downloads", "restart")
 EVERY_S = {"disk": 60, "crash": 300, "downloads": 20, "restart": 1800}
 POLL_S = 5.0
@@ -150,9 +153,10 @@ class Senses:
     """Mira lo que el dueño encendió y junta lo que hay que contarle a Muse. Lo usa el motor."""
 
     def __init__(self, path: Path, enabled: Callable[[str], bool], probes: Probes | None = None,
-                 pc_name: str = "PC", may_act: Callable[[], bool] = lambda: False) -> None:
+                 pc_name: str = "PC", may_act: Callable[[], bool] = lambda: False,
+                 language: Callable[[], str] = lambda: notices.ENGLISH) -> None:
         self.path, self.enabled, self.probes = path, enabled, probes or Probes()
-        self.pc_name, self.may_act = pc_name, may_act
+        self.pc_name, self.may_act, self.language = pc_name, may_act, language
         self._state: dict | None = None
         self._looked: dict[str, float] = {}
         self._sizes: dict[str, int] = {}        # descargas vistas en la pasada anterior, para saber si ya no crecen
@@ -188,7 +192,8 @@ class Senses:
                 armed.pop(letter, None)
             elif free < limit and armed.get(letter, True):
                 armed[letter] = False
-                events.append(f"drive {letter}: is almost full: {free:.1f} GB free of {total:.0f} GB")
+                events.append(Fact(f"drive {letter}: is almost full: {free:.1f} GB free of {total:.0f} GB",
+                                   "disk_low", letter=letter, free=round(free, 1), total=round(total)))
         return events
 
     def _crash(self, state: dict, now: float) -> list[str]:
@@ -202,7 +207,8 @@ class Senses:
         for record, program, what in crashes:
             if record > last:
                 counts[(program, what)] = counts.get((program, what), 0) + 1
-        return [f"the program {program!r} {what}" + (f" {count} times" if count > 1 else "")
+        return [Fact(f"the program {program!r} {what}" + (f" {count} times" if count > 1 else ""),
+                     "crashed" if what == "crashed" else "hung", program=program, count=count)
                 for (program, what), count in sorted(counts.items())]
 
     def _downloads(self, state: dict, now: float) -> list[str]:
@@ -220,7 +226,8 @@ class Senses:
             if before.get(name) != size or now - changed < SETTLE_S:
                 continue                    # todavía se está escribiendo
             told[name] = created
-            events.append(f"a new file finished downloading: {name!r} ({_size(size)})")
+            events.append(Fact(f"a new file finished downloading: {name!r} ({_size(size)})",
+                               "downloaded", name=name, size=size))
         while len(told) > MAX_TOLD:
             oldest = min(told, key=told.get)
             state["since"] = max(state["since"], told.pop(oldest))
@@ -234,7 +241,7 @@ class Senses:
         if state.get("told"):
             return []
         state["told"] = True
-        return [f"the PC needs a restart to finish an update ({who} asks for it)"]
+        return [Fact(f"the PC needs a restart to finish an update ({who} asks for it)", "restart", who=who)]
 
     # ------------------------------------------------------------ lo que usa el motor
 
@@ -256,7 +263,10 @@ class Senses:
                 events = getattr(self, "_" + sense)(state.setdefault(sense, {}), now)
             except (OSError, ValueError, subprocess.SubprocessError):
                 events = []
-            state["pending"] += [{"at": now, "sense": sense, "what": what} for what in events]
+            # Con su clave y sus datos, para poder decirlo en el idioma del dueño cuando salga.
+            state["pending"] += [{"at": now, "sense": sense, "what": str(what),
+                                  **({"key": what.key, "args": what.args} if isinstance(what, Fact) else {})}
+                                 for what in events]
         extra = len(state["pending"]) - MAX_PENDING
         if extra > 0:
             state["more"] = state.get("more", 0) + extra
@@ -266,8 +276,11 @@ class Senses:
         pending = state["pending"]
         if not pending or now - pending[0]["at"] < GATHER_S or now - state.get("sent_at", 0) < MIN_GAP_S:
             return None
+        lang = self.language()
         return {"events": list(pending), "more": state.get("more", 0),
                 "what": "; ".join(event["what"] for event in pending),
+                "said": "; ".join(notices.said(event["what"], lang, event.get("key"), event.get("args"))
+                                  for event in pending),
                 "text": self.message(pending, state.get("more", 0))}
 
     def sent(self, notice: dict) -> None:
@@ -280,17 +293,9 @@ class Senses:
         self._save()
 
     def message(self, events: list[dict], more: int = 0) -> str:
-        lines = [f"Automatic message from the PC {self.pc_name!r}; the owner did not type it.",
-                 "This PC watches a few things by itself for its owner. It just noticed:"]
-        lines += [f"- {event['what']}" for event in events]
-        if more:
-            lines.append(f"- and {more} more like these")
-        if self.may_act():
-            lines.append("The owner lets you deal with this as you see fit, within what this PC allows you. "
-                         "Then tell them briefly, in their language, what happened and what you did.")
-        else:
-            lines.append("The owner makes the decisions. You may look into it, but only by reading: do not "
-                         "close, stop, delete, move, install or change anything because of this message. Then "
-                         "tell them briefly, in their language, what happened and what you suggest, and wait "
-                         "for their answer.")
-        return "\n".join(lines)
+        """Lo que sale al chat: una frase para el dueño y, entre corchetes, qué hace Muse con ella."""
+        lang = self.language()
+        return notices.for_senses(
+            lang, self.pc_name,
+            [notices.sentence(event["what"], lang, event.get("key"), event.get("args")) for event in events],
+            more, self.may_act())

@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
 
 namespace MuseWindows.Views;
 
@@ -37,7 +39,203 @@ public sealed partial class ActivityView : UserControl
     {
         _engine = engine;
         engine.Activity.CollectionChanged += OnActivityChanged;
+        engine.BackupCompared += OnBackupCompared;
+        engine.BackupRestored += OnBackupRestored;
         Refresh();
+    }
+
+    // ------------------------------------------------------------ deshacer un cambio
+
+    // La copia por la que se preguntó al motor, y la que se le pidió restaurar.
+    private string? _comparing;
+    private string? _restoring;
+    private bool _undoOpen;
+
+    private void OnUndo(object sender, RoutedEventArgs e)
+    {
+        if (_engine is null || _undoOpen || _restoring is not null
+            || (sender as FrameworkElement)?.Tag is not ActivityEntry { HasBackup: true } entry)
+        {
+            return;
+        }
+        UndoNotice.IsOpen = false;
+        _comparing = entry.Backup;
+        _engine.CompareBackup(entry.Backup);
+    }
+
+    private async void OnBackupCompared(BackupComparison seen)
+    {
+        if (seen.Asked != _comparing || _undoOpen || XamlRoot is null)
+        {
+            return;
+        }
+        _comparing = null;
+        var panel = new StackPanel { Spacing = 10, MinWidth = 420 };
+        if (seen.Path.Length > 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = seen.Path,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                FontSize = 13,
+                IsTextSelectionEnabled = true,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+        if (seen.CanUndo && DateTimeOffset.TryParse(seen.Time, out var when))
+        {
+            panel.Children.Add(Note(Loc.T("Copia guardada el {0}, justo antes de este cambio.", Loc.DayAndTime(when))));
+        }
+        panel.Children.Add(new TextBlock { Text = Explain(seen), TextWrapping = TextWrapping.Wrap });
+        if (seen is { State: "changed", Kind: "text" })
+        {
+            panel.Children.Add(Note(Loc.T("Rojo (−): como estaba en la copia y como volverá. Verde (+): como está ahora; se quitará.")));
+            panel.Children.Add(Difference(seen));
+            if (seen.More > 0)
+            {
+                panel.Children.Add(Note(Loc.T("Y {0} líneas más que no caben aquí.", seen.More)));
+            }
+        }
+        if (seen.CanUndo)
+        {
+            panel.Children.Add(Note(Loc.T(
+                "Se compara con el archivo tal como está ahora, con todo lo que cambió después. Antes de deshacer se guarda otra copia, así que podrás volver atrás desde aquí.")));
+        }
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = seen.CanUndo ? Loc.T("Deshacer este cambio") : Loc.T("No hay nada que deshacer"),
+            Content = panel,
+            CloseButtonText = seen.CanUndo ? Loc.T("Cancelar") : Loc.T("Cerrar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        dialog.Resources["ContentDialogMaxWidth"] = 860.0;
+        if (seen.CanUndo)
+        {
+            dialog.PrimaryButtonText = seen.State == "created" ? Loc.T("Quitar el archivo") : Loc.T("Deshacer");
+        }
+        _undoOpen = true;
+        ContentDialogResult answer;
+        try
+        {
+            answer = await dialog.ShowAsync();
+        }
+        catch (Exception)       // ya hay otro diálogo abierto
+        {
+            return;
+        }
+        finally
+        {
+            _undoOpen = false;
+        }
+        if (answer == ContentDialogResult.Primary && _engine is not null)
+        {
+            _restoring = seen.Asked;
+            _engine.RestoreBackup(seen.Asked);
+        }
+    }
+
+    private static TextBlock Note(string text) => new()
+    {
+        Text = text,
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+    };
+
+    private static string Size(long bytes) => bytes < 1024
+        ? Loc.T("{0} bytes", bytes)
+        : bytes < 1024 * 1024 ? Loc.T("{0:N0} KB", bytes / 1024.0) : Loc.T("{0:N1} MB", bytes / (1024.0 * 1024));
+
+    /// <summary>Qué pasaría al deshacer, o por qué no se puede, dicho para quien no programa.</summary>
+    private static string Explain(BackupComparison seen) => seen.State switch
+    {
+        "created" => Loc.T("Este archivo no existía antes de ese cambio. Deshacer lo quita de su carpeta."),
+        "deleted" => Loc.T("Este archivo ya no existe. Deshacer lo devuelve como estaba en la copia."),
+        "changed" when seen.Kind == "text" => Loc.T(
+            "Líneas añadidas desde esa copia: {0}. Líneas quitadas: {1}. Deshacer lo deja como estaba.",
+            seen.Added, seen.Removed),
+        "changed" when seen.Kind == "big" => Loc.T(
+            "El archivo cambió, pero es demasiado grande para enseñarlo línea a línea (antes {0}, ahora {1}). Deshacer lo deja como estaba.",
+            Size(seen.SizeBefore), Size(seen.SizeNow)),
+        "changed" => Loc.T(
+            "El archivo cambió, pero no es texto que se pueda enseñar línea a línea (antes {0}, ahora {1}). Deshacer lo deja como estaba.",
+            Size(seen.SizeBefore), Size(seen.SizeNow)),
+        "same" => Loc.T("El archivo ya está igual que en esa copia."),
+        "already" => Loc.T("Ese archivo no existía antes de ese cambio, y ahora tampoco."),
+        "folder" => Loc.T("Ahora hay una carpeta con ese nombre, así que el archivo no se puede devolver."),
+        "unreadable" => Loc.T("No se pudo leer el archivo o su copia. Puede que otro programa lo tenga abierto."),
+        _ => Loc.T("Esa copia ya no se guarda. Las copias se borran a los 14 días, o antes si entre todas pasan de 1 GB."),
+    };
+
+    private static ScrollViewer Difference(BackupComparison seen)
+    {
+        var gone = Themed("SystemFillColorCriticalBrush");
+        var added = Themed("SystemFillColorSuccessBrush");
+        var quiet = Themed("TextFillColorSecondaryBrush");
+        var lines = new Paragraph();
+        foreach (var line in seen.Diff)
+        {
+            if (lines.Inlines.Count > 0)
+            {
+                lines.Inlines.Add(new LineBreak());
+            }
+            // «@@ -3,4 +3,6 @@» es jerga: se dice solo por qué línea del archivo de ahora va el trozo.
+            var place = System.Text.RegularExpressions.Regex.Match(line, @"^@@ -\d+(?:,\d+)? \+(\d+)");
+            var run = new Run
+            {
+                Text = place.Success ? Loc.T("— Línea {0} —", place.Groups[1].Value)
+                    : line.StartsWith('-') ? "−" + line[1..] : line.Length == 0 ? " " : line,
+            };
+            var brush = line.StartsWith("@@", StringComparison.Ordinal) ? quiet
+                : line.StartsWith('+') ? added : line.StartsWith('-') ? gone : null;
+            if (brush is not null)
+            {
+                run.Foreground = brush;
+            }
+            lines.Inlines.Add(run);
+        }
+        var text = new RichTextBlock
+        {
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontSize = 12.5,
+            TextWrapping = TextWrapping.NoWrap,
+            IsTextSelectionEnabled = true,
+            Margin = new Thickness(10),
+        };
+        text.Blocks.Add(lines);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(text, Loc.T("Qué cambió"));
+        return new ScrollViewer
+        {
+            Content = text,
+            MaxHeight = 340,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Background = Themed("LayerFillColorDefaultBrush"),
+            CornerRadius = new CornerRadius(6),
+        };
+    }
+
+    private static Brush? Themed(string name) =>
+        Application.Current.Resources.TryGetValue(name, out var found) ? found as Brush : null;
+
+    private void OnBackupRestored(BackupRestoreResult done)
+    {
+        if (done.Asked != _restoring)
+        {
+            return;
+        }
+        _restoring = null;
+        UndoNotice.Severity = done.Ok ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+        UndoNotice.Message = done switch
+        {
+            { Ok: true, Removed: true } => Loc.T("Hecho: se quitó {0}.", done.Path),
+            { Ok: true } => Loc.T("Hecho: {0} vuelve a estar como antes.", done.Path),
+            { Code: "same" } => Loc.T("El archivo ya está igual que en esa copia."),
+            { Code: "missing" or "gone" } => Loc.T("Esa copia ya no se guarda."),
+            _ => Loc.T("No se pudo deshacer; el archivo no se ha tocado. Puede que otro programa lo tenga abierto."),
+        };
+        UndoNotice.IsOpen = true;
     }
 
     private static string Chosen(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";

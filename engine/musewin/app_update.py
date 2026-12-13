@@ -16,6 +16,9 @@ import logging
 import re
 import threading
 from pathlib import Path
+from typing import Callable
+
+from musewin import notices
 
 log = logging.getLogger("musewin.app_update")
 
@@ -27,8 +30,9 @@ def _number(version: str) -> tuple[int, ...]:
 
 
 class AppUpdate:
-    def __init__(self, path: Path, pc_name: str = "PC") -> None:
-        self.path, self.pc_name = path, pc_name
+    def __init__(self, path: Path, pc_name: str = "PC",
+                 language: Callable[[], str] = lambda: notices.ENGLISH) -> None:
+        self.path, self.pc_name, self.language = path, pc_name, language
         self._lock = threading.Lock()
         self._installed = ""
         self._available = ""
@@ -70,7 +74,9 @@ class AppUpdate:
             installed, available, told = self._installed, self._available, self._told
         if not available or available == told:
             return None
+        lang = self.language()
         return {"version": available, "what": f"app update {available} available",
+                "said": notices.said("", lang, "update", {"installed": installed, "available": available}),
                 "text": self.message(installed, available)}
 
     def sent(self, notice: dict) -> None:
@@ -82,12 +88,5 @@ class AppUpdate:
             log.warning("could not remember that the Muse was told about %s", notice["version"])
 
     def message(self, installed: str, available: str) -> str:
-        return "\n".join([
-            f"Automatic message from the PC {self.pc_name!r}; the owner did not type it.",
-            f"A new version of Zendrhax Link, the app that connects this PC to you, is available: "
-            f"{available} (installed: {installed}).",
-            "Only the owner can install it: in the app on the PC, on the Settings page, under Updates. "
-            "You cannot install it and must not try, by any means. It takes about a minute, and this "
-            "PC disconnects from you while it updates.",
-            "Tell them briefly, in their language. Say it once: don't bring it up again unless they ask.",
-        ])
+        """Lo que sale al chat: una frase para el dueño y, entre corchetes, lo que es para Muse."""
+        return notices.for_update(self.language(), self.pc_name, installed, available)
