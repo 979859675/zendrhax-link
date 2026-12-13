@@ -15,7 +15,7 @@ herramientas de tu PC.
 ![Página de permisos: un interruptor por cada tipo de acción](media/capturas/02-permisos.png)
 
 **[Descargar el último instalador](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
-[Descargar el vídeo de demostración (1 min, 5 MB)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
+[Descargar el vídeo de demostración (1 min 20 s, 6 MB)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
 
 ## Qué puede hacer Muse en tu PC
 
@@ -95,6 +95,10 @@ app lo hace a través de un Linux pequeño propio:
   te lo dice si pasa.
 - Se ha hecho de principio a fin en dos PC. Con otros adaptadores está sin
   probar.
+
+| | |
+|---|---|
+| ![Primeros pasos: el asistente de vinculación y sus cinco pasos](media/capturas/00-primeros-pasos.png) | ![El asistente espera a que añadas el dispositivo desde la app de Muse](media/capturas/00b-vincular-movil.png) |
 
 Después la app vive junto al reloj, arranca con Windows si quieres y se
 actualiza desde Configuración cuando pulsas el botón.

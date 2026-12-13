@@ -15,7 +15,7 @@ tools of your PC.
 ![Permissions page: one switch per kind of action](media/screenshots/02-permissions.png)
 
 **[Download the latest installer](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
-[Download the demo video (1 min, 5 MB, Spanish captions)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
+[Download the demo video (1 min 20 s, 6 MB, Spanish captions)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
 
 ## What Muse can do on your PC
 
@@ -93,6 +93,10 @@ small Linux of its own:
   off. The app tells you if that happens.
 - It has been done from start to finish on two PCs. Other adapters are
   untested.
+
+| | |
+|---|---|
+| ![Getting started: the pairing assistant and its five steps](media/screenshots/00-getting-started.png) | ![The assistant waits for you to add the device from the Muse app](media/screenshots/00b-pair-phone.png) |
 
 After that the app lives in the tray, starts with Windows if you want, and
 updates itself from Settings when you press the button.

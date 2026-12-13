@@ -73,13 +73,13 @@ App de la comunidad, no es de Meta.
 
 https://github.com/rody8708/zendrhax-link
 
-(Adjunta el vídeo o las capturas `02-permisos` y `08-permiso-comando`.)
+(Adjunta el vídeo o las capturas `02-permisos` y `08-permiso-comando`; para enseñar cómo se vincula, `00-primeros-pasos`.)
 
 ---
 
 ## Descripción para el vídeo
 
-Zendrhax Link en un minuto: permisos, ventanas de aprobación, actividad,
+Zendrhax Link en poco más de un minuto: la vinculación con el asistente, permisos, ventanas de aprobación, actividad,
 proyectos, vigilancia, terminales y configuración. Demostración con datos de
 ejemplo. App de la comunidad para Muse; no es un producto de Meta.
 Código y descarga: https://github.com/rody8708/zendrhax-link
