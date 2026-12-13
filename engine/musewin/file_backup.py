@@ -116,11 +116,15 @@ class Backups:
             temporary.unlink(missing_ok=True)
 
     def _inside(self, path: str) -> bool:
+        """¿Esa ruta cae dentro de la carpeta de copias? Se mira adónde lleva de verdad.
+
+        ``realpath`` deshace los nombres cortos de Windows (``USUARI~1``), los enlaces y las uniones de
+        carpetas: escrita de otra manera, la ruta sigue siendo la misma carpeta.
+        """
         try:
-            return os.path.commonpath([os.path.normcase(os.path.abspath(path)),
-                                       os.path.normcase(str(self.folder.resolve()))]) == \
-                os.path.normcase(str(self.folder.resolve()))
-        except ValueError:      # otra unidad
+            folder = os.path.normcase(os.path.realpath(self.folder))
+            return os.path.commonpath([os.path.normcase(os.path.realpath(path)), folder]) == folder
+        except (ValueError, OSError):       # otra unidad, o una ruta que Windows no sabe resolver
             return False
 
     # ------------------------------------------------------------- guardar

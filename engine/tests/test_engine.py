@@ -13,6 +13,7 @@ import dataclasses
 import hashlib
 import json
 import codecs
+import ctypes
 import io
 import re
 import os
@@ -674,7 +675,9 @@ class AdminTest(unittest.TestCase):
         payload = result["payload"]
         self.assertEqual(payload["stdout"].strip(), "ñandú €")
         self.assertEqual((payload["stderr"].strip(), payload["exit_code"]), ("aviso", 4))
-        self.assertFalse(payload["elevated"])       # en la prueba no se eleva
+        # En la prueba no se pide elevar: el comando corre con lo que ya tenga este proceso
+        # (en un servidor de pruebas suele ser administrador; en el PC del dueño, no).
+        self.assertEqual(payload["elevated"], bool(ctypes.windll.shell32.IsUserAnAdmin()))
 
     def test_the_command_does_not_see_the_engine_or_its_sessions(self) -> None:
         with mock.patch.dict(os.environ, {"MUSEGADGET_SDK_TOKEN": "mgst_prueba", "MUSEWIN_X": "1"}):
@@ -2037,6 +2040,29 @@ class FileBackupTest(unittest.TestCase):
         self.assertEqual(inside.read_bytes(), b"1")
         self.assertIsNone(self.backups.keep(str(self.root), "file.edit"))       # una carpeta
         self.assertIsNone(self.backups.keep("relativo.txt", "file.edit"))
+
+    def test_the_backups_folder_is_protected_however_its_path_is_written(self) -> None:
+        inside = self.root / "backups" / "nota.txt"
+        inside.parent.mkdir(exist_ok=True)
+        inside.write_bytes(b"1")
+        # Por una unión de carpetas: otra ruta, la misma carpeta.
+        door = self.root / "puerta"
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(door), str(inside.parent)],
+                              capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.addCleanup(lambda: os.path.lexists(door) and os.rmdir(door))
+        refused = self.write(door / "nota.txt", b"2")
+        self.assertFalse(refused["ok"])
+        self.assertIn("folder of backups", refused["error"])
+        # Con mayúsculas distintas, con «..» y con el nombre corto de Windows, donde lo haya.
+        ways = [str(inside).upper(), str(self.root / "proyecto" / ".." / "backups" / "nota.txt")]
+        short = ctypes.create_unicode_buffer(600)
+        if ctypes.windll.kernel32.GetShortPathNameW(str(inside), short, 600) and short.value:
+            ways.append(short.value)
+        for way in ways:
+            self.assertFalse(self.executor.run("file.write", {
+                "path": way, "data_b64": base64.b64encode(b"2").decode(), "final": True})["ok"], way)
+        self.assertEqual(inside.read_bytes(), b"1")
 
     def test_listing_is_not_asked_and_restoring_follows_the_write_permission(self) -> None:
         log = self.root / "activity.jsonl"

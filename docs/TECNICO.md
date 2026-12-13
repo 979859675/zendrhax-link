@@ -1193,6 +1193,26 @@ Hecho por Zendrhax. [Apache 2.0](../LICENSE); ver también [NOTICE](../NOTICE) y
 - La licencia cubre el código. Usar el SDK con Muse sigue sujeto a los
   términos del token (uso personal y no comercial).
 
+## Pruebas automáticas en GitHub
+
+`.github/workflows/pruebas.yml` pasa las pruebas solas en cada subida a `main`
+y en cada pull request, en un Windows de GitHub recién creado:
+
+| Trabajo | Qué hace |
+|---|---|
+| Motor (Python) | Instala `engine/requirements.txt` en un entorno nuevo, pasa `engine/tests` y comprueba con `tools/check_strings.py` que cada texto de la app tiene traducción |
+| App (C#) | Compila `app/` y pasa `tests/windows` |
+
+- No genera el instalador ni publica nada, y no usa ningún secreto: el permiso
+  del flujo es de solo lectura. Las releases se siguen haciendo a mano.
+- Las ramas `ci/**` también lo disparan, para probar un cambio del propio
+  flujo sin tocar `main`.
+- Corre en una máquina que no es la del desarrollo, y eso encuentra cosas: la
+  primera ejecución destapó que la carpeta de copias se podía alcanzar con una
+  ruta en nombre corto de Windows (`RUNNER~1`), cosa que en el PC de
+  desarrollo no ocurría. Lo que no puede probar es lo que necesita hardware o
+  una cuenta: Bluetooth, WSL, la vinculación y Muse de verdad.
+
 ## Verificación local de fiabilidad
 
 Desde la raíz, con el entorno de Python preparado y el SDK de .NET 10 instalado,

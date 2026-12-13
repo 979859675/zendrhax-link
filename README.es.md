@@ -2,6 +2,8 @@
 
 [English](README.md) · **Español**
 
+[![Pruebas](https://github.com/rody8708/zendrhax-link/actions/workflows/pruebas.yml/badge.svg?branch=main)](https://github.com/rody8708/zendrhax-link/actions/workflows/pruebas.yml)
+
 > App de la comunidad para Muse. No la hace, respalda ni mantiene Meta.
 
 Zendrhax Link convierte tu PC con Windows en un dispositivo de
