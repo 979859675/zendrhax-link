@@ -108,6 +108,7 @@ public sealed class ActivityEntry
         "asked_chat" => Loc.T("Espera tu respuesta en el chat"),
         "allow_chat" => Loc.T("Lo permitiste desde el chat"),
         "off" => Loc.T("Desactivado en Permisos"),
+        "paused" => Loc.T("Muse estaba en pausa"),
         _ when !Ok => Loc.T("Permitido, pero falló"),
         "always" => Loc.T("Permitido siempre"),
         "rule" => Loc.T("Permitido (ya lo habías aceptado)"),
@@ -465,7 +466,16 @@ public sealed class EngineClient
         _ui = ui;
     }
 
-    public string StatusText => State switch
+    /// <summary>El dueño paró a Muse: el motor rechaza todo hasta que reanude. Lo dice el motor.</summary>
+    public bool Paused { get; private set; }
+    public event Action? PauseChanged;
+
+    /// <summary>Pone o quita la pausa general. El cambio vale cuando el motor lo confirma.</summary>
+    public void SetPaused(bool paused) => Send(new { op = "set_pause", paused });
+
+    public string StatusText => Paused ? Loc.T("En pausa") + " · " + LinkText : LinkText;
+
+    private string LinkText => State switch
     {
         LinkState.Starting => Loc.T("Iniciando…"),
         LinkState.EngineMissing => Loc.T("No se encuentra el motor"),
@@ -808,6 +818,11 @@ public sealed class EngineClient
                     SessionScreenArrived?.Invoke(new SessionScreen(
                         ActivityEntry.Text(message, "name"), Flag(message, "gone"), Flag(message, "open"),
                         Flag(message, "terminal"), lines, (long)Number(message, "seq")));
+                    break;
+                case "pause":
+                    Paused = Flag(message, "paused");
+                    PauseChanged?.Invoke();
+                    StatusChanged?.Invoke();
                     break;
                 case "awake":
                     KeepingAwake = Flag(message, "holding");

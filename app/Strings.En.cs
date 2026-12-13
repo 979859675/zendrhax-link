@@ -631,5 +631,17 @@ internal static class Strings
          "mensajes, correos o contraseñas que estén en pantalla"] =
             "It will see everything on screen at that moment, private things included: " +
             "messages, mail or passwords that are showing",
+        ["Pausar a Muse"] = "Pause Muse",
+        ["Reanudar a Muse"] = "Resume Muse",
+        ["En pausa"] = "Paused",
+        ["Muse estaba en pausa"] = "Muse was paused",
+        ["Muse está en pausa: este PC rechaza todo lo que pida hasta que reanudes."] =
+            "Muse is paused: this PC refuses everything it asks for until you resume.",
+        ["El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y " +
+         "deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que " +
+         "Muse dejó abiertas siguen en marcha; puedes cerrarlas más abajo."] =
+            "The handbrake: while it is on, this PC refuses everything Muse asks for, cuts off whatever it was " +
+            "in the middle of and stops writing to it, until you turn it off. It is also on the icon next to " +
+            "the clock. Terminals Muse left open keep running; you can close them further down.",
     };
 }

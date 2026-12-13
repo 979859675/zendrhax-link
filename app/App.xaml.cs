@@ -127,10 +127,16 @@ public partial class App : Application
             (3, Loc.T("Permisos")),
             (4, Loc.T("Configuración")),
             (0, ""),
+            (5, _engine.Paused ? Loc.T("Reanudar a Muse") : Loc.T("Pausar a Muse")),
+            (0, ""),
             (9, Loc.T("Cerrar Zendrhax Link")));
         if (choice == 9)
         {
             Quit();
+        }
+        else if (choice == 5)
+        {
+            _engine.SetPaused(!_engine.Paused);
         }
         else if (choice != 0)
         {

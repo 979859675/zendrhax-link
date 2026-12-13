@@ -14,6 +14,8 @@ Del motor a la app:
 - ``{"event": "activity", "entry": {...}}``: un comando terminado.
 - ``{"event": "rules", "rules": [...]}``: las reglas de "permitir siempre".
 - ``{"event": "permissions", "permissions": {comando: "ask" | "allow" | "deny"}}``
+- ``{"event": "pause", "paused": bool, "since": hora | "", "saved": bool}``: la pausa general
+  (``pause.py``); al arrancar y cada vez que el dueño la cambia.
 - ``{"event": "setup", "has_token", "paired", "node_id", "ble_name", "advertised_name"}``:
   qué falta para que el PC esté listo; al arrancar y cuando cambia.
 - ``{"event": "token", "ok", "problem"}``: resultado de guardar el token SDK.
@@ -27,6 +29,7 @@ De la app al motor:
 - ``{"answer": id, "decision": "allow" | "always" | "deny"}``
 - ``{"op": "forget_rule", "rule": {...}}``
 - ``{"op": "set_permission", "command": ..., "mode": "ask" | "allow" | "deny"}``
+- ``{"op": "set_pause", "paused": bool}``: pone o quita la pausa general.
 - ``{"op": "set_token", "token": ...}``: guarda el token SDK. Nunca se registra.
 - ``{"op": "unpair"}``: olvida el emparejado de este PC.
 - ``{"op": "setup_state"}``: pide otra vez el evento ``setup`` (tras vincular fuera de la app).
@@ -131,6 +134,15 @@ class AppLink:
         with self._lock:
             self._waiting.pop(ask_id, None)
         if close:
+            self.send({"event": "ask_closed", "id": ask_id})
+
+    def deny_waiting(self) -> None:
+        """Cierra como denegadas las preguntas abiertas y sus ventanas: el dueño puso la pausa."""
+        with self._lock:
+            waiting = list(self._waiting.items())
+        for ask_id, (answered, slot) in waiting:
+            slot.append(Decision.DENY)
+            answered.set()
             self.send({"event": "ask_closed", "id": ask_id})
 
     def _read(self) -> None:

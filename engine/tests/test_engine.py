@@ -3974,5 +3974,147 @@ class ReliabilityTest(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_text(encoding="utf8"))["backup"], "19")
 
 
+class PauseTest(unittest.TestCase):
+    """La pausa general: el dueño para a Muse y nada se ejecuta hasta que reanuda."""
+
+    def setUp(self) -> None:
+        from musewin import pause
+        self.pause_module = pause
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-pause-"))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.brake = pause.Pause(self.folder / "paused.json")
+        self.chosen = Permissions(self.folder / "permissions.json")
+        self.asker = Asker(Decision.ALLOW)
+        self.executor = WindowsExecutor()
+        self.service = WindowsService(
+            identity=IDENTITY, executor=self.executor, display_name="PC",
+            approver=Approver(self.asker, permissions=self.chosen),
+            activity=ActivityLog(self.folder / "activity.jsonl"), pause=self.brake)
+
+    def decisions(self) -> list[tuple[str, str]]:
+        lines = (self.folder / "activity.jsonl").read_text(encoding="utf-8").splitlines()
+        return [(entry["command"], entry["decision"]) for entry in map(json.loads, lines)]
+
+    def test_nothing_runs_while_paused_and_nobody_is_asked(self) -> None:
+        target = self.folder / "nota.txt"
+        self.chosen.set("system.run", "allow")
+        self.assertTrue(self.brake.set(True))
+        for name, params in (("system.run", {"command": "echo hola"}),
+                             ("file.create", {"path": str(target), "text": "hola"}),
+                             ("screen.capture", {}), ("device.presence", {}), ("device.health", {}),
+                             ("file.backups", {})):
+            result = self.service.run_command(name, params)
+            self.assertFalse(result["ok"], name)
+            self.assertIn("paused Zendrhax Link", result["error"])
+        self.assertFalse(target.exists())
+        self.assertEqual(self.asker.asked, [])
+        self.assertEqual({decision for _name, decision in self.decisions()}, {"paused"})
+        self.assertFalse(Decision.PAUSED.allowed)
+
+    def test_help_still_answers_and_says_it_is_paused(self) -> None:
+        self.assertNotIn("PAUSED", self.service.run_command("device.help", {})["payload"]["text"])
+        self.brake.set(True)
+        answer = self.service.run_command("device.help", {})
+        self.assertTrue(answer["ok"])
+        self.assertTrue(answer["payload"]["text"].startswith("PAUSED: the owner has paused"))
+        # La guía (device.guide) la responde la propia sesión del SDK: la pausa no la toca.
+
+    def test_resuming_puts_everything_back(self) -> None:
+        self.chosen.set("system.run", "allow")
+        self.brake.set(True)
+        self.assertFalse(self.service.run_command("system.run", {"command": "echo uno"})["ok"])
+        self.assertTrue(self.brake.set(False))
+        result = self.service.run_command("system.run", {"command": "echo dos"})
+        self.assertTrue(result["ok"], result)
+        self.assertIn("dos", result["payload"]["stdout"])
+        self.assertEqual(self.decisions(), [("system.run", "paused"), ("system.run", "auto")])
+
+    def test_the_pause_survives_a_restart_and_a_broken_file(self) -> None:
+        self.assertFalse(self.brake.active)
+        self.brake.set(True)
+        again = self.pause_module.Pause(self.folder / "paused.json")
+        self.assertTrue(again.active)
+        self.assertEqual(again.since, self.brake.since)
+        self.assertTrue(again.since)
+        (self.folder / "paused.json").write_text("no es json", encoding="utf-8")
+        self.assertTrue(self.pause_module.Pause(self.folder / "paused.json").active)   # en la duda, en pausa
+        again.set(False)
+        self.assertFalse(self.pause_module.Pause(self.folder / "paused.json").active)
+        self.assertEqual(again.snapshot(), {"event": "pause", "paused": False, "since": "", "saved": True})
+
+    def test_a_pause_that_cannot_be_saved_still_holds_and_one_that_cannot_be_lifted_stays(self) -> None:
+        with mock.patch.object(Path, "write_text", side_effect=OSError("full")):
+            self.assertFalse(self.brake.set(True))
+        self.assertTrue(self.brake.active)
+        (self.folder / "paused.json").write_text("{}", encoding="utf-8")
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError("locked")):
+            self.assertFalse(self.brake.set(False))
+        self.assertTrue(self.brake.active)
+        self.assertFalse(self.service.run_command("device.health", {})["ok"])
+
+    def test_pausing_cuts_off_what_is_running(self) -> None:
+        self.chosen.set("system.run", "allow")
+        results: list = []
+        thread = threading.Thread(target=lambda: results.append(self.service.run_command(
+            "system.run", {"command": "Start-Sleep -Seconds 30; echo terminado"}, 60000)))
+        started = time.monotonic()
+        thread.start()
+        deadline = time.monotonic() + 15
+        while not self.executor._children and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(self.executor._children)
+        self.brake.set(True)
+        self.assertEqual(self.executor.interrupt(), 1)
+        thread.join(20)
+        self.assertFalse(thread.is_alive())
+        self.assertLess(time.monotonic() - started, 25)
+        self.assertFalse(results[0]["ok"])
+        self.assertIn("cut off", results[0]["error"])
+        self.assertEqual(self.decisions(), [("system.run", "paused")])
+        self.assertEqual(self.executor._children, {})
+        self.assertFalse(self.executor.was_cut())       # se lee una sola vez
+
+    def test_a_command_that_ends_on_its_own_is_not_called_cut_off(self) -> None:
+        self.chosen.set("system.run", "allow")
+        result = self.service.run_command("system.run", {"command": "echo normal"})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.executor.interrupt(), 0)
+        self.assertFalse(self.executor.was_cut())
+
+    def test_a_pause_while_the_owner_is_being_asked_wins_over_the_answer(self) -> None:
+        def answer(request: Request) -> Decision:
+            self.brake.set(True)        # la pausa llega con la pregunta en pantalla
+            return Decision.ALLOW
+        service = WindowsService(identity=IDENTITY, executor=self.executor, display_name="PC",
+                                 approver=Approver(answer, permissions=self.chosen), pause=self.brake)
+        result = service.run_command("system.run", {"command": "echo no"})
+        self.assertFalse(result["ok"])
+        self.assertIn("paused Zendrhax Link", result["error"])
+
+    def test_open_questions_are_closed_as_denied(self) -> None:
+        to_engine_r, to_engine_w = os.pipe()
+        to_app_r, to_app_w = os.pipe()
+        app_out, app_in = os.fdopen(to_engine_w, "wb", buffering=0), os.fdopen(to_app_r, "rb")
+        reader, writer = os.fdopen(to_engine_r, "rb"), os.fdopen(to_app_w, "wb", buffering=0)
+        for pipe in (writer, reader, app_in, app_out):
+            self.addCleanup(pipe.close)
+        link = AppLink(reader, writer, ask_timeout_s=30)
+        link.start()
+        results: list = []
+        thread = threading.Thread(target=lambda: results.append(
+            link.ask(Request("system.run", "Título", "Get-Date", None))))
+        thread.start()
+        asked = json.loads(app_in.readline())
+        link.deny_waiting()
+        thread.join(5)
+        self.assertEqual(results, [Decision.DENY])
+        closed = json.loads(app_in.readline())
+        self.assertEqual((closed["event"], closed["id"]), ("ask_closed", asked["id"]))
+
+    def test_the_pc_does_not_write_to_muse_while_paused(self) -> None:
+        source = (ENGINE / "musewin" / "service_win.py").read_text(encoding="utf-8")
+        self.assertIn('permissions.mode("pc.notice") != "deny" and not brake.active', source)
+
+
 if __name__ == "__main__":
     unittest.main()

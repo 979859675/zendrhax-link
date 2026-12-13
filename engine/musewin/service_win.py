@@ -33,7 +33,7 @@ from musewin import app_update, awake, caution, file_backup, first_setup, long_o
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
-from musewin import pair_assistant, senses, sessions, watches
+from musewin import pair_assistant, pause, senses, sessions, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -150,6 +150,8 @@ class WindowsService(Service):
     projects: projects.Projects | None = None
     presence_reader: presence.Reader = field(default_factory=presence.Reader)
     awake: awake.Awake | None = None
+    # El freno del dueño: en pausa no se ejecuta nada de lo que pida Muse.
+    pause: pause.Pause | None = None
 
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse. Mientras dura, el PC no se suspende por inactividad (``awake``)."""
@@ -169,6 +171,13 @@ class WindowsService(Service):
             result = pc_help.answer(params, self._help_state())
             if self.activity is not None:
                 self.activity.record(name, params, Decision.AUTO, result,
+                                     int((time.monotonic() - started) * 1000))
+            return result
+        if self._paused(name):          # el dueño paró a Muse: ni se pregunta ni se mira nada más
+            log.info("%s not run: paused", name)
+            result = error(pause.REFUSAL)
+            if self.activity is not None:
+                self.activity.record(name, params, Decision.PAUSED, result,
                                      int((time.monotonic() - started) * 1000))
             return result
         if name == presence.COMMAND:    # si el dueño está delante: no lee datos ni cambia nada
@@ -203,9 +212,16 @@ class WindowsService(Service):
                 decision = Decision.AUTO    # la salida guardada de un comando que ya se le dejó ejecutar
             elif self.approver is not None:
                 decision = self.approver.check(name, params)
-            if decision.allowed:
+            if self._paused(name):      # la pausa llegó mientras se preguntaba
+                decision, result = Decision.PAUSED, error(pause.REFUSAL)
+                log.info("%s not run: paused", name)
+            elif decision.allowed:
                 result = self.executor.run(name, params, timeout_ms)
-                if decision in (Decision.AUTO, Decision.RULE):
+                cut = getattr(self.executor, "was_cut", None)
+                if cut is not None and cut() and self._paused(name):
+                    decision, result = Decision.PAUSED, error(pause.STOPPED)
+                    log.info("%s cut off: paused", name)
+                elif decision in (Decision.AUTO, Decision.RULE):
                     self._remind(name, params, result)
             else:
                 log.info("%s not run: %s", name, decision.value)
@@ -218,6 +234,9 @@ class WindowsService(Service):
             self.activity.record(name, params, decision, result,
                                  int((time.monotonic() - started) * 1000))
         return result
+
+    def _paused(self, name: str) -> bool:
+        return self.pause is not None and self.pause.active and name not in pause.ANSWERS_PAUSED
 
     def _help_state(self) -> pc_help.State:
         """Lo que la app tiene configurado ahora, para ``device.help``."""
@@ -236,6 +255,7 @@ class WindowsService(Service):
             app_version=self.app_update.installed if self.app_update is not None else "",
             app_update=self.app_update.available if self.app_update is not None else "",
             projects=self.projects,
+            paused=self.pause is not None and self.pause.active,
         )
 
     def _remind(self, name: str, params: dict, result: dict) -> None:
@@ -550,12 +570,14 @@ def run(app: bool = False) -> int:
                   if send else None)
 
     permissions = Permissions(permissions_path())
+    # El freno del dueño: se guarda aparte de los permisos y sobrevive a los reinicios.
+    brake = pause.Pause(config.state_dir().parent / "paused.json")
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny"
     executor.may_send_screen = lambda: permissions.mode("screen.capture") == "allow"
     # El PC solo le escribe a Muse por su cuenta si el dueño lo deja.
-    may_notify = lambda: permissions.mode("pc.notice") != "deny"     # noqa: E731
+    may_notify = lambda: permissions.mode("pc.notice") != "deny" and not brake.active     # noqa: E731
     executor.may_notify = may_notify
     probes = watches.Probes(sessions_dir())
     watcher = watches.Watcher(watches_dir(), probes, platform.node() or "PC")
@@ -601,6 +623,7 @@ def run(app: bool = False) -> int:
             app_update=update,
             projects=listed,
             awake=keeper,
+            pause=brake,
         )
         log.info("commands run as %s with %s", executor.account.name, executor.shell)
         if link is not None:
@@ -615,6 +638,14 @@ def run(app: bool = False) -> int:
                                "saved": saved, "request": message.get("request")})
                     if message.get("command") == "pc.awake":
                         keeper.refresh()        # apagarlo suelta el PC al momento
+                elif message.get("op") == "set_pause":
+                    saved = brake.set(message.get("paused") is True)
+                    if brake.active:
+                        cut = executor.interrupt()      # lo que estuviera a medias se corta ya
+                        link.deny_waiting()             # y nadie se queda esperando una respuesta
+                        if cut:
+                            log.info("pause: %d running command(s) cut off", cut)
+                    link.send(brake.snapshot(saved))
                 elif message.get("op") == "cancel_watch":
                     watches.cancel(watches_dir(), message.get("id"))
                     link.send({"event": "watches", "watches": watcher.listing()})
@@ -678,6 +709,7 @@ def run(app: bool = False) -> int:
             })
             link.send(first_setup.state(identity))
             link.send({"event": "permissions", "permissions": permissions.as_dict()})
+            link.send(brake.snapshot())
             link.send({"event": "rules", "rules": rules.list()})
             link.send({"event": "watches", "watches": watcher.listing()})
             link.send({"event": "projects", "projects": listed.listing()})

@@ -45,6 +45,7 @@ class State:
     app_version: str = ""               # la versión instalada de la app, si la app la dijo
     app_update: str = ""                # una versión más nueva ya publicada, si la hay
     projects: object = None             # los proyectos del dueño (``projects.Projects``), si hay lista
+    paused: bool = False                # el dueño tiene la app en pausa: no se ejecuta nada
 
 
 _KINDS = (
@@ -315,7 +316,13 @@ Limits of this PC as a device.
 
 
 def _overview(state: State) -> str:
-    lines = ["What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
+    lines = []
+    if state.paused:
+        lines += [
+            "PAUSED: the owner has paused Zendrhax Link on this PC. Nothing you ask for runs here until they "
+            "resume it (from the tray icon or the app); only device.help answers. Do not keep trying: tell "
+            "the owner, in the chat, what you could not do. What follows applies again once they resume.", ""]
+    lines += ["What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
     for name, label in _KINDS:
         lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")
     presence = state.modes.get("device.presence", modes.ALLOW) == modes.ALLOW

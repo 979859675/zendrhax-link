@@ -129,11 +129,23 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <InfoBar x:Name="SaveNotice" IsClosable="False" IsOpen="False">
-                    <InfoBar.ActionButton>
-                        <Button x:Name="RetrySave" Click="RetryPermission" Content="Reintentar" />
-                    </InfoBar.ActionButton>
-                </InfoBar>
+                <StackPanel>
+                    <!-- El freno del dueño, siempre a la vista mientras está puesto. -->
+                    <InfoBar x:Name="PauseNotice"
+                             IsClosable="False"
+                             IsOpen="False"
+                             Message="Muse está en pausa: este PC rechaza todo lo que pida hasta que reanudes."
+                             Severity="Warning">
+                        <InfoBar.ActionButton>
+                            <Button Click="ResumeMuse" Content="Reanudar a Muse" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                    <InfoBar x:Name="SaveNotice" IsClosable="False" IsOpen="False">
+                        <InfoBar.ActionButton>
+                            <Button x:Name="RetrySave" Click="RetryPermission" Content="Reintentar" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                </StackPanel>
                 <Grid Grid.Row="1">
                 <!-- El chat es la web oficial. Se crea al abrir la ventana y se suelta cuando lleva
                      un rato en la bandeja: es lo que más memoria ocupa. -->

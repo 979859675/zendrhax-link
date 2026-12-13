@@ -371,6 +371,11 @@ class WindowsExecutor(base.Executor):
         # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
         self.backups = None
         self._file_lock = threading.RLock()
+        # Los procesos en marcha, para poder cortarlos si el dueño pone la pausa (``interrupt``).
+        self._children: dict[int, subprocess.Popen] = {}
+        self._cut: set[int] = set()
+        self._children_lock = threading.Lock()
+        self._turn = threading.local()
         # Lo pone el servicio: dónde se guarda entera la salida que no cabe en un mensaje (``long_output``).
         self.outputs = None
 
@@ -771,12 +776,15 @@ class WindowsExecutor(base.Executor):
         siga vivo con las tuberías heredadas no retiene el resultado: los
         hilos lectores se dejan atrás tras ``DRAIN_S``.
         """
+        self._turn.cut = False
         proc = subprocess.Popen(
             argv, cwd=cwd,
             stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
             **self._child_options(),
         )
+        with self._children_lock:
+            self._children[proc.pid] = proc
         # Por defecto solo se guarda lo que cabe en un mensaje; ``sinks`` recoge además el resto.
         out, err = sinks if sinks is not None else (_Head(), _Head())
         threads = [
@@ -796,6 +804,11 @@ class WindowsExecutor(base.Executor):
         except BaseException:
             _kill_tree(proc)
             raise
+        finally:
+            with self._children_lock:
+                self._children.pop(proc.pid, None)
+                self._turn.cut = proc.pid in self._cut
+                self._cut.discard(proc.pid)
         drain_until = time.monotonic() + base.DRAIN_S
         pipes = [proc.stdout, proc.stderr] + ([proc.stdin] if stdin is not None else [])
         for thread, pipe in zip(threads, pipes):
@@ -804,6 +817,21 @@ class WindowsExecutor(base.Executor):
                 pipe.close()
         exit_code = proc.returncode if proc.returncode is not None else -1
         return out.data, err.data, exit_code, timed_out
+
+    def interrupt(self) -> int:
+        """Corta lo que esté en marcha ahora mismo: el dueño puso la pausa. Devuelve cuántos procesos."""
+        with self._children_lock:
+            running = list(self._children.values())
+            self._cut.update(proc.pid for proc in running)
+        for proc in running:
+            _kill_tree(proc)
+        return len(running)
+
+    def was_cut(self) -> bool:
+        """Si el último proceso que lanzó este hilo lo cortó ``interrupt``. Se lee una vez."""
+        cut = getattr(self._turn, "cut", False)
+        self._turn.cut = False
+        return cut
 
     def file_op(self, op: str, params: dict) -> dict:
         try:

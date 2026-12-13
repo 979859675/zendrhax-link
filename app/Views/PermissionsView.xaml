@@ -20,6 +20,18 @@
                      Message="Podrás cambiar los permisos en cuanto la app termine de arrancar."
                      Severity="Informational" />
 
+            <controls:SettingCard Margin="0,0,0,8"
+                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha; puedes cerrarlas más abajo."
+                                  Glyph="&#xE769;"
+                                  Header="Pausar a Muse">
+                <ToggleSwitch x:Name="PauseSwitch"
+                              MinWidth="0"
+                              AutomationProperties.Name="Pausar a Muse"
+                              OffContent="No"
+                              OnContent="Sí"
+                              Toggled="OnPauseToggled" />
+            </controls:SettingCard>
+
             <controls:PermissionCard x:Name="RunCard"
                                      AskDescription="Recomendado. Verás el comando exacto y tú decides si se ejecuta."
                                      AskHeader="Preguntarme antes de cada comando"

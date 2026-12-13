@@ -53,7 +53,9 @@ public sealed partial class MainWindow : Window
         engine.SetupChanged += OnSetupChanged;
         engine.StatusChanged += ShowStatus;
         engine.PermissionsChanged += ShowPermissionStatus;
+        engine.PauseChanged += ShowPause;
         ShowStatus();
+        ShowPause();
         Show("chat");
     }
 
@@ -119,6 +121,10 @@ public sealed partial class MainWindow : Window
     }
 
     private void RetryPermission(object sender, RoutedEventArgs args) => _engine.RetryPermission();
+
+    private void ResumeMuse(object sender, RoutedEventArgs args) => _engine.SetPaused(false);
+
+    private void ShowPause() => PauseNotice.IsOpen = _engine.Paused;
 
     private void ShowPermissionStatus()
     {
@@ -220,6 +226,7 @@ public sealed partial class MainWindow : Window
         StatusText.Text = _engine.StatusText;
         StatusDot.Fill = new SolidColorBrush(_engine.State switch
         {
+            LinkState.Connected when _engine.Paused => Colors.Goldenrod,
             LinkState.Connected => Colors.MediumSeaGreen,
             LinkState.Starting or LinkState.Connecting => Colors.Goldenrod,
             _ => Colors.IndianRed,

@@ -52,6 +52,7 @@ class Decision(enum.Enum):
     ALLOW_CHAT = "allow_chat"   # el dueño respondió «sí» desde el chat (``chat_approval``)
     DENY_CHAT = "deny_chat"     # ... o «no»
     ASKED_CHAT = "asked_chat"   # no se ejecuta aún: la pregunta está en el chat, esperando al dueño
+    PAUSED = "paused"           # el dueño tiene la app en pausa (``pause``): no se ejecuta nada
 
     @property
     def allowed(self) -> bool:

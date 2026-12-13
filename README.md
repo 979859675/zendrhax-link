@@ -54,6 +54,8 @@ This app lets an AI use your PC: run commands, change files, see the screen
 and control the mouse and keyboard, even as administrator if you allow it.
 
 - Every permission you set to "without asking" is your decision.
+- You can stop Muse at any time with "Pause Muse", on the icon next to the
+  clock or under Permissions: the PC refuses everything until you resume.
 - The [Muse terms](https://muse.ai/terms) ask for human oversight: do not let
   it delete data or change system settings without reviewing it.
 - What Muse does on your PC is your responsibility. The app comes as is, with

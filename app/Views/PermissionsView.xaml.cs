@@ -9,6 +9,7 @@ public sealed partial class PermissionsView : UserControl
 {
     private EngineClient _engine = null!;
     private PermissionCard[] _cards = [];
+    private bool _showingPause;
 
     public PermissionsView()
     {
@@ -30,7 +31,9 @@ public sealed partial class PermissionsView : UserControl
         engine.Sessions.CollectionChanged += (_, _) => ShowRulesHint();
         engine.PermissionsChanged += ShowModes;
         engine.StatusChanged += ShowAvailability;
+        engine.PauseChanged += ShowPause;
         ShowModes();
+        ShowPause();
         ShowRulesHint();
     }
 
@@ -62,6 +65,23 @@ public sealed partial class PermissionsView : UserControl
             card.SetEnabled(ready);
         }
         OfflineBar.IsOpen = !ready && !_engine.SavingPermission;
+        // La pausa también la guarda el motor.
+        PauseSwitch.IsEnabled = _engine.State is not (LinkState.Starting or LinkState.EngineMissing or LinkState.Stopped);
+    }
+
+    private void ShowPause()
+    {
+        _showingPause = true;
+        PauseSwitch.IsOn = _engine.Paused;
+        _showingPause = false;
+    }
+
+    private void OnPauseToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_showingPause)
+        {
+            _engine.SetPaused(PauseSwitch.IsOn);
+        }
     }
 
     private void ShowRulesHint()

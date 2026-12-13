@@ -605,6 +605,37 @@ PC solo puede mandar imágenes; para entregar un archivo, Muse lo guarda y
 puede abrir el Explorador con él seleccionado (`explorer.exe /select`, probado
 desde un comando), y el dueño lo abre o lo arrastra al chat.
 
+### Pausar a Muse (`pause.py`)
+
+El freno de mano del dueño: un interruptor arriba en Permisos y una entrada en
+el menú del icono junto al reloj ("Pausar a Muse" / "Reanudar a Muse").
+
+- En pausa, el motor rechaza al momento todo lo que pida Muse, sin preguntar
+  ni mirar permisos o reglas, con un texto que le dice que el dueño lo paró y
+  que no reintente. Solo `device.help` sigue respondiendo, y empieza diciendo
+  que el PC está en pausa. En Actividad queda como "Muse estaba en pausa".
+- Al pausar se corta el comando que estuviera en marcha (el árbol de procesos
+  entero) y Muse recibe que se cortó a medias; las ventanas de permiso
+  abiertas se cierran como denegadas. Una pausa que llega mientras se
+  pregunta gana a la respuesta.
+- El PC tampoco le escribe a Muse por su cuenta (encargos de `muse-watch`,
+  vigilancia, aviso de versión nueva) hasta que se reanuda.
+- Se guarda en `paused.json`, junto a los permisos: sobrevive a reiniciar el
+  motor, la app o el PC. Pausar vale aunque no se pueda guardar; reanudar,
+  solo si se guardó. Un archivo ilegible cuenta como pausa.
+- La ventana muestra una barra de aviso con "Reanudar a Muse" en todas las
+  páginas, y el estado de la cabecera y del icono dice "En pausa".
+
+Lo que no hace: no cierra las terminales de `muse-session` que Muse dejó
+abiertas ni lo que corra dentro (se cierran desde Permisos), y no puede cortar
+un comando de administrador ya lanzado, porque corre elevado.
+
+Probado: `PauseTest` (rechazo, ayuda, reinicio, corte de un comando en
+marcha, cierre de preguntas) y, en la copia de desarrollo con el motor de
+prueba, el interruptor, la barra, Actividad y el reinicio del motor. El
+13 de diciembre de 2026 el dueño la probó con Muse en la app instalada. El
+menú de la bandeja no tiene prueba automática.
+
 ### La ventana de permiso
 
 Está pensada para quien no sabe leer un comando:

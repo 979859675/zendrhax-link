@@ -56,6 +56,8 @@ la pantalla y manejar el ratón y el teclado, incluso como administrador si lo
 permites.
 
 - Cada permiso que pongas en "sin preguntar" es decisión tuya.
+- Puedes parar a Muse en cualquier momento con "Pausar a Muse", en el icono
+  junto al reloj o en Permisos: el PC rechaza todo hasta que reanudes.
 - Los [términos de Muse](https://muse.ai/terms) piden supervisión humana: no
   dejes que borre datos o cambie la configuración del sistema sin revisarlo.
 - Lo que Muse haga en tu PC es responsabilidad tuya. La app se entrega tal
