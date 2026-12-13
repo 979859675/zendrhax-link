@@ -20,6 +20,7 @@ public partial class App : Application
     private TrayIcon _tray = null!;
     private Toasts? _toasts;
     private bool _quitting;
+    private bool _checkingSave;
 
     public App()
     {
@@ -48,6 +49,7 @@ public partial class App : Application
         _engine.MuseMessage += OnMuseMessage;
         _engine.Asked += ShowApproval;
         _engine.AskClosed += CloseApproval;
+        _engine.ApprovalsInvalidated += CloseApprovals;
         AppInstance.GetCurrent().Activated += (_, _) => _ui.TryEnqueue(ShowMain);
 
         _engine.Start();
@@ -172,6 +174,11 @@ public partial class App : Application
         window.Present();
     }
 
+    private void CloseApprovals()
+    {
+        foreach (var id in _approvals.Keys.ToArray()) CloseApproval(id);
+    }
+
     private void CloseApproval(string id)
     {
         if (_approvals.Remove(id, out var window))
@@ -180,39 +187,62 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Cierra la app y la vuelve a abrir, para que arranque con el idioma nuevo.</summary>
-    public void RestartApp()
+    private async Task<bool> CanCloseAsync()
     {
-        if (_quitting)
+        if (_quitting || _checkingSave) return false;
+        if (!_engine.SavingPermission && !_engine.PermissionError) return true;
+        _checkingSave = true;
+        try
+        {
+            ShowMain();
+            var dialog = new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                XamlRoot = _main.Content.XamlRoot,
+                Title = Loc.T("¿Cerrar sin confirmar los permisos?"),
+                Content = Loc.T("Al reiniciar pueden volver los permisos anteriores. Puedes cancelar y reintentar el guardado."),
+                PrimaryButtonText = Loc.T("Cerrar de todos modos"),
+                CloseButtonText = Loc.T("Cancelar"),
+                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
+            };
+            return await dialog.ShowAsync() == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary;
+        }
+        catch (Exception error)
+        {
+            Paths.LogAppError(error);
+            return false;
+        }
+        finally { _checkingSave = false; }
+    }
+
+    public async void RestartApp()
+    {
+        if (!await CanCloseAsync())
         {
             return;
         }
-        Shutdown();
+        await ShutdownAsync();
         var failure = AppInstance.Restart("");
         // Solo se llega aquí si Windows no pudo reiniciarla.
         Paths.LogAppError(new InvalidOperationException("no se pudo reiniciar la app: " + failure));
         Exit();
     }
 
-    public void Quit()
+    public async void Quit()
     {
-        if (_quitting)
+        if (!await CanCloseAsync())
         {
             return;
         }
-        Shutdown();
+        await ShutdownAsync();
         _main.CloseForReal();
         Exit();
     }
 
-    private void Shutdown()
+    private async Task ShutdownAsync()
     {
         _quitting = true;
-        foreach (var window in _approvals.Values.ToList())
-        {
-            window.CloseWithoutAnswer();
-        }
-        _engine.Stop();
+        _main.ShowShutdown();
+        await _engine.StopAsync();
         _tray.Dispose();
     }
 }

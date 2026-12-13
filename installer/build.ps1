@@ -5,6 +5,7 @@
 #
 # Resultado: dist\ZendrhaxLink-Setup-<version>.exe
 param(
+    [switch]$FreshStage,  # conserva la carpeta de una compilación anterior
     [switch]$SkipInstaller  # solo prepara build\stage, sin compilar el instalador
 )
 $ErrorActionPreference = 'Stop'
@@ -12,6 +13,9 @@ Set-StrictMode -Version Latest
 
 $root = Split-Path $PSScriptRoot -Parent
 $stage = Join-Path $root 'build\stage'
+if ($FreshStage) {
+    $stage = Join-Path $root ("build\stage-" + [guid]::NewGuid().ToString('N'))
+}
 $dist = Join-Path $root 'dist'
 $venv = Join-Path $root 'engine\.venv'
 

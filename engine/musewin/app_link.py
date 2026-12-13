@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 import sys
 import threading
 from typing import BinaryIO, Callable
@@ -65,7 +66,6 @@ class AppLink:
         self._write_lock = threading.Lock()
         self._lock = threading.Lock()
         self._waiting: dict[str, tuple[threading.Event, list[Decision]]] = {}
-        self._next_id = 0
         self._closed = False
         self.on_op: Callable[[dict], None] | None = None
         self.on_closed: Callable[[], None] | None = None
@@ -109,8 +109,7 @@ class AppLink:
         with self._lock:
             if self._closed:
                 return None
-            self._next_id += 1
-            ask_id = str(self._next_id)
+            ask_id = uuid.uuid4().hex
             answered, slot = threading.Event(), []
             self._waiting[ask_id] = (answered, slot)
         self.send({"event": "ask", **self._fields(ask_id, request)})

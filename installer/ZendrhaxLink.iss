@@ -48,8 +48,10 @@ UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 Compression=lzma2/max
 SolidCompression=yes
-; La app se cierra desde el código de abajo (vive en la bandeja y no atiende al cierre normal).
+; No interrumpir tareas ni la devolución del Bluetooth durante una actualización.
 CloseApplications=no
+; El registro anterior contiene una eliminación recursiva de {app}. No heredar esa regla.
+UninstallLogMode=overwrite
 OutputDir={#Output}
 OutputBaseFilename=ZendrhaxLink-Setup-{#AppVersion}
 
@@ -58,6 +60,8 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
+es.CloseApp=Cierra Zendrhax Link desde el icono de la bandeja y espera a que termine de devolver el Bluetooth antes de continuar.
+en.CloseApp=Quit Zendrhax Link from the system tray and wait for Bluetooth to be returned before continuing.
 es.TaskDesktop=Crear un acceso directo en el escritorio
 en.TaskDesktop=Create a desktop shortcut
 es.TaskStartup=Abrir Zendrhax Link al iniciar Windows, para que tu PC esté siempre disponible
@@ -78,7 +82,11 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs i
 
 [InstallDelete]
 ; Lo que dejó una versión con el nombre anterior: su ejecutable y sus accesos directos.
-Type: files; Name: "{app}\MuseWindows.*"
+Type: files; Name: "{app}\MuseWindows.exe"
+Type: files; Name: "{app}\MuseWindows.dll"
+Type: files; Name: "{app}\MuseWindows.deps.json"
+Type: files; Name: "{app}\MuseWindows.runtimeconfig.json"
+Type: files; Name: "{app}\MuseWindows.pri"
 Type: files; Name: "{app}\Assets\muse.ico"
 Type: files; Name: "{autoprograms}\{#OldName}.lnk"
 Type: files; Name: "{autodesktop}\{#OldName}.lnk"
@@ -97,8 +105,8 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:OpenNow}"; Flags: nowait postinst
 Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WantsRelaunch
 
 [UninstallDelete]
-; Python deja __pycache__ junto a los .py; la carpeta de la app es solo nuestra.
-Type: filesandordirs; Name: "{app}"
+; Inno elimina solo los archivos del inventario. Se conservan los archivos ajenos.
+Type: dirifempty; Name: "{app}"
 
 [Code]
 const
@@ -111,19 +119,10 @@ var
   Upgrading: Boolean;   { ya había una versión instalada }
   HadStartup: Boolean;  { y arrancaba con Windows }
 
-{ Cierra la app (y con ella su motor) para poder reemplazar o borrar los archivos. }
-procedure CloseMuse;
-var
-  Code: Integer;
-  Closed: Boolean;
+{ La app mantiene el mutex hasta que termina el cierre del motor. }
+function AppRunning: Boolean;
 begin
-  Closed := False;
-  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#AppExe} /T /F', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
-    Closed := True;
-  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#OldExe} /T /F', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
-    Closed := True;
-  if Closed then
-    Sleep(1500);
+  Result := CheckForMutexes('Local\ZendrhaxLink.Running') or CheckForMutexes('Local\MuseWindowsEngine');
 end;
 
 { La app se actualizó a sí misma y quiere volver a abrirse al terminar. }
@@ -170,11 +169,21 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Attempt: Integer;
 begin
   Upgrading := Installed;
   HadStartup := RegValueExists(HKCU, RunKey, RunName);
-  CloseMuse;
-  Result := '';
+  if WantsRelaunch then
+    for Attempt := 1 to 60 do
+    begin
+      if not AppRunning then Break;
+      Sleep(500);
+    end;
+  if AppRunning then
+    Result := CustomMessage('CloseApp')
+  else
+    Result := '';
 end;
 
 { En una actualización silenciosa no hay casilla que mirar: se respeta lo que había. }
@@ -200,8 +209,9 @@ end;
 
 function InitializeUninstall: Boolean;
 begin
-  CloseMuse;
-  Result := True;
+  Result := not AppRunning;
+  if not Result then
+    SuppressibleMsgBox(CustomMessage('CloseApp'), mbInformation, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

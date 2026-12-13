@@ -83,7 +83,7 @@ public static class Paths
         {
             File.AppendAllText(AppLog, $"{DateTime.Now:s} {error}{Environment.NewLine}");
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }

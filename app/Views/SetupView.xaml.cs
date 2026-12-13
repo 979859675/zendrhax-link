@@ -72,11 +72,11 @@ public sealed partial class SetupView : UserControl
         {
             _again = false;     // vinculado y sin nada a medias: vuelve la vista de «listo»
         }
-        var assistant = !done || _again || pairing.Busy || pairing.Bluetooth != "ok";
+        var assistant = pairing.Problem is "linux_identity" or "cleanup_failed" || !done || _again || pairing.Busy || pairing.Bluetooth != "ok";
         Badge(PairBadge, PairBadgeText, "2", done);
         PairDonePanel.Visibility = ShowIf(ready && !assistant);
         PairIdlePanel.Visibility = ShowIf(ready && assistant);
-        RemoveLinuxLink.Visibility = ShowIf(pairing.Linux);
+        RemoveLinuxLink.Visibility = ShowIf(pairing.Linux && !pairing.Busy);
         PairDoneText.Text = _engine.State == LinkState.Connected
             ? Loc.T("Vinculado. {0}.", _engine.StatusText)
             : Loc.T("Este PC ya está vinculado con tu Muse.");
@@ -99,13 +99,16 @@ public sealed partial class SetupView : UserControl
             : "";
         Open(PhoneBar, phone);
 
-        var problem = _pairProblem.Length > 0 ? _pairProblem : _asked ? ProblemText(pairing) : "";
+        var problem = _pairProblem.Length > 0 ? _pairProblem : (_asked || pairing.Problem is "linux_identity" or "cleanup_failed") ? ProblemText(pairing) : "";
         PairProblem.Message = problem;
         PairProblem.Severity = pairing.Problem is "declined" or "cancelled" or "restart_needed" || _pairProblem.Length > 0
             ? InfoBarSeverity.Informational
             : InfoBarSeverity.Warning;
         Open(PairProblem, problem.Length > 0 && !pairing.Busy);
-        Open(LentBar, pairing.Bluetooth == "lent" && !pairing.Busy);
+        LentBar.Message = pairing.Bluetooth == "unknown"
+            ? Loc.T("No se pudo verificar el adaptador original. Comprueba la conexión y vuelve a intentarlo.")
+            : Loc.T("El Bluetooth de este PC sigue prestado al Linux, así que Windows no lo tiene.");
+        Open(LentBar, (pairing.Bluetooth is "lent" or "unknown") && !pairing.Busy);
         Open(BrokenBar, pairing.Bluetooth == "broken" && !pairing.Busy);
 
         var started = PairingState.StepIds.Any(id => pairing.Step(id) is "done" or "failed");
@@ -226,6 +229,9 @@ public sealed partial class SetupView : UserControl
         "cancelled" => Loc.T("Cancelado."),
         "restart_needed" => Loc.T("Windows tiene que reiniciarse para terminar de instalar su Linux integrado. Reinicia el PC, abre esta app y pulsa «Continuar»."),
         "wsl_failed" => Loc.T("No se pudo instalar o actualizar WSL, el Linux integrado de Windows. Mira «Detalles técnicos»."),
+        "linux_identity" => Loc.T("No se pudo verificar que este Linux pertenezca a Zendrhax Link. Se ha conservado."),
+        "cleanup_failed" => Loc.T("No se pudo borrar la copia temporal de los datos de vinculación en Linux. Revisa la distribución antes de continuar."),
+        "return_pending" => Loc.T("Primero hay que devolver el adaptador Bluetooth original."),
         "linux_failed" => Loc.T("No se pudo descargar el Linux de vinculación. Comprueba la conexión a internet y el espacio libre en el disco."),
         "no_winget" => Loc.T("Este Windows no tiene el instalador de aplicaciones (winget). Instala «usbipd-win» a mano desde su página y pulsa «Continuar»."),
         "usbipd_failed" => Loc.T("No se pudo instalar usbipd. Mira «Detalles técnicos»."),
@@ -313,7 +319,7 @@ public sealed partial class SetupView : UserControl
             Title = Loc.T("¿Quitar el Linux de vinculación?"),
             Content = new TextBlock
             {
-                Text = Loc.T("Solo sirve para vincular, así que quitarlo libera espacio y no afecta a la conexión con Muse. Si algún día vuelves a vincular, se descarga otra vez."),
+                Text = Loc.T("Se eliminará permanentemente la distribución {0} con todos sus archivos. La vinculación actual se conserva.", _engine.Pairing.Distro),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Loc.T("Quitar"),
@@ -322,6 +328,7 @@ public sealed partial class SetupView : UserControl
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
+            _asked = true;
             _engine.RemovePairingLinux();
         }
     }

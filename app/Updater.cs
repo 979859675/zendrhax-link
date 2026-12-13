@@ -47,9 +47,6 @@ public static partial class Updater
     /// <summary>Se llama cuando cambia <see cref="Latest"/>, en el hilo que hizo la consulta.</summary>
     public static event Action? Changed;
 
-    [GeneratedRegex(@"^ZendrhaxLink-Setup-\d+(\.\d+){1,3}\.exe$")]
-    private static partial Regex InstallerName();
-
     [GeneratedRegex(@"^sha256:([0-9a-fA-F]{64})$")]
     private static partial Regex Digest();
 
@@ -114,24 +111,26 @@ public static partial class Updater
             {
                 return found;
             }
-            foreach (var asset in assets.EnumerateArray())
+            var version = found.Version.ToString(3);
+            if (name != $"v{version}") return found;
+            var expected = $"ZendrhaxLink-Setup-{version}.exe";
+            var matches = assets.EnumerateArray().Where(asset => asset.ValueKind == JsonValueKind.Object &&
+                asset.TryGetProperty("name", out var candidate) && candidate.GetString() == expected).ToArray();
+            if (matches.Length != 1) return found;
+            var asset = matches[0];
+            if (asset.TryGetProperty("browser_download_url", out var from) && from.GetString() is string source &&
+                source == $"{DownloadPrefix}{name}/{expected}" &&
+                asset.TryGetProperty("size", out var bytes) && bytes.TryGetInt64(out var size) &&
+                size is > 0 and <= MaxInstallerBytes)
             {
-                if (asset.TryGetProperty("name", out var file) && file.GetString() is string fileName &&
-                    InstallerName().IsMatch(fileName) &&
-                    asset.TryGetProperty("browser_download_url", out var from) && from.GetString() is string source &&
-                    source.StartsWith(DownloadPrefix, StringComparison.Ordinal) &&
-                    asset.TryGetProperty("size", out var bytes) && bytes.TryGetInt64(out var size) &&
-                    size is > 0 and <= MaxInstallerBytes)
+                var digest = asset.TryGetProperty("digest", out var sum) && sum.GetString() is string text
+                    ? Digest().Match(text)
+                    : Match.Empty;
+                return found with
                 {
-                    var digest = asset.TryGetProperty("digest", out var sum) && sum.GetString() is string text
-                        ? Digest().Match(text)
-                        : Match.Empty;
-                    return found with
-                    {
-                        Installer = source, FileName = fileName, Size = size,
-                        Sha256 = digest.Success ? digest.Groups[1].Value.ToLowerInvariant() : null,
-                    };
-                }
+                    Installer = source, FileName = expected, Size = size,
+                    Sha256 = digest.Success ? digest.Groups[1].Value.ToLowerInvariant() : null,
+                };
             }
             return found;
         }
@@ -145,39 +144,47 @@ public static partial class Updater
     /// Baja el instalador a la carpeta temporal y comprueba tamaño y huella. Devuelve su ruta;
     /// lanza <see cref="InvalidDataException"/> si lo descargado no es el archivo publicado.
     /// </summary>
-    public static async Task<string> DownloadAsync(Release release, IProgress<double>? progress = null,
-        CancellationToken cancel = default)
+    public static Task<string> DownloadAsync(Release release, IProgress<double>? progress = null,
+        CancellationToken cancel = default) =>
+        DownloadAsync(release, Http, Path.Combine(Path.GetTempPath(), "ZendrhaxLink-update"),
+            TimeSpan.FromSeconds(30), progress, cancel);
+
+    internal static async Task<string> DownloadAsync(Release release, HttpClient client, string folder,
+        TimeSpan idleTimeout, IProgress<double>? progress = null, CancellationToken cancel = default)
     {
         if (!release.CanInstall)
         {
             throw new InvalidOperationException("esta versión no trae un instalador verificable");
         }
-        var folder = Path.Combine(Path.GetTempPath(), "ZendrhaxLink-update");
         Directory.CreateDirectory(folder);
         var target = Path.Combine(folder, release.FileName!);
         try
         {
-            using var response = await Http.GetAsync(release.Installer, HttpCompletionOption.ResponseHeadersRead, cancel);
+            using var response = await client.GetAsync(release.Installer, HttpCompletionOption.ResponseHeadersRead, cancel);
             response.EnsureSuccessStatusCode();
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            idle.CancelAfter(idleTimeout);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long done = 0;
-            await using (var source = await response.Content.ReadAsStreamAsync(cancel))
+            await using (var source = await response.Content.ReadAsStreamAsync(idle.Token))
             await using (var file = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 var buffer = new byte[1 << 16];
                 int read;
-                while ((read = await source.ReadAsync(buffer, cancel)) > 0)
+                while ((read = await source.ReadAsync(buffer, idle.Token)) > 0)
                 {
+                    idle.CancelAfter(idleTimeout);
                     done += read;
                     if (done > release.Size)
                     {
                         throw new InvalidDataException("el instalador descargado es más grande que el publicado");
                     }
                     hash.AppendData(buffer, 0, read);
-                    await file.WriteAsync(buffer.AsMemory(0, read), cancel);
+                    await file.WriteAsync(buffer.AsMemory(0, read), idle.Token);
                     progress?.Report((double)done / release.Size);
                 }
             }
+            idle.Token.ThrowIfCancellationRequested();
             var actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
             if (done != release.Size || actual != release.Sha256)
             {

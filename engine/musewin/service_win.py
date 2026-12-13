@@ -549,9 +549,7 @@ def run(app: bool = False) -> int:
     rules = Rules(rules_path(), on_change=(lambda current: send({"event": "rules", "rules": current}))
                   if send else None)
 
-    permissions = Permissions(
-        permissions_path(),
-        on_change=(lambda current: send({"event": "permissions", "permissions": current})) if send else None)
+    permissions = Permissions(permissions_path())
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny"
@@ -612,10 +610,10 @@ def run(app: bool = False) -> int:
                 if message.get("op") == "forget_rule":
                     rules.remove(message.get("rule"))
                 elif message.get("op") == "set_permission":
-                    if not permissions.set(message.get("command"), message.get("mode")):
-                        # Que la app vuelva a mostrar lo que de verdad está guardado.
-                        link.send({"event": "permissions", "permissions": permissions.as_dict()})
-                    elif message.get("command") == "pc.awake":
+                    saved = permissions.set(message.get("command"), message.get("mode"))
+                    link.send({"event": "permissions", "permissions": permissions.as_dict(),
+                               "saved": saved, "request": message.get("request")})
+                    if message.get("command") == "pc.awake":
                         keeper.refresh()        # apagarlo suelta el PC al momento
                 elif message.get("op") == "cancel_watch":
                     watches.cancel(watches_dir(), message.get("id"))
@@ -705,7 +703,7 @@ def run(app: bool = False) -> int:
             if pairing is not None:
                 # Si la app se cierra a media vinculación, el Bluetooth vuelve a Windows antes de salir.
                 pairing.cancel()
-                await asyncio.get_running_loop().run_in_executor(None, pairing.wait, 150)
+                await asyncio.to_thread(pairing.wait, None)
 
     # Las sesiones de muse-session viven lo que vive el motor: ni heredadas ni huérfanas.
     sessions.stop_all(sessions_dir())

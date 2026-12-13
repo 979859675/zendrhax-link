@@ -72,7 +72,7 @@
 
             <TextBlock Margin="0,24,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Conexión con Muse" />
             <controls:SettingCard x:Name="ConnectionCard" Glyph="&#xE774;" Header="Este PC">
-                <Button Click="OnReconnect" Content="Volver a conectar" />
+                <Button x:Name="ReconnectButton" Click="OnReconnect" Content="Volver a conectar" />
             </controls:SettingCard>
             <controls:SettingCard Description="Cambiar el token de Muse o ver cómo se vincula este PC."
                                   Glyph="&#xE9D5;"
@@ -97,6 +97,7 @@
                                      Click="OnUpdateNotes"
                                      Content="Ver novedades"
                                      Visibility="Collapsed" />
+                    <Button x:Name="CancelDownload" Click="OnCancelDownload" Content="Cancelar" Visibility="Collapsed" />
                     <Button x:Name="UpdateButton" Click="OnUpdate" Content="Buscar actualizaciones" />
                 </StackPanel>
             </controls:SettingCard>
@@ -112,7 +113,7 @@
             </controls:SettingCard>
 
             <TextBlock Margin="0,24,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Aplicación" />
-            <controls:SettingCard Description="Antes de que Muse cambie o reemplace un archivo, se guarda aquí cómo estaba, durante 14 días. Pídele a Muse que deshaga un cambio, o recupera tú el archivo desde esta carpeta. No cubre lo que cambie o borre con un comando."
+            <controls:SettingCard Description="Las herramientas de archivos guardan copias de hasta 100 MiB por archivo durante un máximo de 14 días, con 1 GiB en total. Si falla la copia se cancela el cambio. Los comandos de terminal quedan fuera."
                                   Glyph="&#xE7A7;"
                                   Header="Copias de archivos antes de cambiarlos">
                 <Button Click="OnOpenBackups" Content="Abrir carpeta" />

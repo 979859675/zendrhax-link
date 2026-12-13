@@ -79,6 +79,11 @@ public sealed partial class ApprovalWindow : Window
     private void ShowCountdown()
     {
         var left = _deadline - DateTimeOffset.Now;
+        if (left <= TimeSpan.Zero && !_answered)
+        {
+            CloseWithoutAnswer();
+            return;
+        }
         var seconds = Math.Max(0, (int)Math.Ceiling(left.TotalSeconds));
         var clock = $"{seconds / 60}:{seconds % 60:00}";
         CountdownText.Text = Loc.T("Si no respondes en {0}, no se hará.", clock);
@@ -258,6 +263,6 @@ public sealed partial class ApprovalWindow : Window
             return;
         }
         _answered = true;
-        Decided?.Invoke(decision);
+        Decided?.Invoke(DateTimeOffset.Now >= _deadline ? "deny" : decision);
     }
 }

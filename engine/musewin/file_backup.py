@@ -12,8 +12,9 @@ nombre. ``index.jsonl`` dice de dónde salió cada una.
 Lo que NO cubre: lo que Muse cambie o borre con un comando (``system.run``),
 porque ahí la app no sabe qué archivos se tocan.
 
-Límites: no se copian archivos de más de 100 MB, las copias se borran a los
-14 días y, si entre todas pasan de 1 GB, se borran las más antiguas.
+Límites: un archivo de más de 100 MiB no se copia y por eso tampoco se cambia
+(``why_not`` da la causa); las copias se borran a los 14 días y, si entre todas
+pasan de 1 GiB, se borran las más antiguas.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import json
 import logging
 import os
 import shutil
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -37,7 +39,6 @@ MAX_TOTAL_BYTES = 1024 ** 3
 MAX_FILE_BYTES = 100 * 1024 ** 2
 DEFAULT_LISTED = 20
 MAX_LISTED = 100
-PRUNE_EVERY_S = 3600.0
 INDEX = "index.jsonl"
 
 LIST_SPEC = {
@@ -75,14 +76,14 @@ class Backups:
         self.folder = Path(folder)
         self._clock = clock
         self._lock = threading.RLock()
-        self._pruned_at = 0.0
+        self._protected: str | None = None
 
     # ------------------------------------------------------------ el índice
 
     def _read(self) -> list[dict]:
         try:
             lines = (self.folder / INDEX).read_text(encoding="utf-8").splitlines()
-        except OSError:
+        except FileNotFoundError:
             return []
         found = []
         for line in lines:
@@ -97,9 +98,13 @@ class Backups:
     def _write(self, entries: list[dict]) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         temporary = self.folder / (INDEX + ".tmp")
-        temporary.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries),
-                             encoding="utf-8")
-        os.replace(temporary, self.folder / INDEX)
+        try:
+            with temporary.open("w", encoding="utf-8") as index:
+                for entry in entries:
+                    index.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            os.replace(temporary, self.folder / INDEX)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def _inside(self, path: str) -> bool:
         try:
@@ -130,7 +135,6 @@ class Backups:
         if os.path.isdir(path):
             return None
         now = self._clock()
-        self._prune(now)
         entries = self._read()
         taken = {entry["id"] for entry in entries}
         while (name := os.urandom(3).hex()) in taken:
@@ -140,7 +144,7 @@ class Backups:
                  "command": command, "new": not os.path.exists(path), "copy": None, "size": 0}
         if not entry["new"]:
             size = os.path.getsize(path)
-            if size > MAX_FILE_BYTES:
+            if size > min(MAX_FILE_BYTES, MAX_TOTAL_BYTES):
                 log.info("no backup before %s: the file is over %d MB", command, MAX_FILE_BYTES // 1024 ** 2)
                 return None
             day = self.folder / moment.strftime("%Y-%m-%d")
@@ -150,12 +154,38 @@ class Backups:
             while copy.exists():
                 number += 1
                 copy = day / f"{moment.strftime('%H-%M-%S')} ({number}) {os.path.basename(path)}"
-            shutil.copy2(path, copy)
             entry["copy"], entry["size"] = f"{day.name}/{copy.name}", size
-        self.folder.mkdir(parents=True, exist_ok=True)
-        with open(self.folder / INDEX, "a", encoding="utf-8") as index:
-            index.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        try:
+            if not entry["new"]:
+                before = os.stat(path)
+                shutil.copy2(path, copy)
+                after = os.stat(path)
+                if (before.st_ino != after.st_ino or before.st_mtime_ns != after.st_mtime_ns
+                        or copy.stat().st_size != size or after.st_size != size):
+                    raise OSError("the file changed while it was being copied")
+            self._prune(now, entries + [entry])
+        except OSError:
+            self._drop(entry)
+            raise
         return entry
+
+    def why_not(self, path: object) -> str:
+        """Por qué ``keep`` no guardó nada, dicho para Muse: la causa de verdad, no siempre la copia."""
+        if not isinstance(path, str) or not os.path.isabs(path):
+            return "path must be an absolute Windows path"
+        if self._inside(path):
+            return "the folder of backups cannot be changed with the file tools; nothing was changed"
+        if os.path.isdir(path):
+            return "that path is a folder, not a file; nothing was changed"
+        try:
+            big = os.path.getsize(path) > min(MAX_FILE_BYTES, MAX_TOTAL_BYTES)
+        except OSError:
+            big = False
+        if big:
+            return (f"the file is over {MAX_FILE_BYTES // 1024 ** 2} MiB, so no backup of it can be kept and it "
+                    "was not changed. If the owner really wants it replaced, do it with system.run.")
+        return ("Could not save a backup first, so nothing was changed. Check the free space and the "
+                "permissions of the owner's data folder.")
 
     def forget(self, entry: dict | None) -> None:
         """El cambio no llegó a hacerse: la copia sobra."""
@@ -178,26 +208,33 @@ class Backups:
         except OSError:
             pass
 
-    def _prune(self, now: float) -> None:
-        if now - self._pruned_at < PRUNE_EVERY_S:
-            return
-        self._pruned_at = now
-        entries = self._read()
+    def _prune(self, now: float, entries: list[dict] | None = None) -> None:
+        saving = entries is not None
+        if entries is None:
+            entries = self._read()
         oldest = datetime.fromtimestamp(now - KEEP_DAYS * 86400).astimezone()
-        kept, total = [], 0
-        for entry in reversed(entries):     # de la más nueva a la más antigua
+        kept, dropped = [], []
+        total = sum(entry["size"] for entry in entries if entry["id"] == self._protected)
+        for entry in reversed(entries):
+            if entry["id"] == self._protected:
+                kept.append(entry)
+                continue
             try:
                 when = datetime.strptime(entry.get("time", ""), "%Y-%m-%dT%H:%M:%S%z")
             except ValueError:
                 when = None
             size = int(entry.get("size") or 0)
             if when is None or when < oldest or total + size > MAX_TOTAL_BYTES:
-                self._drop(entry)
+                if saving and entry is entries[-1]:
+                    raise OSError("insufficient backup quota")
+                dropped.append(entry)
                 continue
             total += size
             kept.append(entry)
-        if len(kept) != len(entries):
+        if saving or dropped:
             self._write(list(reversed(kept)))
+            for entry in dropped:
+                self._drop(entry)
 
     # --------------------------------------------------- lo que pide Muse
 
@@ -268,7 +305,11 @@ class Backups:
                 raise Problem("there is a folder with that name now; nothing was changed")
             if entry["new"] and not os.path.exists(path):
                 raise Problem("that file is already gone; there is nothing to undo")
-            current = self._keep(path, RESTORE)
+            self._protected = entry["id"]
+            try:
+                current = self._keep(path, RESTORE)
+            finally:
+                self._protected = None
             if current is None and os.path.exists(path):
                 raise Problem("what is there now could not be kept first, so nothing was changed")
             if entry["new"]:
@@ -277,10 +318,17 @@ class Backups:
                 return {"path": path, "removed": True, "as_of": entry.get("time", ""),
                         **({"backup": current["id"]} if current and current.get("copy") else {})}
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            temporary = f"{path}.musewin-{os.getpid()}.tmp"
+            fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".restore-", suffix=".tmp")
+            os.close(fd)
             try:
                 shutil.copy2(self.folder / entry["copy"], temporary)
-                os.replace(temporary, path)
+                if current and current["new"]:
+                    os.rename(temporary, path)
+                else:
+                    os.replace(temporary, path)
+            except OSError:
+                self.forget(current)
+                raise
             finally:
                 if os.path.exists(temporary):
                     os.unlink(temporary)

@@ -49,6 +49,7 @@ UBUNTU = "Ubuntu-24.04"
 MIN_WSL = (2, 6, 0)             # con la que se probó: su núcleo trae el controlador btusb
 WINGET_ID = "dorssel.usbipd-win"
 STEPS = ("wsl", "linux", "usbipd", "share", "pair")
+OWNER = "wsl-managed.json"
 MARKER = "bluetooth-lent.json"
 LINUX_STATE = "/var/lib/musegadget-windows"     # donde pair.sh deja la copia de identidad y token
 BACK_WAIT_S = 60
@@ -137,6 +138,21 @@ class Tools:
 
     def __init__(self, shell: str = "powershell.exe") -> None:
         self.shell = shell
+
+    def distro_id(self, name: str) -> str | None:
+        # La identidad de registro cambia al reinstalar una distribución con el mismo nombre.
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Lxss") as root:
+                for index in range(winreg.QueryInfoKey(root)[0]):
+                    key = winreg.EnumKey(root, index)
+                    with contextlib.suppress(OSError), winreg.OpenKey(root, key) as distro:
+                        if winreg.QueryValueEx(distro, "DistributionName")[0].casefold() == name.casefold():
+                            return key
+        except OSError:
+            pass
+        return None
 
     def _env(self) -> dict:
         return {**os.environ, "WSL_UTF8": "1", "NO_COLOR": "1"}
@@ -303,6 +319,23 @@ class Assistant:
         self._phone_name = ""
         self._bluetooth = "ok"
         self._just_paired = False
+        self.distro = DISTRO
+        self._owner = self.folder / OWNER
+        self._return_instance = ""
+        try:
+            name = json.loads(self._owner.read_text(encoding="utf-8"))["name"]
+            if isinstance(name, str) and re.fullmatch(r"MuseVincular(?:-[0-9a-f]{8})?", name):
+                self.distro = name
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+
+    def _owned(self) -> bool:
+        try:
+            owner = json.loads(self._owner.read_text(encoding="utf-8"))
+            return (owner["name"] == self.distro and bool(owner["id"])
+                    and owner["id"] == self.tools.distro_id(self.distro))
+        except (OSError, ValueError, TypeError, KeyError):
+            return False
 
     # ------------------------------------------------------------ lo que ve la app
 
@@ -310,7 +343,7 @@ class Assistant:
         facts = self._facts or {}
         adapter = facts.get("adapter") or {}
         return {
-            "event": "pairing",
+            "event": "pairing", "distro": self.distro,
             "known": self._facts is not None,
             "steps": [{"id": step, "state": self._state(step)} for step in STEPS],
             "busy": self._busy, "stage": self._stage, "ready": self._ready, "problem": self._problem,
@@ -362,8 +395,35 @@ class Assistant:
             return None
         return value if isinstance(value, dict) and _BUSID.match(str(value.get("busid", ""))) else None
 
+    def _adopt(self, listed: set[str]) -> None:
+        """Deja constancia, una sola vez, de si el Linux de una versión anterior es de la app.
+
+        Hasta la 0.1.34 la app creaba «MuseVincular» sin apuntar que era suyo. La primera vez que
+        mira un PC sin constancia, si esa distribución existe la da por suya (si no, se quedaría
+        ocupando disco sin poder usarse ni quitarse desde aquí). También apunta que no la había:
+        así una distribución con ese nombre que aparezca más tarde ya no se adopta.
+        """
+        if self._owner.exists():
+            return
+        present = DISTRO.lower() in listed
+        found = self.tools.distro_id(DISTRO) if present else None
+        if present and not found:
+            return          # está, pero no se pudo leer su identidad: se mira otra vez la próxima
+        record = {"name": DISTRO, "id": found, "adopted": True} if found else {"name": "", "id": ""}
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            temp = self._owner.with_suffix(".tmp")
+            temp.write_text(json.dumps(record), encoding="utf-8")
+            os.replace(temp, self._owner)
+        except OSError as exc:
+            log.warning("pairing assistant: could not record the Linux owner: %s", type(exc).__name__)
+            return
+        if found:
+            self.distro = DISTRO
+            log.info("pairing assistant: adopted the pairing Linux made by an earlier version")
+
     def look(self) -> dict:
-        """Qué hay ya en este PC. No cambia nada."""
+        """Qué hay ya en este PC. Solo apunta, la primera vez, de quién es el Linux de vinculación."""
         tools = self.tools
         version = None
         if tools.wsl_installed():
@@ -373,12 +433,16 @@ class Assistant:
         linux = False
         if version is not None:
             code, out = tools.run(["wsl.exe", "--list", "--quiet"], 30)
-            linux = code == 0 and DISTRO.lower() in {line.strip().lower() for line in out.splitlines()}
+            listed = {line.strip().lower() for line in out.splitlines()} if code == 0 else set()
+            if code == 0:
+                self._adopt(listed)
+            linux = self.distro.lower() in listed and self._owned()
         usbipd, devices = tools.usbipd(), []
         if usbipd:
             code, out = tools.run([usbipd, "state"], 30)
-            with contextlib.suppress(ValueError, AttributeError):
-                devices = [device for device in json.loads(out).get("Devices", []) if isinstance(device, dict)]
+            if code == 0:
+                with contextlib.suppress(ValueError, AttributeError, TypeError):
+                    devices = [device for device in json.loads(out).get("Devices", []) if isinstance(device, dict)]
         facts = {
             "wsl": {"installed": version is not None, "ok": version is not None and version >= MIN_WSL},
             "linux": linux, "usbipd": usbipd,
@@ -387,7 +451,10 @@ class Assistant:
         }
         self._facts = facts
         adapter = facts["adapter"]
-        if adapter["lent"]:
+        if self._marker() and (not adapter["known"] or not adapter["busid"]
+                               or (not adapter["lent"] and not adapter["working"] and self._bluetooth == "unknown")):
+            self._bluetooth = "unknown"
+        elif adapter["lent"]:
             self._bluetooth = "lent"
         elif adapter["usb"] and adapter["instance"] and not adapter["working"]:
             self._bluetooth = "broken"          # está en Windows, pero Windows no lo arranca
@@ -400,14 +467,17 @@ class Assistant:
         usb = [radio for radio in radios if str(radio["instance"]).upper().startswith("USB\\")]
         usb.sort(key=lambda radio: radio.get("status") != "OK")
         marker = self._marker()
-        if usb:
-            instance, name = usb[0]["instance"], usb[0].get("name") or "Bluetooth"
-        elif marker:        # prestado a WSL: Windows ya no lo ve como Bluetooth
+        if self._return_instance:
+            usb.sort(key=lambda radio: radio["instance"].upper() != self._return_instance.upper())
+        if marker:
             instance, name = str(marker.get("instance", "")), str(marker.get("name", "")) or "Bluetooth"
+            usb = [radio for radio in usb if radio["instance"].upper() == instance.upper()]
+        elif usb:
+            instance, name = usb[0]["instance"], usb[0].get("name") or "Bluetooth"
         else:
             instance, name = "", (radios[0].get("name") or "Bluetooth") if radios else ""
         device = by_instance.get(instance.upper()) if instance else None
-        if device is None and not usb:
+        if device is None and not usb and not marker:
             # Prestado sin que lo sepamos (a mano, o se borró la marca): se reconoce por su nombre.
             device = next((one for one in devices if one.get("ClientIPAddress")
                            and "bluetooth" in str(one.get("Description", "")).lower()), None)
@@ -415,6 +485,7 @@ class Assistant:
                 instance, name = str(device.get("InstanceId", "")), str(device.get("Description", ""))
         busid = str(device.get("BusId", "")) if device else ""
         return {
+            "known": device is not None,
             "found": bool(radios) or device is not None, "usb": bool(usb) or device is not None,
             "working": bool(usb) and usb[0].get("status") == "OK",
             "name": name, "instance": instance, "busid": busid if _BUSID.match(busid) else "",
@@ -448,7 +519,7 @@ class Assistant:
     def cancel(self) -> None:
         self._stop.set()
 
-    def wait(self, timeout_s: float = 30) -> None:
+    def wait(self, timeout_s: float | None = 30) -> None:
         thread = self._thread
         if thread is not None:
             thread.join(timeout_s)
@@ -463,6 +534,8 @@ class Assistant:
         def body() -> None:
             try:
                 task()
+            except Problem as problem:
+                self._problem = {"code": problem.code, "detail": problem.detail, "step": self._running or ""}
             except Exception:       # noqa: BLE001 - que el hilo no muera sin avisar a la app
                 log.exception("pairing assistant: unexpected failure")
                 self._problem = {"code": "unexpected", "detail": "", "step": self._running or ""}
@@ -485,6 +558,8 @@ class Assistant:
         self._emit()
         try:
             facts = self.look()
+            if self._marker():
+                raise Problem("return_pending")
             if not facts["token"]:
                 raise Problem("no_token")
             for step in STEPS[:-1]:
@@ -540,10 +615,23 @@ class Assistant:
             raise Problem("restart_needed")
 
     def _do_linux(self) -> None:
-        code = self.tools.stream(["wsl.exe", "--install", UBUNTU, "--name", DISTRO, "--no-launch"], 3600,
+        code, out = self.tools.run(["wsl.exe", "--list", "--quiet"], 30)
+        if code:
+            raise Problem("linux_failed", out)
+        if self.distro.lower() in {line.strip().lower() for line in out.splitlines()}:
+            # Una instalación anterior sin identificador queda intacta.
+            self.distro = f"{DISTRO}-{os.urandom(4).hex()}"
+        code = self.tools.stream(["wsl.exe", "--install", UBUNTU, "--name", self.distro, "--no-launch"], 3600,
                                  self._say, self._stop)
         if code != 0:
             raise Problem("linux_failed", self._tail())
+        registration = self.tools.distro_id(self.distro)
+        if not registration:
+            raise Problem("linux_identity")
+        self.folder.mkdir(parents=True, exist_ok=True)
+        temp = self._owner.with_suffix(".tmp")
+        temp.write_text(json.dumps({"name": self.distro, "id": registration}), encoding="utf-8")
+        os.replace(temp, self._owner)
         code, out = self.tools.run(self._in_linux("true"), 300)
         if code != 0:
             self._say(out)
@@ -572,7 +660,9 @@ class Assistant:
             raise Problem("share_failed", self._tail())
 
     def _in_linux(self, *command: str) -> list[str]:
-        return ["wsl.exe", "-d", DISTRO, "-u", "root", "--exec", *command]
+        if not self._owned():
+            raise Problem("linux_identity")
+        return ["wsl.exe", "-d", self.distro, "-u", "root", "--exec", *command]
 
     def _do_pair(self, force: bool) -> None:
         adapter, usbipd = self._facts["adapter"], self._facts["usbipd"]
@@ -584,14 +674,21 @@ class Assistant:
         found = _VID_PID.search(adapter["instance"])
         firmware = KNOWN_FIRMWARE.get(f"{found.group(1)}:{found.group(2)}".upper(), ()) if found else ()
         self.folder.mkdir(parents=True, exist_ok=True)
-        (self.folder / MARKER).write_text(json.dumps(
+        pending = self.folder / (MARKER + ".tmp")
+        pending.write_text(json.dumps(
             {"busid": adapter["busid"], "instance": adapter["instance"], "name": adapter["name"]}), encoding="utf-8")
+        os.replace(pending, self.folder / MARKER)
         outcome, awake = "", None
         try:
             self._stage, self._bluetooth = "lending", "lent"
             self._emit()
             awake = self._wake_linux()
-            code, out = self.tools.run([usbipd, "attach", "--wsl", DISTRO, "--busid", adapter["busid"]], 180)
+            self._check_stop()
+            current = self.look()["adapter"]
+            if not current["known"] or not current["busid"] or current["lent"]:
+                raise Problem("lend_failed")
+            adapter = current
+            code, out = self.tools.run([usbipd, "attach", "--wsl", self.distro, "--busid", adapter["busid"]], 180)
             self._say(out)
             if code != 0:
                 raise Problem("lend_failed", self._tail())
@@ -604,7 +701,7 @@ class Assistant:
                 raise Problem(_SETUP_PROBLEMS.get(code, "prepare_failed"), self._tail(4))
             self._check_stop()
 
-            self.tools.run(self._in_linux("rm", "-rf", LINUX_STATE), 60)
+            self._clear_state()
 
             def on_line(line: str) -> None:
                 nonlocal outcome
@@ -631,9 +728,7 @@ class Assistant:
         finally:
             self._stage = "returning"
             self._emit()
-            self._clean_linux()
-            self._return(adapter["busid"], adapter["instance"])
-            self._rest_linux(awake)
+            self._finish_return(awake)
         if self.on_paired is not None:
             self.on_paired()
 
@@ -642,7 +737,7 @@ class Assistant:
         held = self.tools.hold(self._in_linux("sleep", str(AWAKE_S)))
         for _ in range(30):
             code, out = self.tools.run(["wsl.exe", "--list", "--running", "--quiet"], 30)
-            if code == 0 and DISTRO.lower() in {line.strip().lower() for line in out.splitlines()}:
+            if code == 0 and self.distro.lower() in {line.strip().lower() for line in out.splitlines()}:
                 return held
             self.tools.sleep(1)
         # No arranca (lo típico: Windows aún no ha reiniciado tras instalar WSL). Que se vea por qué.
@@ -654,12 +749,31 @@ class Assistant:
     def _rest_linux(self, held=None) -> None:
         """El Linux de vinculación no se queda encendido: solo es suyo, apagarlo no toca otros."""
         self.tools.release(held)
-        self.tools.run(["wsl.exe", "--terminate", DISTRO], 60)
+        if self._owned():
+            self.tools.run(["wsl.exe", "--terminate", self.distro], 60)
 
-    def _clean_linux(self) -> None:
-        """Nada de la vinculación se queda corriendo ni guardado dentro del Linux."""
-        self.tools.run(self._in_linux("pkill", "-f", "pair_wsl.py"), 30)
-        self.tools.run(self._in_linux("rm", "-rf", LINUX_STATE), 60)
+    def _clear_state(self) -> None:
+        code, _ = self.tools.run(self._in_linux("rm", "-rf", LINUX_STATE), 60)
+        if code:
+            raise Problem("cleanup_failed")
+
+    def _finish_return(self, held=None) -> None:
+        # Incluso si la limpieza falla, se intenta devolver el dispositivo original.
+        try:
+            if self._owned():
+                self.tools.run(self._in_linux("pkill", "-f", "pair_wsl.py"), 30)
+                self._clear_state()
+            elif self._marker():
+                raise Problem("linux_identity")
+        finally:
+            try:
+                adapter = self.look()["adapter"]
+                if adapter["known"] and adapter["busid"]:
+                    self._return(adapter["busid"], adapter["instance"])
+                else:
+                    self._bluetooth = "unknown"
+            finally:
+                self._rest_linux(held)
 
     def _return(self, busid: str, instance: str) -> None:
         """Devuelve el adaptador a Windows y espera a que vuelva a funcionar."""
@@ -674,42 +788,40 @@ class Assistant:
                 break
             self.tools.sleep(3)
             waited += 3
-        if status == "OK":
-            self._bluetooth = "ok"
-            with contextlib.suppress(OSError):
-                (self.folder / MARKER).unlink()
-            log.info("pairing assistant: the Bluetooth adapter is back in Windows")
+        adapter = self.look()["adapter"]
+        if not adapter["known"] or adapter["instance"].upper() != instance.upper():
+            self._bluetooth = "unknown"
             return
-        self.look()
-        if self._facts["adapter"]["lent"]:
-            self._bluetooth = "lent"            # sigue prestado: la marca se queda para reintentar
+        if adapter["lent"]:
+            self._bluetooth = "lent"
+            return
+        if not adapter["busid"] or (status in ("", "Unknown") and not adapter["working"]):
+            self._bluetooth = "unknown"
+            return
+        self._return_instance = instance
+        if status != "OK" and not adapter["working"]:
+            self._bluetooth = "broken"
         else:
-            self._bluetooth = "broken"          # devuelto, pero Windows no lo arranca
-            with contextlib.suppress(OSError):
-                (self.folder / MARKER).unlink()
-        log.warning("pairing assistant: the Bluetooth adapter did not come back cleanly (%s, %s)",
-                    self._bluetooth, status or "absent")
+            self._bluetooth = "ok"
+        with contextlib.suppress(OSError):
+            (self.folder / MARKER).unlink()
 
     def _return_now(self) -> None:
-        marker = self._marker()
-        adapter = self.look()["adapter"]
-        busid = (marker or {}).get("busid") or adapter["busid"]
-        instance = (marker or {}).get("instance") or adapter["instance"]
-        if not busid:
+        self._problem = None
+        if not self._marker() and not self.look()["adapter"]["lent"]:
             return
         self._stage = "returning"
         self._emit()
-        linux = self._facts["linux"]
-        if linux:
-            self._clean_linux()
-        self._return(str(busid), str(instance))
-        if linux:
-            self._rest_linux()
+        self._finish_return()
 
     def _remove_linux(self) -> None:
-        if self._facts is None:
-            self.look()
-        if self._facts["adapter"]["lent"]:
+        self._problem = None
+        if self._marker() or self.look()["adapter"]["lent"]:
             self._return_now()
-        code, out = self.tools.run(["wsl.exe", "--unregister", DISTRO], 300)
+        if self._marker() or not self._owned():
+            raise Problem("linux_identity")
+        code, out = self.tools.run(["wsl.exe", "--unregister", self.distro], 300)
         self._say(out)
+        if code:
+            raise Problem("linux_failed")
+        self._owner.unlink(missing_ok=True)

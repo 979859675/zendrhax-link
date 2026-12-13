@@ -47,6 +47,8 @@ class Outputs:
         self._clock = clock
         self._lock = threading.Lock()
         self._pruned_at = 0.0
+        self._active: set[Path] = set()
+        self._used: int | None = None
 
     def new_path(self, stream: str) -> Path:
         """Un archivo nuevo para un flujo (``stdout`` o ``stderr``)."""
@@ -59,6 +61,28 @@ class Outputs:
                 pass
             return path
 
+    def open_stream(self, stream: str):
+        path = self.new_path(stream)
+        with self._lock:
+            file = open(path, "xb", buffering=0)
+            self._active.add(path)
+            return path, file
+
+    def write(self, file, data: bytes) -> int:
+        # Se contabiliza cada bloque, también si stdout y stderr se escriben a la vez.
+        with self._lock:
+            if self._used is None or self._used + len(data) > MAX_TOTAL_BYTES:
+                self._prune(self._clock(), reserve=len(data))
+            if self._used is None or self._used + len(data) > MAX_TOTAL_BYTES:
+                raise OSError("output storage quota reached")
+            written = file.write(data)
+            self._used += written
+            return written
+
+    def finished(self, path: Path) -> None:
+        with self._lock:
+            self._active.discard(path)
+
     def holds(self, path: object) -> bool:
         """Si ``path`` es uno de estos archivos, de verdad dentro de la carpeta (no un enlace a otro sitio)."""
         if not isinstance(path, str) or not os.path.isabs(path):
@@ -70,25 +94,26 @@ class Outputs:
         except OSError:
             return False
 
-    def _prune(self, now: float) -> None:
-        if now - self._pruned_at < PRUNE_EVERY_S:
+    def _prune(self, now: float, reserve: int = 0) -> None:
+        if not reserve and now - self._pruned_at < PRUNE_EVERY_S and self._used is not None:
             return
         self._pruned_at = now
         try:
-            files = sorted((entry for entry in os.scandir(self.folder) if entry.is_file(follow_symlinks=False)),
-                           key=lambda entry: entry.stat().st_mtime, reverse=True)
+            files = sorted(((p.stat(), p) for p in self.folder.iterdir()
+                            if p.is_file() and not p.is_symlink()), key=lambda pair: pair[0].st_mtime)
+            total = sum(info.st_size for info, _ in files)
+            for info, path in files:
+                if path in self._active:
+                    continue
+                if now - info.st_mtime > KEEP_DAYS * 86400 or total + reserve > MAX_TOTAL_BYTES:
+                    try:
+                        path.unlink()
+                        total -= info.st_size
+                    except OSError:
+                        continue
+            self._used = total
         except OSError:
-            return
-        total = 0
-        for entry in files:             # del más nuevo al más antiguo
-            try:
-                info = entry.stat()
-                if now - info.st_mtime > KEEP_DAYS * 86400 or total + info.st_size > MAX_TOTAL_BYTES:
-                    os.unlink(entry.path)
-                else:
-                    total += info.st_size
-            except OSError:
-                pass
+            self._used = None
 
 
 class Spool:
@@ -137,8 +162,7 @@ class Spool:
         if self._outputs is None:
             return
         try:
-            self.path = self._outputs.new_path(self._stream)
-            self._file = open(self.path, "wb")
+            self.path, self._file = self._outputs.open_stream(self._stream)
         except OSError as exc:
             log.warning("the whole output could not be kept: %s", exc.strerror or type(exc).__name__)
             self.path, self._file = None, None
@@ -148,8 +172,10 @@ class Spool:
             return
         data = data[:max(0, MAX_SAVED_BYTES - self.saved)]
         try:
-            self._file.write(data)
-            self.saved += len(data)
+            written = self._outputs.write(self._file, data)
+            self.saved += written
+            if written != len(data):
+                raise OSError("incomplete output write")
         except OSError as exc:
             log.warning("the whole output could not be kept: %s", exc.strerror or type(exc).__name__)
             self._close_file()
@@ -160,6 +186,7 @@ class Spool:
                 self._file.close()
             except OSError:
                 pass
+            self._outputs.finished(self.path)
             self._file = None
 
     def close(self) -> None:
@@ -175,13 +202,10 @@ class Spool:
                 return text, False
             # Cabe en bytes pero no en el mensaje (texto no latino, que JSON escribe más largo):
             # se guarda entero ahora, que aún está en memoria.
-            if self._outputs is not None:
-                try:
-                    self.path = self._outputs.new_path(self._stream)
-                    self.path.write_bytes(bytes(self.head))
-                    self.saved = len(self.head)
-                except OSError:
-                    self.path = None
+            if self._outputs is not None and self.path is None:
+                self._open()
+                self._write(bytes(self.head))
+                self._close_file()
         head = bytes(self.head[:HEAD_BYTES])
         if b"\n" in head:
             head = head[:head.rindex(b"\n") + 1]

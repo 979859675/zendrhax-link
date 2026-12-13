@@ -12,7 +12,7 @@ import concurrent.futures
 import dataclasses
 import hashlib
 import json
-import asyncio
+import codecs
 import io
 import os
 import struct
@@ -302,8 +302,10 @@ class AppLinkTest(unittest.TestCase):
         to_app_r, to_app_w = os.pipe()
         self.app_out = os.fdopen(to_engine_w, "wb", buffering=0)
         self.app_in = os.fdopen(to_app_r, "rb")
-        self.link = AppLink(os.fdopen(to_engine_r, "rb"), os.fdopen(to_app_w, "wb", buffering=0),
-                            ask_timeout_s=0.5)
+        reader, writer = os.fdopen(to_engine_r, "rb"), os.fdopen(to_app_w, "wb", buffering=0)
+        self.link = AppLink(reader, writer, ask_timeout_s=0.5)
+        for pipe in (writer, reader, self.app_in, self.app_out):
+            self.addCleanup(pipe.close)
         self.closed = threading.Event()
         self.link.on_closed = self.closed.set
         self.link.start()
@@ -2007,8 +2009,10 @@ class FileBackupTest(unittest.TestCase):
         self.assertEqual(len([path for path in (self.root / "backups").rglob("*") if path.is_file()
                               and path.name != "index.jsonl"]), 1)
         with mock.patch.object(file_backup, "MAX_FILE_BYTES", 8):     # un archivo demasiado grande no se copia
-            big = self.run_ok("file.edit", path=str(self.file), old_text="a * b", new_text="a / b")
-        self.assertNotIn("backup", big)
+            before = self.file.read_bytes()
+            big = self.executor.run("file.edit", dict(path=str(self.file), old_text="a * b", new_text="a / b"))
+            self.assertFalse(big["ok"])
+            self.assertEqual(before, self.file.read_bytes())
         self.now += 3600 + 1
         with mock.patch.object(file_backup, "MAX_TOTAL_BYTES", 1):    # sin sitio: se borran las más antiguas
             self.assertEqual(self.run_ok("file.backups")["total"], 0)
@@ -2017,7 +2021,8 @@ class FileBackupTest(unittest.TestCase):
         inside = self.root / "backups" / "nota.txt"
         inside.parent.mkdir(exist_ok=True)
         inside.write_bytes(b"1")
-        self.assertNotIn("backup", self.write(inside, b"2")["payload"])
+        self.assertFalse(self.write(inside, b"2")["ok"])
+        self.assertEqual(inside.read_bytes(), b"1")
         self.assertIsNone(self.backups.keep(str(self.root), "file.edit"))       # una carpeta
         self.assertIsNone(self.backups.keep("relativo.txt", "file.edit"))
 
@@ -2468,7 +2473,7 @@ class ProjectsTest(unittest.TestCase):
         def git(*args: str) -> None:
             subprocess.run(["git", "-C", str(self.web), "-c", "user.name=prueba", "-c", "user.email=prueba@example.com",
                             "-c", "commit.gpgsign=false", *args], check=True, capture_output=True,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
+                           creationflags=subprocess.CREATE_NO_WINDOW, env=os.environ.copy())
 
         git("init", "-q", "-b", "main")
         self.assertEqual(projects.git_state(str(self.web)), "branch main (no commits yet); clean, nothing uncommitted")
@@ -3421,6 +3426,9 @@ class FakePairTools:
         self.vm_state = "EnablePending"   # el componente de Windows, tras instalar WSL
         self.held = 0
 
+    def distro_id(self, name):
+        return "simulated-guid" if name in self.distros else None
+
     def wsl_installed(self) -> bool:
         return self.wsl is not None
 
@@ -3489,7 +3497,7 @@ class FakePairTools:
         line = " ".join(argv)
         self.calls.append(line)
         if argv[:2] == ["wsl.exe", "--install"]:
-            self.distros.append(pair_assistant.DISTRO)
+            self.distros.append(argv[argv.index("--name") + 1])
             return 0
         if argv[0] == "winget":
             self.has_usbipd = True
@@ -3530,6 +3538,8 @@ class PairAssistantTest(unittest.TestCase):
     def setUp(self) -> None:
         self.folder = Path(tempfile.mkdtemp(prefix="musewin-pairing-"))
         self.tools = FakePairTools()
+        (self.folder / pair_assistant.OWNER).write_text(json.dumps(
+            {"name": pair_assistant.DISTRO, "id": "simulated-guid"}), encoding="utf-8")
         self.token = True
         self.seen: list[dict] = []
         self.told = 0
@@ -3751,11 +3761,217 @@ class PairAssistantTest(unittest.TestCase):
         self.assertFalse(self.assistant.snapshot()["busy"])
         self.assertEqual(self.called("attach"), [])
 
+    def test_a_linux_from_an_earlier_version_is_adopted_once(self):
+        # Hasta la 0.1.34 la app creaba «MuseVincular» sin dejar constancia de que era suyo.
+        (self.folder / pair_assistant.OWNER).unlink()
+        self.assistant = self.make()
+        self.assertTrue(self.assistant.look()["linux"])
+        owner = json.loads((self.folder / pair_assistant.OWNER).read_text(encoding="utf-8"))
+        self.assertEqual((owner["name"], owner["id"]), (pair_assistant.DISTRO, "simulated-guid"))
+        self.assertEqual(self.called("--exec"), [])        # adoptarlo no lo arranca
+        self.assertEqual(self.steps(self.go())["linux"], "done")
+        self.assertEqual(self.called("wsl.exe --install"), [])     # no se descarga otro
+        self.assistant.remove_linux()
+        self.assistant.wait(5)
+        self.assertTrue(self.called("--unregister " + pair_assistant.DISTRO))
+
+    def test_an_unreadable_identity_is_looked_at_again(self):
+        (self.folder / pair_assistant.OWNER).unlink()
+        real, self.tools.distro_id = self.tools.distro_id, lambda name: None
+        self.assistant = self.make()
+        self.assertFalse(self.assistant.look()["linux"])
+        self.assertFalse((self.folder / pair_assistant.OWNER).exists())
+        self.tools.distro_id = real
+        self.assertTrue(self.assistant.look()["linux"])
+
+    def test_a_linux_that_appears_later_is_not_adopted(self):
+        (self.folder / pair_assistant.OWNER).unlink()
+        self.tools.distros = ["Ubuntu-24.04"]
+        self.assistant = self.make()
+        self.assertFalse(self.assistant.look()["linux"])        # queda apuntado que no había ninguno
+        self.tools.distros.append(pair_assistant.DISTRO)        # alguien crea una con ese nombre
+        self.assertFalse(self.assistant.look()["linux"])
+        self.assistant.remove_linux()
+        self.assistant.wait(5)
+        self.assertFalse(self.called("--unregister"))
+
+    def test_unowned_distribution_is_never_removed_or_started(self):
+        (self.folder / pair_assistant.OWNER).write_text('{"name": "", "id": ""}', encoding="utf-8")
+        self.assistant = self.make()
+        self.assistant.remove_linux()
+        self.assistant.wait(5)
+        self.assertFalse(self.called("--unregister"))
+        self.assertFalse(self.called("--exec"))
+        self.assertEqual(self.assistant.snapshot()["problem"]["code"], "linux_identity")
+        self.assertTrue(self.go()["ready"])
+        self.assertNotEqual(self.assistant.distro, pair_assistant.DISTRO)
+        self.assertIn(pair_assistant.DISTRO, self.tools.distros)
+
+    def test_reinstalled_distro_is_preserved(self):
+        self.tools.distro_id = lambda name: "new-guid"
+        self.assistant.remove_linux()
+        self.assistant.wait(5)
+        self.assertFalse(self.called("--unregister"))
+
+    def test_failed_cleanup_still_returns_the_radio(self):
+        run = self.tools.run
+
+        def fail_cleanup(argv, timeout_s=60):
+            if "rm" in argv:
+                return 1, "failed"
+            return run(argv, timeout_s)
+
+        self.tools.run = fail_cleanup
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "cleanup_failed")
+        self.assertFalse(self.tools.lent)
+        self.assertFalse(self.called("pair.sh"))
+
+    def test_second_radio_never_hides_failed_return_or_failed_query(self):
+        marker = self.folder / pair_assistant.MARKER
+        marker.write_text(json.dumps({"busid": "9-9", "instance": FakePairTools.INSTANCE,
+                                      "name": "A"}), encoding="utf8")
+        self.tools.lent = True
+        self.tools.radios = lambda: [{"instance": r"USB\B", "name": "B", "status": "OK"}]
+        run = self.tools.run
+        for unknown in (False, True):
+            with self.subTest(unknown=unknown):
+                def no_return(argv, timeout_s=60):
+                    if "detach" in argv or ("state" in argv and unknown):
+                        self.tools.calls.append(" ".join(argv))
+                        return 1, "failed"
+                    return run(argv, timeout_s)
+
+                self.tools.run = no_return
+                self.tools.calls.clear()
+                self.assertTrue(self.assistant.recover())
+                self.assistant.wait(5)
+                state = self.assistant.snapshot()
+                self.assertEqual(state["adapter"], "A")
+                self.assertEqual(state["bluetooth"], "unknown" if unknown else "lent")
+                self.assertTrue(marker.exists())
+                self.assertFalse(self.called("detach --busid 9-9"))
+                self.assertEqual(len(self.called("detach --busid 1-14")), 0 if unknown else 1)
+
     def test_removing_the_linux_copy(self) -> None:
         self.assertTrue(self.assistant.remove_linux())
         self.assistant.wait(20)
         self.assertEqual(self.called("--unregister"), [f"wsl.exe --unregister {pair_assistant.DISTRO}"])
         self.assertFalse(self.assistant.snapshot()["linux"])
+
+
+class ReliabilityTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.folder = Path(self.temp.name)
+        self.path = self.folder / "demo.txt"
+        self.executor = WindowsExecutor()
+        self.executor.backups = file_backup.Backups(self.folder / "copies")
+
+    def test_failed_index_keeps_original_for_all_writers(self):
+        self.path.write_bytes(b"before")
+        with mock.patch.object(self.executor.backups, "_write", side_effect=OSError("full")):
+            for command, args in [("file.create", dict(text="after", overwrite=True)),
+                                  ("file.edit", dict(old_text="before", new_text="after")),
+                                  ("file.write", dict(data_b64="YWZ0ZXI=", final=True))]:
+                result = self.executor.run(command, {"path": str(self.path), **args})
+                self.assertFalse(result["ok"])
+                self.assertIn("backup", result["error"])
+                self.assertEqual(self.path.read_bytes(), b"before")
+        self.assertFalse(self.executor.backups.listed({})["backups"])
+
+    def test_concurrent_creation_is_preserved(self):
+        rename = os.rename
+
+        def external(src, dst):
+            self.path.write_bytes(b"external")
+            rename(src, dst)
+
+        with mock.patch.object(os, "rename", external):
+            result = self.executor.run("file.create", dict(path=str(self.path), text="mine"))
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.path.read_bytes(), b"external")
+        self.assertFalse(self.executor.backups.listed({})["backups"])
+
+    def test_edit_conflict_preserves_external_change(self):
+        self.path.write_bytes(b"before")
+        publish = text_files._publish
+
+        def external(*args, **kwargs):
+            self.path.write_bytes(b"others")
+            publish(*args, **kwargs)
+
+        with mock.patch.object(text_files, "_publish", external):
+            result = self.executor.run("file.edit", dict(path=str(self.path), old_text="before", new_text="mine"))
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.path.read_bytes(), b"others")
+
+    def test_quota_enforced_during_burst_and_restore_pins_source(self):
+        copies = self.executor.backups
+        with mock.patch.object(file_backup, "MAX_TOTAL_BYTES", 10):
+            for n in range(3):
+                self.path.write_bytes(bytes([n]) * 8)
+                entry = copies.keep(str(self.path), "file.edit")
+                self.assertEqual(copies.listed({})["total"], 1)
+            self.path.write_bytes(b"four")
+            with self.assertRaises(OSError):
+                copies.restore({"id": entry["id"]})
+            self.assertEqual(self.path.read_bytes(), b"four")
+            self.assertTrue(copies.find(entry["id"]))
+
+    def test_output_quota_preserves_active_writes(self):
+        out = long_output.Outputs(self.folder / "output")
+        with mock.patch.object(long_output, "MAX_TOTAL_BYTES", 8):
+            first, a = out.open_stream("stdout")
+            second, b = out.open_stream("stderr")
+            with a, b:
+                out.write(a, b"123456")
+                with self.assertRaises(OSError):
+                    out.write(b, b"789")
+                self.assertTrue(first.exists())
+                a.close()
+                out.finished(first)
+                out.write(b, b"789")
+            out.finished(second)
+            self.assertEqual(list(out.folder.iterdir()), [second])
+
+    def test_big_endian_and_late_ansi(self):
+        for codec, bom in [("utf-16-be", codecs.BOM_UTF16_BE), ("utf-32-be", codecs.BOM_UTF32_BE)]:
+            self.path.write_bytes(bom + "año\r\nantes".encode(codec))
+            text_files.edit(dict(path=str(self.path), old_text="antes", new_text="después"))
+            self.assertEqual(self.path.read_bytes(), bom + "año\r\ndespués".encode(codec))
+        self.path.write_bytes(b"a" * (text_files.SAMPLE_BYTES + 5) + b"\nEspa\xf1a")
+        self.assertEqual(text_files.read_text(dict(path=str(self.path), offset=2))["text"], "España")
+
+    def test_failed_permission_cannot_widen_and_retry_persists(self):
+        modes = Permissions(self.path)
+        self.assertTrue(modes.set("file.read", "ask"))
+        with mock.patch.object(os, "replace", side_effect=PermissionError()):
+            self.assertFalse(modes.set("file.read", "allow"))
+            self.assertEqual(modes.mode("file.read"), "ask")
+            self.assertFalse(modes.set("file.read", "deny"))
+            self.assertEqual(modes.mode("file.read"), "deny")
+            self.assertEqual(Permissions(self.path).mode("file.read"), "ask")
+        self.assertTrue(modes.set("file.read", "deny"))
+        self.assertEqual(Permissions(self.path).mode("file.read"), "deny")
+
+    def test_approval_ids_are_unique_across_restarts(self):
+        request = Request("file.read", "title", "data")
+        old, new = [AppLink(io.BytesIO(), io.BytesIO()) for _ in range(2)]
+        first, second = old.begin(request), new.begin(request)
+        self.assertNotEqual(first, second)
+        new._take({"answer": first, "decision": "allow"})
+        self.assertIsNone(new.result(second, 0))
+
+    def test_activity_rotation_and_backup_metadata(self):
+        from musewin import approvals
+        activity = ActivityLog(self.path)
+        with mock.patch.object(approvals, "ACTIVITY_BYTES", 240):
+            for n in range(20):
+                activity.record("file.edit", {"path": "a"}, Decision.ALLOW, {"ok": True, "payload": {"backup": str(n)}}, 1)
+        self.assertEqual(len(list(self.folder.iterdir())), 4)
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf8"))["backup"], "19")
 
 
 if __name__ == "__main__":

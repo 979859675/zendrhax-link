@@ -9,7 +9,7 @@
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Actividad" />
             <TextBlock Margin="0,0,0,12"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="Todo lo que Muse ha pedido hacer en este PC y qué pasó, de lo más reciente a lo más antiguo."
+                       Text="Las últimas 2.000 acciones de Muse en este PC, de la más reciente a la más antigua."
                        TextWrapping="Wrap" />
             <AutoSuggestBox x:Name="SearchBox"
                             AutomationProperties.Name="Buscar en la actividad"
@@ -122,6 +122,8 @@
                                     <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                Style="{StaticResource CaptionTextBlockStyle}"
                                                Text="{x:Bind Outcome}" />
+                                    <TextBlock Text="{x:Bind BackupText}" Visibility="{x:Bind HasBackup}"
+                                               IsTextSelectionEnabled="True" Style="{StaticResource CaptionTextBlockStyle}" />
                                 </StackPanel>
                             </Grid>
                         </Border>

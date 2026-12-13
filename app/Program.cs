@@ -24,6 +24,7 @@ public static class Program
             return 0;
         }
 
+        using var running = Paths.IsSeparateCopy ? null : new Mutex(false, @"Local\ZendrhaxLink.Running");
         App.StartHidden = args.Contains("--tray");
         Application.Start(_ =>
         {

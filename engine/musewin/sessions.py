@@ -274,6 +274,8 @@ def _host_tty(directory: Path, meta: dict, env: dict) -> int:
     gone: list[str] = []                    # líneas que salieron por arriba y aún no están en el registro
     screen = terminal.Screen(cols, rows, gone.append)
     env = dict(env)
+    if env.get("TERM", "").lower() == "dumb":
+        env["TERM"] = "xterm-256color"
     env.pop("NO_COLOR", None)       # en una consola de verdad el resalte dice qué está elegido
     try:
         pty = terminal.Pty(f'"{shell}" {_TTY_ARGS}', meta.get("cwd") or None, env, cols, rows)

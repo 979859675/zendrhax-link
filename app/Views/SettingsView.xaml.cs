@@ -12,6 +12,7 @@ public sealed partial class SettingsView : UserControl
     private bool _showing;
     private bool _updating;         // buscando o descargando una actualización
     private bool _checkFailed;      // la última consulta a GitHub no salió
+    private CancellationTokenSource? _download;
     private string _updateProblem = "";
 
     public SettingsView()
@@ -47,6 +48,7 @@ public sealed partial class SettingsView : UserControl
             version) + "\n" + Loc.T("Hecho por Zendrhax.");
         engine.StatusChanged += ShowConnection;
         engine.SetupChanged += ShowConnection;
+        engine.PairingChanged += ShowUpdate;
         engine.PermissionsChanged += ShowAwake;
         engine.StatusChanged += ShowAwake;
         engine.AwakeChanged += ShowAwake;
@@ -59,10 +61,8 @@ public sealed partial class SettingsView : UserControl
     /// <summary>Qué versión hay, si existe una más nueva y qué hace el botón.</summary>
     private void ShowUpdate()
     {
-        if (_updating)
-        {
-            return;
-        }
+        ReconnectButton.IsEnabled = !PairingInProgress;
+        if (_updating) return;
         var current = Updater.Current.ToString(3);
         var latest = Updater.Latest;
         string status;
@@ -86,8 +86,13 @@ public sealed partial class SettingsView : UserControl
         }
         UpdateCard.Description = _updateProblem.Length > 0 ? status + " " + _updateProblem : status;
         UpdateNotes.Visibility = Updater.Available ? Visibility.Visible : Visibility.Collapsed;
-        UpdateButton.IsEnabled = true;
+        UpdateButton.IsEnabled = !PairingInProgress;
+        if (PairingInProgress) UpdateCard.Description = Loc.T("Espera a que termine la vinculación para actualizar.");
     }
+
+    private bool PairingInProgress => _engine.Pairing.Busy || _engine.Pairing.Bluetooth is "lent" or "unknown";
+
+    private void OnCancelDownload(object sender, RoutedEventArgs e) => _download?.Cancel();
 
     private void OnUpdateNotes(object sender, RoutedEventArgs e) => Updater.OpenPage(Updater.Latest);
 
@@ -150,13 +155,16 @@ public sealed partial class SettingsView : UserControl
             CloseButtonText = Loc.T("Más tarde"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || PairingInProgress)
         {
             return;
         }
         _updating = true;
         UpdateButton.IsEnabled = false;
         UpdateButton.Content = Loc.T("Descargando… {0} %", 0);
+        using var download = new CancellationTokenSource();
+        _download = download;
+        CancelDownload.Visibility = Visibility.Visible;
         try
         {
             var shown = 0;
@@ -169,19 +177,35 @@ public sealed partial class SettingsView : UserControl
                     UpdateButton.Content = Loc.T("Descargando… {0} %", percent);
                 }
             });
-            var installer = await Updater.DownloadAsync(release, progress);
+            var installer = await Updater.DownloadAsync(release, progress, download.Token);
+            download.Token.ThrowIfCancellationRequested();
+            if (PairingInProgress || _engine.SavingPermission || _engine.PermissionError)
+            {
+                _updateProblem = Loc.T("Termina la vinculación y guarda los permisos antes de actualizar.");
+                return;
+            }
             UpdateButton.Content = Loc.T("Instalando…");
             Updater.Install(installer);
             ((App)Application.Current).Quit();
         }
+        catch (OperationCanceledException)
+        {
+            _updateProblem = download.IsCancellationRequested ? Loc.T("Descarga cancelada.")
+                : Loc.T("La descarga no avanzó. Vuelve a intentarlo.");
+        }
         catch (Exception error) when (error is System.Net.Http.HttpRequestException or IOException
-                                          or TaskCanceledException or InvalidDataException
+                                          or InvalidDataException
                                           or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             Paths.LogAppError(error);
             _updateProblem = error is InvalidDataException
                 ? Loc.T("La descarga no coincide con la versión publicada y no se instaló. Inténtalo más tarde.")
                 : Loc.T("No se pudo descargar la actualización. Inténtalo más tarde o usa «Ver novedades» para bajarla a mano.");
+        }
+        finally
+        {
+            _download = null;
+            CancelDownload.Visibility = Visibility.Collapsed;
             _updating = false;
             ShowUpdate();
         }
@@ -314,7 +338,7 @@ public sealed partial class SettingsView : UserControl
         _showing = true;
         AwakeSwitch.IsOn = on;
         _showing = false;
-        AwakeSwitch.IsEnabled = _engine.Permissions.Count > 0 &&
+        AwakeSwitch.IsEnabled = _engine.Permissions.Count > 0 && !_engine.SavingPermission &&
             _engine.State is not (LinkState.Starting or LinkState.EngineMissing or LinkState.Stopped);
         AwakeNowText.Visibility = on && AwakeSwitch.IsEnabled && _engine.KeepingAwake
             ? Visibility.Visible : Visibility.Collapsed;

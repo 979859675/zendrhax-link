@@ -125,6 +125,16 @@
             </NavigationView.FooterMenuItems>
 
             <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <InfoBar x:Name="SaveNotice" IsClosable="False" IsOpen="False">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="RetrySave" Click="RetryPermission" Content="Reintentar" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <Grid Grid.Row="1">
                 <!-- El chat es la web oficial. Se crea al abrir la ventana y se suelta cuando lleva
                      un rato en la bandeja: es lo que más memoria ocupa. -->
                 <Grid x:Name="WebHost" />
@@ -135,6 +145,7 @@
                 <views:ProjectsView x:Name="ProjectsPage" Visibility="Collapsed" />
                 <views:WatchView x:Name="WatchPage" Visibility="Collapsed" />
                 <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
+                </Grid>
             </Grid>
         </NavigationView>
     </Grid>

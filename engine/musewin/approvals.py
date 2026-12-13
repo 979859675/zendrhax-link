@@ -460,6 +460,11 @@ def ask_with_dialog(request: Request) -> Decision:
     return Decision.TIMEOUT if answer == 32000 else Decision.DENY
 
 
+ACTIVITY_BYTES = 4 * 1024 * 1024
+ACTIVITY_ARCHIVES = 3
+ACTIVITY_DAYS = 30
+
+
 class ActivityLog:
     """Una línea JSON por comando: qué pidió Muse, qué se decidió y cómo acabó."""
 
@@ -467,6 +472,19 @@ class ActivityLog:
         self.path = path
         self._on_record = on_record
         self._lock = threading.Lock()
+
+    def _rotate(self, incoming: int) -> None:
+        files = [self.path] + [Path(f"{self.path}.{n}") for n in range(1, ACTIVITY_ARCHIVES + 1)]
+        now = time.time()
+        if now >= getattr(self, "_next_cleanup", 0):
+            for path in files:
+                if path.exists() and now - path.stat().st_mtime > ACTIVITY_DAYS * 86400:
+                    path.unlink()
+            self._next_cleanup = now + 3600
+        if self.path.exists() and self.path.stat().st_size + incoming > ACTIVITY_BYTES:
+            for index in range(ACTIVITY_ARCHIVES, 0, -1):
+                if files[index - 1].exists():
+                    os.replace(files[index - 1], files[index])
 
     def record(self, name: str, params: dict, decision: Decision,
                result: dict, duration_ms: int) -> None:
@@ -478,13 +496,18 @@ class ActivityLog:
             "ok": bool(result.get("ok")),
             "duration_ms": duration_ms,
         }
+        payload = result.get("payload")
+        if isinstance(payload, dict) and isinstance(payload.get("backup"), str):
+            entry["backup"] = payload["backup"]
         if not entry["ok"]:
             entry["error"] = str(result.get("error", ""))[:300]
         try:
             with self._lock:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                with self.path.open("a", encoding="utf-8") as f:
-                    f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                data = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
+                self._rotate(len(data))
+                with self.path.open("ab") as f:
+                    f.write(data)
         except OSError as exc:
             log.warning("could not write the activity log: %s", type(exc).__name__)
         if self._on_record is not None:

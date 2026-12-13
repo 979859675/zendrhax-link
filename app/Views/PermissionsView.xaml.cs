@@ -55,13 +55,13 @@ public sealed partial class PermissionsView : UserControl
     private void ShowAvailability()
     {
         // Los permisos los guarda el motor: sin él, los interruptores no harían nada.
-        var ready = _engine.Permissions.Count > 0 &&
+        var ready = _engine.Permissions.Count > 0 && !_engine.SavingPermission &&
                     _engine.State is not (LinkState.Starting or LinkState.EngineMissing or LinkState.Stopped);
         foreach (var card in _cards)
         {
             card.SetEnabled(ready);
         }
-        OfflineBar.IsOpen = !ready;
+        OfflineBar.IsOpen = !ready && !_engine.SavingPermission;
     }
 
     private void ShowRulesHint()
@@ -102,7 +102,6 @@ public sealed partial class PermissionsView : UserControl
             card.Show(Saved(card));
             return;
         }
-        card.Show(mode);
         _engine.SetPermission(card.Command, mode);
     }
 

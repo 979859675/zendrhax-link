@@ -53,7 +53,7 @@ public sealed partial class WatchView : UserControl
     private void ShowAvailability()
     {
         // Los interruptores los guarda el motor: sin él no harían nada. Y sin «Avisar a Muse» no sale ningún aviso.
-        var ready = _engine.Permissions.Count > 0 &&
+        var ready = _engine.Permissions.Count > 0 && !_engine.SavingPermission &&
                     _engine.State is not (LinkState.Starting or LinkState.EngineMissing or LinkState.Stopped);
         var telling = Saved(NoticeCard) != "deny";
         foreach (var card in _cards)
@@ -63,7 +63,7 @@ public sealed partial class WatchView : UserControl
         // Qué programa hay delante solo tiene sentido si Muse puede saber si estás.
         PresenceCard.SetEnabled(ready);
         PresenceAppCard.SetEnabled(ready && Saved(PresenceCard) != "deny");
-        OfflineBar.IsOpen = !ready;
+        OfflineBar.IsOpen = !ready && !_engine.SavingPermission;
         // Lo arriesgado se ve sin tener que leer el interruptor.
         ActingBar.IsOpen = telling && Saved(ActCard) == "allow";
     }
@@ -81,12 +81,7 @@ public sealed partial class WatchView : UserControl
 
     private void OnPresenceRequested(PermissionCard card, string mode)
     {
-        card.Show(mode);
         _engine.SetPermission(card.Command, mode);
-        if (ReferenceEquals(card, PresenceCard))
-        {
-            PresenceAppCard.SetEnabled(mode != "deny");
-        }
     }
 
     private async void OnModeRequested(PermissionCard card, string mode)
@@ -96,12 +91,7 @@ public sealed partial class WatchView : UserControl
             card.Show(Saved(card));
             return;
         }
-        card.Show(mode);
         _engine.SetPermission(card.Command, mode);
-        if (ReferenceEquals(card, ActCard))
-        {
-            ActingBar.IsOpen = mode == "allow";
-        }
     }
 
     /// <summary>Ante un aviso del PC, Muse deja de preguntar y resuelve él: se explica antes de encenderlo.</summary>

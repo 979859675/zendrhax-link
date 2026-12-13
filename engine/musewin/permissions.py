@@ -101,16 +101,23 @@ class Permissions:
             return dict(self._modes)
 
     def set(self, command: object, mode: object) -> bool:
-        """Cambia un modo y lo guarda. False si el comando o el modo no existen."""
+        """False si no se pudo guardar. No amplía permisos sin persistencia."""
         if command not in MODES or mode not in MODES[command]:
             return False
         with self._lock:
-            self._modes[command] = mode
-            current = dict(self._modes)
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            partial = self.path.with_suffix(".tmp")
-            partial.write_text(json.dumps(current, indent=1), encoding="utf-8")
-            os.replace(partial, self.path)
+            current = {**self._modes, command: mode}
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                partial = self.path.with_suffix(".tmp")
+                partial.write_text(json.dumps(current, indent=1), encoding="utf-8")
+                os.replace(partial, self.path)
+            except OSError:
+                # Una restricción sigue activa durante la sesión aunque falle el disco.
+                order = (DENY, ASK, ALLOW)
+                if order.index(mode) < order.index(self._modes[command]):
+                    self._modes[command] = mode
+                return False
+            self._modes = current
         if self._on_change is not None:
             self._on_change(current)
         return True

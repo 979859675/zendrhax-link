@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
         SettingsPage.SetupRequested += () => Show("setup");
         engine.SetupChanged += OnSetupChanged;
         engine.StatusChanged += ShowStatus;
+        engine.PermissionsChanged += ShowPermissionStatus;
         ShowStatus();
         Show("chat");
     }
@@ -108,7 +109,27 @@ public sealed partial class MainWindow : Window
         _web = null;
     }
 
-    /// <summary>Cierra de verdad, al salir de la app.</summary>
+    public void ShowShutdown()
+    {
+        Nav.IsEnabled = false;
+        RetrySave.Visibility = Visibility.Collapsed;
+        SaveNotice.Severity = InfoBarSeverity.Informational;
+        SaveNotice.Message = Loc.T("Cerrando Zendrhax Link y finalizando las tareas pendientes…");
+        SaveNotice.IsOpen = true;
+    }
+
+    private void RetryPermission(object sender, RoutedEventArgs args) => _engine.RetryPermission();
+
+    private void ShowPermissionStatus()
+    {
+        if (!Nav.IsEnabled) return;
+        RetrySave.Visibility = ShowIf(_engine.PermissionError && _engine.Permissions.Count > 0);
+        SaveNotice.Severity = _engine.SavingPermission ? InfoBarSeverity.Informational : InfoBarSeverity.Warning;
+        SaveNotice.Message = _engine.SavingPermission ? Loc.T("Guardando permiso…")
+            : Loc.T("No se confirmó el permiso. Reintenta antes de cerrar. Al reiniciar se usarán los últimos permisos guardados.");
+        SaveNotice.IsOpen = _engine.SavingPermission || _engine.PermissionError;
+    }
+
     public void CloseForReal()
     {
         _closeForReal = true;

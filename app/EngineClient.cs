@@ -93,7 +93,7 @@ public sealed class ActivityEntry
     /// <summary>Si la palabra aparece en lo que se ve de esta acción, sin mirar mayúsculas ni acentos.</summary>
     public bool Mentions(string word)
     {
-        _searchText ??= string.Join('\n', Kind, Detail, Outcome, Error, Command);
+        _searchText ??= string.Join('\n', Kind, Detail, Outcome, Error, Command, Backup);
         return System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(
             _searchText, word,
             System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
@@ -181,6 +181,9 @@ public sealed class ActivityEntry
         }
     }
 
+    public string Backup { get; init; } = "";
+    public string BackupText => Loc.T("Copia de recuperación · {0}", Backup);
+    public bool HasBackup => Backup.Length > 0;
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
 
     public static ActivityEntry? Parse(JsonElement entry)
@@ -194,6 +197,7 @@ public sealed class ActivityEntry
             Time = Text(entry, "time"),
             Command = Text(entry, "command"),
             Summary = Text(entry, "summary"),
+            Backup = Text(entry, "backup"),
             Decision = Text(entry, "decision"),
             Ok = entry.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True,
             Error = Text(entry, "error"),
@@ -283,7 +287,7 @@ public sealed class PairingState
     public string PhoneName { get; init; } = "";
     public string Adapter { get; init; } = "";
 
-    /// <summary>"ok", "lent" (prestado al Linux) o "broken" (Windows no lo arranca).</summary>
+    public string Distro { get; init; } = "";
     public string Bluetooth { get; init; } = "ok";
 
     /// <summary>Existe el Linux propio de la vinculación (se puede quitar para liberar espacio).</summary>
@@ -375,10 +379,27 @@ public sealed class EngineClient
     private readonly DispatcherQueue _ui;
     private readonly object _writeLock = new();
     private Process? _process;
-    private bool _stopping;
+    private volatile bool _stopping;
+    private bool _restartPending;
+    private string? _permissionRequest;
+    private bool _permissionTimedOut;
+    private (string Command, string Mode)? _failedChange;
+    public bool SavingPermission => _permissionRequest is not null && !_permissionTimedOut;
+    public bool PermissionError => _failedChange is not null && !SavingPermission;
+    public event Action? ApprovalsInvalidated;
     private int _restartSeconds = 2;
 
-    public ObservableCollection<ActivityEntry> Activity { get; } = new();
+    private sealed class ActivityCollection : ObservableCollection<ActivityEntry>
+    {
+        public void Load(IEnumerable<ActivityEntry> entries)
+        {
+            foreach (var entry in entries) Items.Add(entry);
+            OnCollectionChanged(new(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+        }
+    }
+
+    private readonly ActivityCollection _activity = new();
+    public ObservableCollection<ActivityEntry> Activity => _activity;
     public ObservableCollection<AllowRule> Rules { get; } = new();
     public ObservableCollection<Watch> Watches { get; } = new();
 
@@ -455,9 +476,11 @@ public sealed class EngineClient
         _ => Loc.T("Motor detenido; reiniciando…"),
     };
 
-    public void Start()
+    public async void Start()
     {
-        LoadRecentActivity();
+        var history = await Task.Run(() => ActivityHistory.Read(Paths.ActivityLog, MaxActivity));
+        if (_stopping) return;
+        _activity.Load(history);
         StartProcess();
     }
 
@@ -489,6 +512,7 @@ public sealed class EngineClient
         {
             start.ArgumentList.Add(argument);
         }
+        start.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         start.Environment["PYTHONUNBUFFERED"] = "1";
         start.Environment["PYTHONIOENCODING"] = "utf-8";
         // Que otro Python instalado en el PC no cambie de dónde carga el motor sus piezas.
@@ -519,13 +543,17 @@ public sealed class EngineClient
         {
             while (await process.StandardOutput.ReadLineAsync() is { } line)
             {
-                _ui.TryEnqueue(() => Handle(line));
+                _ui.TryEnqueue(() =>
+                {
+                    if (!_stopping && ReferenceEquals(_process, process)) Handle(line);
+                });
             }
         }
         catch (IOException)
         {
         }
-        await process.WaitForExitAsync();
+        try { await process.WaitForExitAsync(); }
+        catch (ObjectDisposedException) { return; }
         _ui.TryEnqueue(() => OnExited(process));
     }
 
@@ -553,11 +581,15 @@ public sealed class EngineClient
             return;
         }
         _process = null;
+        ApprovalsInvalidated?.Invoke();
+        _permissionRequest = null;
+        Permissions.Clear();
+        PermissionsChanged?.Invoke();
+        _restartPending = false;
+        Pairing = new();
+        PairingChanged?.Invoke();
+        if (_stopping) return;
         process.Dispose();
-        if (_stopping)
-        {
-            return;
-        }
         SetState(LinkState.Stopped);
         RestartLater();
     }
@@ -573,7 +605,7 @@ public sealed class EngineClient
         timer.Start();
     }
 
-    private void Handle(string line)
+    internal void Handle(string line)
     {
         JsonDocument document;
         try
@@ -690,8 +722,10 @@ public sealed class EngineClient
                         Adapter = ActivityEntry.Text(message, "adapter"),
                         Bluetooth = ActivityEntry.Text(message, "bluetooth") is { Length: > 0 } bluetooth ? bluetooth : "ok",
                         Linux = Flag(message, "linux"),
+                        Distro = ActivityEntry.Text(message, "distro"),
                     };
                     PairingChanged?.Invoke();
+                    if (_restartPending && !Pairing.Busy) Restart();
                     break;
                 case "pairing_log":
                     if (message.TryGetProperty("lines", out var logLines) && logLines.ValueKind == JsonValueKind.Array)
@@ -716,6 +750,12 @@ public sealed class EngineClient
                     }
                     break;
                 case "permissions":
+                    if (message.TryGetProperty("request", out var request))
+                    {
+                        if (_permissionRequest != request.GetString()) break;
+                        _permissionRequest = null;
+                        if (Flag(message, "saved")) _failedChange = null;
+                    }
                     Permissions.Clear();
                     if (message.TryGetProperty("permissions", out var modes) && modes.ValueKind == JsonValueKind.Object)
                     {
@@ -838,41 +878,6 @@ public sealed class EngineClient
         }
     }
 
-    private void LoadRecentActivity()
-    {
-        try
-        {
-            using var stream = new FileStream(Paths.ActivityLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            var lines = new Queue<string>();
-            while (reader.ReadLine() is { } line)
-            {
-                lines.Enqueue(line);
-                if (lines.Count > MaxActivity)
-                {
-                    lines.Dequeue();
-                }
-            }
-            foreach (var line in lines)
-            {
-                try
-                {
-                    using var document = JsonDocument.Parse(line);
-                    if (ActivityEntry.Parse(document.RootElement) is { } entry)
-                    {
-                        Activity.Insert(0, entry);
-                    }
-                }
-                catch (JsonException)
-                {
-                }
-            }
-        }
-        catch (IOException)
-        {
-        }
-    }
-
     /// <summary>decision: "allow", "always" o "deny".</summary>
     public void Answer(string id, string decision) => Send(new { answer = id, decision });
 
@@ -899,7 +904,26 @@ public sealed class EngineClient
         Send(new { op = "forget_rule", rule = new { command = rule.Command, text = rule.Text, cwd = rule.Cwd } });
 
     /// <summary>mode: "ask", "allow" o "deny". El motor lo guarda y responde con el estado nuevo.</summary>
-    public void SetPermission(string command, string mode) => Send(new { op = "set_permission", command, mode });
+    public async void SetPermission(string command, string mode)
+    {
+        if (_stopping || SavingPermission) return;
+        _permissionTimedOut = false;
+        _failedChange = (command, mode);
+        var request = _permissionRequest = Guid.NewGuid().ToString("N");
+        PermissionsChanged?.Invoke();
+        Send(new { op = "set_permission", command, mode, request });
+        await Task.Delay(TimeSpan.FromSeconds(10));
+        if (_permissionRequest == request)
+        {
+            _permissionTimedOut = true;
+            PermissionsChanged?.Invoke();
+        }
+    }
+
+    public void RetryPermission()
+    {
+        if (_failedChange is { } change) SetPermission(change.Command, change.Mode);
+    }
 
     /// <summary>Le dice al motor qué versión hay instalada y si hay una más nueva, para que Muse lo sepa.</summary>
     public void TellVersion() => Send(new
@@ -937,6 +961,14 @@ public sealed class EngineClient
     /// <summary>Reinicia el motor para volver a conectar ahora.</summary>
     public void Restart()
     {
+        if (_stopping) return;
+        if (Pairing.Busy || Pairing.Bluetooth is "lent" or "unknown")
+        {
+            _restartPending = true;
+            return;
+        }
+        _restartPending = false;
+        ApprovalsInvalidated?.Invoke();
         var process = _process;
         if (process is null)
         {
@@ -959,10 +991,7 @@ public sealed class EngineClient
     private void Send(object message)
     {
         var process = _process;
-        if (process is null)
-        {
-            return;
-        }
+        if (_stopping || process is null) return;
         try
         {
             lock (_writeLock)
@@ -976,27 +1005,89 @@ public sealed class EngineClient
         }
     }
 
-    /// <summary>Detiene el motor. Al cerrarse su entrada, él mismo deniega lo pendiente y sale.</summary>
-    public void Stop()
+    public async Task StopAsync()
     {
         _stopping = true;
+        ApprovalsInvalidated?.Invoke();
         var process = _process;
-        if (process is null)
-        {
-            return;
-        }
-        Send(new { op = "stop" });
+        if (process is null) return;
         try
         {
-            process.StandardInput.Close();
-            // A media vinculación el motor devuelve antes el Bluetooth a Windows: se le da tiempo.
-            if (!process.WaitForExit(Pairing.Busy && Pairing.Bluetooth == "lent" ? 90000 : 3000))
+            await Task.Run(() =>
+            {
+                lock (_writeLock)
+                {
+                    process.StandardInput.WriteLine("{\"op\":\"stop\"}");
+                    process.StandardInput.Close();
+                }
+            });
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException)
+        {
+            Paths.LogAppError(error);
+        }
+        try
+        {
+            var exit = process.WaitForExitAsync();
+            // No interrumpir la devolución del adaptador. El asistente tiene límites por operación.
+            var grace = Pairing.Busy || Pairing.Bluetooth == "lent" ? 165 : 10;
+            if (await Task.WhenAny(exit, Task.Delay(TimeSpan.FromSeconds(grace))) != exit &&
+                !File.Exists(Path.Combine(Paths.Data, "bluetooth-lent.json")))
             {
                 process.Kill(entireProcessTree: true);
             }
+            await exit;
         }
-        catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
+            Paths.LogAppError(error);
         }
+        finally
+        {
+            process.Dispose();
+        }
+    }
+}
+
+internal static class ActivityHistory
+{
+    // El primer arranque tras actualizar puede encontrarse con un registro antiguo enorme.
+    public static List<ActivityEntry> Read(string path, int limit)
+    {
+        List<ActivityEntry> entries = [];
+        for (var part = 0; part <= 3 && entries.Count < limit; part++)
+        {
+            try
+            {
+                var name = part == 0 ? path : $"{path}.{part}";
+                if (!File.Exists(name) || File.GetLastWriteTimeUtc(name) < DateTime.UtcNow.AddDays(-30)) continue;
+                using var stream = new FileStream(name, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var start = Math.Max(0, stream.Length - 4 * 1024 * 1024);
+                stream.Seek(start, SeekOrigin.Begin);
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                if (start > 0) reader.ReadLine();
+                var lines = new Queue<string>();
+                while (reader.ReadLine() is { } line)
+                {
+                    lines.Enqueue(line);
+                    if (lines.Count > limit - entries.Count) lines.Dequeue();
+                }
+                foreach (var line in lines.Reverse())
+                {
+                    try
+                    {
+                        using var document = JsonDocument.Parse(line);
+                        if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                            ActivityEntry.Parse(document.RootElement) is { } entry) entries.Add(entry);
+                    }
+                    catch (Exception error) when (error is JsonException or InvalidOperationException) { }
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Paths.LogAppError(error);
+            }
+        }
+        return entries;
     }
 }

@@ -9,6 +9,33 @@ internal static class Strings
 {
     public static readonly Dictionary<string, string> English = new()
     {
+        ["Cerrando Zendrhax Link y finalizando las tareas pendientes…"] = "Closing Zendrhax Link and finishing pending tasks…",
+        ["Descarga cancelada."] = "Download cancelled.",
+        ["Espera a que termine la vinculación para actualizar."] = "Wait for pairing to finish before updating.",
+        ["Guardando permiso…"] = "Saving permission…",
+        ["La descarga no avanzó. Vuelve a intentarlo."] = "The download stalled. Please try again.",
+        ["Las herramientas de archivos guardan copias de hasta 100 MiB por archivo durante un máximo de 14 días, con 1 GiB en total. Si falla la copia se cancela el cambio. Los comandos de terminal quedan fuera."] =
+            "File tools keep copies up to 100 MiB per file for up to 14 days, with a total limit of 1 GiB. Changes are cancelled if the backup fails. Terminal commands are excluded.",
+        ["No se confirmó el permiso. Reintenta antes de cerrar. Al reiniciar se usarán los últimos permisos guardados."] =
+            "The permission was not confirmed. Retry before closing. Restarting will restore the last saved permissions.",
+        ["No se pudo borrar la copia temporal de los datos de vinculación en Linux. Revisa la distribución antes de continuar."] =
+            "Could not remove temporary pairing data in Linux. Check the distribution before continuing.",
+        ["No se pudo verificar el adaptador original. Comprueba la conexión y vuelve a intentarlo."] =
+            "Could not verify the original adapter. Check the connection and try again.",
+        ["No se pudo verificar que este Linux pertenezca a Zendrhax Link. Se ha conservado."] =
+            "Could not verify that this Linux distribution belongs to Zendrhax Link. It has been kept.",
+        ["Primero hay que devolver el adaptador Bluetooth original."] = "Return the original Bluetooth adapter first.",
+        ["¿Cerrar sin confirmar los permisos?"] = "Close without confirming permissions?",
+        ["Al reiniciar pueden volver los permisos anteriores. Puedes cancelar y reintentar el guardado."] =
+            "Previous permissions may return when restarting. You can cancel and retry saving.",
+        ["Cerrar de todos modos"] = "Close anyway",
+        ["Reintentar"] = "Retry",
+        ["Se eliminará permanentemente la distribución {0} con todos sus archivos. La vinculación actual se conserva."] =
+            "The distribution {0} and all its files will be permanently deleted. Your current pairing will be kept.",
+        ["Termina la vinculación y guarda los permisos antes de actualizar."] = "Finish pairing and save permissions before updating.",
+        ["Copia de recuperación · {0}"] = "Backup · {0}",
+        ["Las últimas 2.000 acciones de Muse en este PC, de la más reciente a la más antigua."] = "The last 2,000 actions by Muse on this PC, newest first.",
+
         // --- Ventana principal y bandeja ---
         ["Zendrhax Link"] = "Zendrhax Link",
         ["Primeros pasos"] = "Getting started",
@@ -70,8 +97,6 @@ internal static class Strings
         ["Motor detenido; reiniciando…"] = "Engine stopped; restarting…",
 
         // --- Actividad ---
-        ["Todo lo que Muse ha pedido hacer en este PC y qué pasó, de lo más reciente a lo más antiguo."] =
-            "Everything Muse has asked to do on this PC and what happened, newest first.",
         ["Muse todavía no ha pedido nada a este PC."] = "Muse has not asked this PC for anything yet.",
         ["Lo denegaste"] = "You said no",
         ["No respondiste a tiempo"] = "You did not answer in time",
@@ -546,8 +571,6 @@ internal static class Strings
         ["Vincular"] = "Pair",
         ["Ahora no"] = "Not now",
         ["¿Quitar el Linux de vinculación?"] = "Remove the pairing Linux?",
-        ["Solo sirve para vincular, así que quitarlo libera espacio y no afecta a la conexión con Muse. Si algún día vuelves a vincular, se descarga otra vez."] =
-            "It is only used for pairing, so removing it frees space and does not affect the connection with Muse. If you ever pair again, it is downloaded again.",
         ["Después de esto, Muse podrá pedir cosas a este PC y tú decides qué permites en la sección Permisos."] =
             "After this, Muse can ask this PC for things and you decide what to allow in the Permissions section.",
         ["Volver"] = "Back",
@@ -585,8 +608,6 @@ internal static class Strings
         ["Antes se guarda una copia de cómo está ahora, por si quieres volver atrás"] =
             "A copy of it as it is now is kept first, in case you want to go back",
         ["Copias de archivos antes de cambiarlos"] = "Copies of files before they are changed",
-        ["Antes de que Muse cambie o reemplace un archivo, se guarda aquí cómo estaba, durante 14 días. Pídele a Muse que deshaga un cambio, o recupera tú el archivo desde esta carpeta. No cubre lo que cambie o borre con un comando."] =
-            "Before Muse changes or replaces a file, a copy of it as it was is kept here for 14 days. Ask Muse to undo a change, or get the file back yourself from this folder. It does not cover what Muse changes or deletes with a command.",
         ["Se ejecuta en la carpeta {0}"] = "It runs in the folder {0}",
         ["Ver el comando exacto"] = "See the exact command",
         ["Ver los detalles"] = "See the details",

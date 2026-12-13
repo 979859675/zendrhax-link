@@ -370,6 +370,7 @@ class WindowsExecutor(base.Executor):
         self.may_notify = None
         # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
         self.backups = None
+        self._file_lock = threading.RLock()
         # Lo pone el servicio: dónde se guarda entera la salida que no cabe en un mensaje (``long_output``).
         self.outputs = None
 
@@ -399,6 +400,12 @@ class WindowsExecutor(base.Executor):
         return specs
 
     def run(self, command: str, params: dict, timeout_ms: int | None = None) -> dict:
+        if command in ("file.create", "file.edit", "file.write", file_backup.RESTORE, file_backup.LIST):
+            with self._file_lock:
+                return self._execute(command, params, timeout_ms)
+        return self._execute(command, params, timeout_ms)
+
+    def _execute(self, command: str, params: dict, timeout_ms: int | None) -> dict:
         if command == "device.health":
             try:
                 return ok(device_health())
@@ -431,10 +438,17 @@ class WindowsExecutor(base.Executor):
                 return error(f"{type(exc).__name__}: {exc}")
         if command in text_files.OPERATIONS:
             # Antes de cambiar un archivo se guarda cómo estaba; si el cambio no se hace, la copia sobra.
-            kept = self._keep(command, params) if command in ("file.edit", "file.create") else None
+            kept = None
             try:
+                if command in ("file.edit", "file.create"):
+                    kept = self._keep(command, params)
+                    if kept and kept["new"]:
+                        if command == "file.edit":
+                            self._forget(kept)
+                            return error("there is no such file; file.create creates one")
+                        params = {**params, "overwrite": False}
                 payload = text_files.OPERATIONS[command](params)
-            except text_files.Problem as exc:
+            except (text_files.Problem, file_backup.Problem) as exc:
                 self._forget(kept)
                 return error(str(exc))
             except OSError as exc:
@@ -457,9 +471,14 @@ class WindowsExecutor(base.Executor):
                 return error(str(exc))
             except OSError as exc:
                 return error(exc.strerror or type(exc).__name__)
-        if command == "file.write" and params.get("final") is True:
+        if command == "file.write" and params.get("final"):
             # El archivo solo se reemplaza con el último trozo: ese es el momento de guardar el anterior.
-            kept = self._keep(command, params)
+            try:
+                kept = self._keep(command, params)
+            except file_backup.Problem as exc:
+                return error(str(exc))
+            if kept and kept["new"]:
+                params = {**params, "overwrite": False}
             result = super().run(command, params, timeout_ms)
             payload = result.get("payload") if isinstance(result, dict) else None
             if kept and isinstance(result, dict) and result.get("ok") and isinstance(payload, dict):
@@ -475,7 +494,10 @@ class WindowsExecutor(base.Executor):
         path = params.get("path")
         if self.backups is None or not isinstance(path, str):
             return None
-        return self.backups.keep(path, command)
+        kept = self.backups.keep(path, command)
+        if kept is None:
+            raise file_backup.Problem(self.backups.why_not(path))
+        return kept
 
     def _forget(self, kept: dict | None) -> None:
         if kept and self.backups is not None:

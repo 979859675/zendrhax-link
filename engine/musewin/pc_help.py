@@ -131,8 +131,9 @@ Files on this PC.
 - `file.glob` finds files by name pattern; `file.grep` searches inside them.
 - `file.create` writes a new text file from plain text (code, a page, notes): no base64, no hash.
 - `file.edit` replaces part of a file without rewriting it all.
-- Undo: before `file.create`, `file.write` or `file.edit` change a file, this PC keeps a copy of it (14 days,
-  files up to 100 MB) and the result carries its `backup` id. `file.restore` with that id puts
+- Undo: before `file.create`, `file.write` or `file.edit` change a file, this PC keeps a copy of it (14 days)
+  and the result carries its `backup` id. If the copy cannot be kept (a file over 100 MiB, no
+  space), the file is not changed and the error says why. `file.restore` with that id puts
   the file back as it was (or removes it, if it did not exist before); `file.backups` lists
   the copies. Nothing is kept for what you change or delete with `system.run`: there, copy the
   file first, or send it to the Recycle Bin instead of deleting it.

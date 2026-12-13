@@ -146,6 +146,15 @@ pregunta nada:
 
 En `%LOCALAPPDATA%` + `MuseWindows` quedan `permissions.json`,
 `always-allow.json` y `activity.jsonl` (cada comando y cómo acabó).
+Actividad carga en segundo plano hasta 2.000 entradas recientes. El motor rota el
+registro al llegar a 4 MiB y conserva hasta tres archivos anteriores. Al escribir
+limpia archivos de historial sin cambios desde hace más de 30 días. Las acciones
+con copia muestran el identificador de recuperación.
+
+La aplicación espera la confirmación del motor al guardar permisos. Si falla el
+disco, las restricciones se aplican en la sesión y la app permite reintentar.
+Una ampliación de permisos solo entra en vigor tras guardar. Cada aprobación
+lleva un identificador único y al perder el motor se cierran las pendientes.
 
 Con `run` pregunta un cuadro Sí/No de Windows; con `serve` pregunta la app.
 
@@ -461,8 +470,11 @@ tiene. `file_backup.py` es la red de seguridad:
   día y cada archivo con la hora delante de su nombre, para que el dueño las
   entienda sin la app (Configuración › "Copias de archivos antes de
   cambiarlos" abre la carpeta). `index.jsonl` dice de dónde salió cada una.
-- Límites: no se copian archivos de más de 100 MB; las copias duran 14 días
-  y, si entre todas pasan de 1 GB, se borran las más antiguas.
+- Se conservan hasta 14 días y 1 GiB en total. Si el archivo supera 100 MiB
+  o no se puede guardar la copia y su índice, la operación se cancela. La
+  restauración protege su copia de origen mientras guarda el estado actual.
+- Crear sin sobrescribir publica el temporal con una operación exclusiva de
+  Windows. Las ediciones comprueban el contenido de nuevo antes de reemplazarlo.
 - **No cubre** lo que Muse cambie o borre con un comando (`system.run`): ahí
   la app no sabe qué archivos se tocan. La ayuda de Muse se lo dice.
 
@@ -825,8 +837,11 @@ compila `ZendrhaxLink.iss` con Inno Setup 6.
 - La carpeta de datos se sigue llamando `MuseWindows`, para no perder la
   vinculación ni los permisos al actualizar.
 - Lleva `LICENSE`, `NOTICE` y `THIRD-PARTY-NOTICES.md`.
-- Cierra la app si está abierta, crea el acceso del menú Inicio y, si se
+- Pide cerrar la app si sigue abierta, crea el acceso del menú Inicio y, si se
   marca, el del escritorio y el inicio con Windows.
+- Se reemplaza el inventario de desinstalación para no heredar la regla antigua
+  que borraba todo el directorio. Los archivos ajenos se conservan. Pueden quedar
+  cachés o componentes obsoletos que no figuren en el inventario nuevo.
 - El paquete no lleva credenciales ni datos: la vinculación, los permisos y
   el historial siguen en la carpeta de datos. Al desinstalar se pregunta si
   borrarlos ("No" por defecto; en silencio nunca se borran).
@@ -843,6 +858,9 @@ adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
   (20 segundos después de abrirse y cada 24 horas) y al pulsar "Buscar
   actualizaciones". Se puede apagar. Si hay una más nueva, avisa una vez con
   una notificación de Windows.
+- Una actualización exige un único instalador con versión y ruta iguales a la
+  etiqueta. La descarga permite cancelar y deja de esperar tras 30 segundos
+  sin progreso. Se aplaza durante la vinculación.
 - Nada se instala solo. Al pulsar "Actualizar a ..." y confirmar, descarga el
   instalador, comprueba que su tamaño y su huella SHA-256 son los que GitHub
   publica para ese archivo, lo ejecuta y la app se cierra; el instalador la
@@ -913,10 +931,19 @@ el usuario pulsa el botón:
 - **Nada sin permiso.** El primer botón solo prepara (pasos 1 a 4). Prestar el
   Bluetooth es otro botón con su aviso: Windows se queda sin Bluetooth unos
   minutos y en algunos PC no vuelve hasta apagar del todo.
-- **El adaptador siempre vuelve.** `usbipd detach` se ejecuta al acabar, al
+- La app guarda el nombre y el identificador de registro de su distribución en
+  `wsl-managed.json`. Las versiones hasta la 0.1.34 creaban `MuseVincular` sin
+  apuntarlo: la primera vez que esta versión mira un PC sin esa constancia, si
+  la distribución existe la adopta (solo lee su identificador, no la arranca);
+  si no existe, apunta que no había ninguna. A partir de ahí, una distribución
+  con ese nombre cuya identidad no coincida se conserva y se usa un nombre
+  nuevo con sufijo. Eliminar desde la app requiere que la identidad coincida.
+- **Devolución del adaptador.** `usbipd detach` se ejecuta al acabar, al
   fallar y al cancelar. Mientras está prestado hay una marca
   (`bluetooth-lent.json`); si el motor muere a medias, al arrancar lo devuelve.
-  Si la app se cierra durante la vinculación, espera a que vuelva.
+  Si la app se cierra durante la vinculación, espera en segundo plano.
+  Se verifica la instancia original, incluso si hay varios adaptadores.
+  Si no se puede comprobar el estado se conserva la marca para reintentar.
 - **Si no vuelve,** la app lo dice: prestado todavía (botón para devolverlo) o
   devuelto pero sin arrancar (apagar del todo; ver "Problemas conocidos").
 - **Sin restos.** La copia de la identidad y del token que la vinculación deja
@@ -932,20 +959,19 @@ el usuario pulsa el botón:
   vinculación y lo apaga al devolver el adaptador (`wsl --terminate`, solo el
   suyo). Si el Linux no arranca, lo dice y no presta nada.
 
-Probado: la lógica, con un PC simulado (`PairAssistantTest`), y la pantalla,
-con ese mismo PC simulado. **Sin probar en un PC de verdad:** instalar WSL,
-descargar el Linux propio, instalar usbipd y el paso de prestar el Bluetooth
-tal como lo lanza la app. En un PC nuevo (2026-12-11) el `wsl.exe` de fábrica
-no instaló WSL (solo dijo que no estaba), la app sí instaló el Linux propio y
-usbipd, y falló al prestar porque el Linux estaba apagado. Las dos cosas están
-corregidas, sin volver a probar allí. Con el Linux despierto, allí mismo se
-prestó el adaptador y se preparó el Bluetooth, y la vinculación paró en los
-certificados antiguos (corregido también). Con los certificados al día, ese
-PC quedó vinculado el mismo día: es la primera vinculación completa hecha
-desde el asistente, sin reiniciar (WSL se instaló allí a mano, con
-`wsl --install` en una consola); la instalación del `.msi` no se ha
-ejecutado nunca (sí la búsqueda del instalador y la comprobación de firma). La vinculación a mano con estos mismos scripts sí
-funcionó el 2026-12-09 con el Realtek RTL8852CE.
+**Vinculación completada en dos PC con Bluetooth físico a través de WSL.**
+
+- El 9 de diciembre de 2026 se vinculó el primer PC con el adaptador interno
+  Realtek RTL8852CE, ejecutando los scripts a mano con WSL, usbipd y BlueZ.
+- El 11 de diciembre de 2026 se completó la vinculación desde el asistente
+  en un segundo PC, sin reiniciar. El `wsl.exe` de fábrica no consiguió instalar
+  WSL y se ejecutó `wsl --install` a mano. La app instaló su Ubuntu y usbipd.
+  Para completar la prueba hubo que mantener Linux en marcha al prestar el
+  adaptador y actualizar los certificados de Ubuntu.
+
+Queda por verificar la preparación totalmente automática desde un PC sin
+WSL. En la vía alternativa del `.msi` se probaron la búsqueda del instalador
+y la comprobación de firma, pero no se ejecutó la instalación.
 
 ## Problemas conocidos con el Bluetooth
 
@@ -1069,3 +1095,21 @@ Hecho por Zendrhax. [Apache 2.0](../LICENSE); ver también [NOTICE](../NOTICE) y
   no la hace, respalda ni mantiene Meta.
 - La licencia cubre el código. Usar el SDK con Muse sigue sujeto a los
   términos del token (uso personal y no comercial).
+
+## Verificación local de fiabilidad
+
+Desde la raíz, con el entorno de Python preparado y el SDK de .NET 10 instalado,
+ejecuta en PowerShell
+
+```powershell
+engine\.venv\Scripts\python.exe -m unittest discover -s engine/tests
+engine\.venv\Scripts\python.exe tools/check_strings.py
+dotnet run --project tests/windows/WindowsChecks.csproj -c Release
+dotnet build app/ZendrhaxLink.csproj -c Release -p:Platform=x64
+```
+
+Las pruebas C# enlazan el actualizador y el cliente del motor. Usan una respuesta
+HTTP en memoria, una carpeta temporal y sustitutos de WinUI. En la versión
+0.1.35 se probaron con WSL y usbipd simulados los cambios en la recuperación
+del adaptador y la identificación de la distribución. Para esta versión no se
+repitieron la vinculación física ni la actualización desde una versión anterior.

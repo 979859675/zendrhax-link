@@ -32,6 +32,7 @@ import os
 import re
 import shutil
 import time
+import tempfile
 from pathlib import Path
 
 MAX_TEXT_BYTES = 192 * 1024         # por respuesta: lo mismo que ya puede devolver system.run
@@ -101,8 +102,17 @@ def encoding_of(path: str) -> str:
             return name
     if b"\0" in sample:
         raise Problem("this is not a text file; file.read gives its bytes")
+    # La primera letra no ASCII puede estar muy lejos de la cabecera.
+    # Limitar la validación previa en archivos grandes para no retrasar la primera página.
+    decoder = codecs.getincrementaldecoder("utf-8")()
     try:
-        codecs.getincrementaldecoder("utf-8")().decode(sample)      # un carácter cortado al final no es fallo
+        with open(path, "rb") as file:
+            remaining = COUNT_UP_TO_BYTES
+            while remaining and (block := file.read(min(remaining, SAMPLE_BYTES))):
+                decoder.decode(block)
+                remaining -= len(block)
+            if not file.read(1):
+                decoder.decode(b"", final=True)
     except UnicodeDecodeError:
         return "cp1252"
     return "utf-8"
@@ -131,6 +141,7 @@ def read_text(params: dict) -> dict:
     used = 0
     last = start - 1
     count = 0
+    lossy = False
     more = False            # quedan líneas después de las que se devuelven
     counted = True          # se llegó al final, así que se sabe cuántas hay
     with open(path, encoding=encoding, errors="replace", newline=None) as file:
@@ -138,6 +149,8 @@ def read_text(params: dict) -> dict:
             if count < start:
                 continue
             if not more:
+                if "\ufffd" in raw:
+                    lossy = True
                 line = f"{count}\t{_shown(raw)}" if numbers else _shown(raw)
                 cost = len(line.encode("utf-8")) + 1
                 if len(lines) < limit and (used + cost <= MAX_TEXT_BYTES or not lines):
@@ -152,6 +165,8 @@ def read_text(params: dict) -> dict:
     result = {"path": path, "size": size, "encoding": encoding, "total_lines": count if counted else None,
               "from": start if lines else None, "to": last if lines else None, "eof": not more,
               "text": "\n".join(lines)}
+    if lossy:
+        result["note"] = "Replacement characters detected. Verify the encoding with file.read before editing."
     if more:
         result["next_offset"] = last + 1
     if not lines and count:
@@ -410,9 +425,9 @@ def edit(params: dict) -> dict:
     if os.path.getsize(path) > MAX_EDIT_BYTES:
         raise Problem(f"the file is over {MAX_EDIT_BYTES // 1024 ** 2} MB; change it with system.run")
     encoding = encoding_of(path)
+    original = Path(path).read_bytes()
     try:
-        with open(path, encoding=encoding, newline="") as file:
-            text = file.read()
+        text = original.decode(encoding)
     except UnicodeDecodeError:
         raise Problem("this file cannot be read as text safely; it was not changed") from None
     windows = text.count("\r\n")
@@ -443,19 +458,16 @@ def edit(params: dict) -> dict:
         text = text.replace(old_here, new_here)
         total += found
     try:
-        data = text.encode(encoding)
+        if encoding == "utf-32" and original.startswith(codecs.BOM_UTF32_BE):
+            data = codecs.BOM_UTF32_BE + text.encode("utf-32-be")
+        elif encoding == "utf-16" and original.startswith(codecs.BOM_UTF16_BE):
+            data = codecs.BOM_UTF16_BE + text.encode("utf-16-be")
+        else:
+            data = text.encode(encoding)
     except UnicodeEncodeError:
         raise Problem(f"new_text has characters that this file's encoding ({encoding}) cannot hold. "
                       "Nothing was changed.") from None
-    temporary = f"{path}.musewin-{os.getpid()}.tmp"
-    try:
-        with open(temporary, "wb") as file:
-            file.write(data)
-        shutil.copymode(path, temporary)
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    _publish(path, data, replace=True, original=original)
     lines = text.splitlines()
     shown: list[str] = []
     last = 0
@@ -470,6 +482,27 @@ def edit(params: dict) -> dict:
         last = until
     return {"path": path, "replacements": total, "size": len(data), "encoding": encoding,
             "total_lines": len(lines), "text": "\n".join(shown[:MAX_EDIT_SHOWN]), "next": CHECK}
+
+
+def _publish(path: str, data: bytes, *, replace: bool, original: bytes | None = None) -> None:
+    fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".muse-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+        if original is not None:
+            shutil.copymode(path, temporary)
+            if os.path.getsize(path) != len(original) or Path(path).read_bytes() != original:
+                raise Problem("The file changed during editing. Read it again before retrying.")
+        if replace:
+            os.replace(temporary, path)
+        else:
+            # En Windows rename rechaza atómicamente un destino que ya existe.
+            try:
+                os.rename(temporary, path)
+            except FileExistsError:
+                raise Problem("The file already exists. Nothing was replaced.") from None
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def _new_text(params: dict) -> str:
@@ -511,14 +544,7 @@ def create(params: dict) -> dict:
             raise Problem("the folder does not exist; leave create_parents out to create it")
         os.makedirs(folder, exist_ok=True)
     data = text.encode("utf-8")
-    temporary = f"{path}.{os.getpid()}.musewin-new"
-    try:
-        with open(temporary, "wb") as file:
-            file.write(data)
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    _publish(path, data, replace=existed and overwrite)
     return {"path": path, "created": not existed, "replaced": existed, "size": len(data),
             "total_lines": len(text.splitlines()), "encoding": "utf-8",
             "sha256": hashlib.sha256(data).hexdigest(), "next": CHECK}
