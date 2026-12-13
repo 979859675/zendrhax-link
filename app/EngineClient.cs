@@ -401,8 +401,9 @@ public sealed class EngineClient
     private string? _permissionRequest;
     private bool _permissionTimedOut;
     private (string Command, string Mode)? _failedChange;
+    private string? _failedProfile;
     public bool SavingPermission => _permissionRequest is not null && !_permissionTimedOut;
-    public bool PermissionError => _failedChange is not null && !SavingPermission;
+    public bool PermissionError => (_failedChange is not null || _failedProfile is not null) && !SavingPermission;
     public event Action? ApprovalsInvalidated;
     private int _restartSeconds = 2;
 
@@ -459,6 +460,12 @@ public sealed class EngineClient
 
     public event Action? StatusChanged;
     public event Action? PermissionsChanged;
+
+    /// <summary>Los perfiles de permisos que ofrece el motor, «Mi perfil» incluido si está guardado.</summary>
+    public List<PermissionProfile> Profiles { get; } = new();
+    /// <summary>El perfil que coincide con los permisos de ahora; vacío si no coincide ninguno.</summary>
+    public string Profile { get; private set; } = "";
+    public event Action? ProfilesChanged;
     public event Action? SetupChanged;
 
     /// <summary>Cómo va el asistente de vinculación.</summary>
@@ -629,6 +636,9 @@ public sealed class EngineClient
         _permissionRequest = null;
         Permissions.Clear();
         PermissionsChanged?.Invoke();
+        Profiles.Clear();
+        Profile = "";
+        ProfilesChanged?.Invoke();
         _restartPending = false;
         Pairing = new();
         PairingChanged?.Invoke();
@@ -798,7 +808,11 @@ public sealed class EngineClient
                     {
                         if (_permissionRequest != request.GetString()) break;
                         _permissionRequest = null;
-                        if (Flag(message, "saved")) _failedChange = null;
+                        if (Flag(message, "saved"))
+                        {
+                            _failedChange = null;
+                            _failedProfile = null;
+                        }
                     }
                     Permissions.Clear();
                     if (message.TryGetProperty("permissions", out var modes) && modes.ValueKind == JsonValueKind.Object)
@@ -812,6 +826,22 @@ public sealed class EngineClient
                         }
                     }
                     PermissionsChanged?.Invoke();
+                    break;
+                case "profiles":
+                    Profiles.Clear();
+                    if (message.TryGetProperty("profiles", out var offered) && offered.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var profile in offered.EnumerateArray())
+                        {
+                            if (profile.ValueKind == JsonValueKind.Object && ReadProfile(ActivityEntry.Text(profile, "id"), profile, "modes") is { } offeredProfile)
+                            {
+                                Profiles.Add(offeredProfile);
+                            }
+                        }
+                    }
+                    if (ReadProfile(PermissionProfiles.Mine, message, "mine") is { } ownProfile) Profiles.Add(ownProfile);
+                    Profile = ActivityEntry.Text(message, "current");
+                    ProfilesChanged?.Invoke();
                     break;
                 case "rules":
                     Rules.Clear();
@@ -978,6 +1008,23 @@ public sealed class EngineClient
     private static double Number(JsonElement parent, string name) =>
         parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : 0;
 
+    /// <summary>Un perfil solo vale si trae un modo conocido para cada permiso que fija.</summary>
+    private static PermissionProfile? ReadProfile(string id, JsonElement holder, string name)
+    {
+        if (id.Length == 0 || !holder.TryGetProperty(name, out var modes) || modes.ValueKind != JsonValueKind.Object) return null;
+        var read = new Dictionary<string, string>();
+        foreach (var command in PermissionProfiles.Commands)
+        {
+            if (!modes.TryGetProperty(command, out var mode) || mode.ValueKind != JsonValueKind.String ||
+                mode.GetString() is not ("ask" or "allow" or "deny"))
+            {
+                return null;
+            }
+            read[command] = mode.GetString()!;
+        }
+        return new PermissionProfile(id, read);
+    }
+
     private static bool Flag(JsonElement message, string name) =>
         message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 
@@ -1027,6 +1074,7 @@ public sealed class EngineClient
         if (_stopping || SavingPermission) return;
         _permissionTimedOut = false;
         _failedChange = (command, mode);
+        _failedProfile = null;
         var request = _permissionRequest = Guid.NewGuid().ToString("N");
         PermissionsChanged?.Invoke();
         Send(new { op = "set_permission", command, mode, request });
@@ -1038,9 +1086,31 @@ public sealed class EngineClient
         }
     }
 
+    /// <summary>Aplica un perfil: el motor cambia todos sus permisos de una vez y responde con el estado nuevo.</summary>
+    public async void SetProfile(string profile)
+    {
+        if (_stopping || SavingPermission) return;
+        _permissionTimedOut = false;
+        _failedChange = null;
+        _failedProfile = profile;
+        var request = _permissionRequest = Guid.NewGuid().ToString("N");
+        PermissionsChanged?.Invoke();
+        Send(new { op = "set_profile", profile, request });
+        await Task.Delay(TimeSpan.FromSeconds(10));
+        if (_permissionRequest == request)
+        {
+            _permissionTimedOut = true;
+            PermissionsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Guarda los permisos de ahora como «Mi perfil».</summary>
+    public void SaveMyProfile() => Send(new { op = "save_profile" });
+
     public void RetryPermission()
     {
-        if (_failedChange is { } change) SetPermission(change.Command, change.Mode);
+        if (_failedProfile is { } profile) SetProfile(profile);
+        else if (_failedChange is { } change) SetPermission(change.Command, change.Mode);
     }
 
     /// <summary>Le dice al motor qué versión hay instalada y si hay una más nueva, para que Muse lo sepa.</summary>

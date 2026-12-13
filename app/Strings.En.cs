@@ -164,9 +164,8 @@ internal static class Strings
         ["Sesión «{0}»"] = "Session \u201C{0}\u201D",
         ["Ejecutando: {0}"] = "Running: {0}",
         ["Lo último: {0}"] = "Last: {0}",
-        ["Terminales que Muse tiene abiertas"] = "Terminals Muse has open",
-        ["No tienen ventana, pero aquí puedes ver lo que hay en cada una, escribir en ella o cerrarla."] =
-            "They have no window, but here you can see what is in each one, type in it or close it.",
+        ["Las terminales que Muse dejó abiertas. No tienen ventana, pero aquí puedes ver lo que hay en cada una, escribir en ella o cerrarla."] =
+            "The terminals Muse left open. They have no window, but here you can see what is in each one, type in it or close it.",
         ["Ninguna ahora mismo."] = "None right now.",
         ["Ver"] = "View",
         ["Cerrar"] = "Close",
@@ -335,7 +334,6 @@ internal static class Strings
             "Recommended. You see which file it is going to create or change.",
         ["Memoria, espacio en disco y versión de Windows. No lee tus archivos ni cambia nada."] =
             "Memory, disk space and Windows version. It does not read your files or change anything.",
-        ["Lo que ya aceptaste para siempre"] = "What you have accepted for good",
         ["Cuando marcas «No volver a preguntarme por esto mismo», Muse puede repetir esa misma acción sin preguntarte. Aquí puedes quitarla."] =
             "When you tick “Don't ask me again for this”, Muse can repeat that same action without asking. You can remove it here.",
         ["Nada todavía."] = "Nothing yet.",
@@ -683,10 +681,10 @@ internal static class Strings
             "Muse is paused: this PC refuses everything it asks for until you resume.",
         ["El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y " +
          "deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que " +
-         "Muse dejó abiertas siguen en marcha; puedes cerrarlas más abajo."] =
+         "Muse dejó abiertas siguen en marcha; puedes cerrarlas en la pestaña «Terminales»."] =
             "The handbrake: while it is on, this PC refuses everything Muse asks for, cuts off whatever it was " +
             "in the middle of and stops writing to it, until you turn it off. It is also on the icon next to " +
-            "the clock. Terminals Muse left open keep running; you can close them further down.",
+            "the clock. Terminals Muse left open keep running; you can close them in the “Terminals” tab.",
 
         // Diagnóstico
         ["Abrir Configuración"] = "Open Settings",
@@ -805,5 +803,49 @@ internal static class Strings
         ["idioma"] = "language",
         ["informe de diagnóstico"] = "diagnostic report",
         ["motor"] = "engine",
+
+        // Perfiles de permisos
+        ["Perfil"] = "Profile",
+        ["Personalizado"] = "Custom",
+        ["Solo mirar"] = "Look only",
+        ["Preguntar todo"] = "Ask everything",
+        ["Trabajo"] = "Work",
+        ["Manos libres"] = "Hands-free",
+        ["Mi perfil"] = "My profile",
+        ["Guardar como «Mi perfil»"] = "Save as “My profile”",
+        ["Guardado. «Mi perfil» ya está en la lista para volver a estos permisos cuando quieras."] =
+            "Saved. “My profile” is now in the list, to come back to these permissions whenever you want.",
+        ["Muse puede leer archivos y ver la pantalla, preguntándote cada vez. No ejecuta comandos ni cambia nada."] =
+            "Muse can read files and see the screen, asking you each time. It runs no commands and changes nothing.",
+        ["Lo de fábrica: Muse te pregunta antes de cada comando, cada archivo y cada mirada. Sin ratón ni administrador."] =
+            "The factory setting: Muse asks you before every command, every file and every look. No mouse, no administrator.",
+        ["Comandos y archivos sin preguntar, para que trabaje seguido. Te pregunta para ver la pantalla, usar el ratón o actuar como administrador."] =
+            "Commands and files without asking, so it can work without stopping. It asks you to see the screen, use the mouse or act as administrator.",
+        ["Todo sin preguntar, también la pantalla y el ratón. Solo te pregunta para actuar como administrador."] =
+            "Everything without asking, the screen and the mouse too. It only asks you to act as administrator.",
+        ["Los permisos que guardaste como tuyos."] = "The permissions you saved as your own.",
+        ["Los permisos de ahora no coinciden con ningún perfil. Elige uno para cambiarlos todos de una vez, o guárdalos como «Mi perfil»."] =
+            "The current permissions match no profile. Pick one to change them all at once, or save them as “My profile”.",
+        ["Un perfil no cambia el chat, la vigilancia ni lo demás."] = "A profile does not change the chat, monitoring or anything else.",
+        ["sin preguntar"] = "without asking",
+        ["preguntándote"] = "asking you",
+        ["apagado"] = "off",
+        ["¿Cambiar al perfil «{0}»?"] = "Switch to the “{0}” profile?",
+        ["Este perfil deja a Muse hacer más que ahora. Cambia esto:"] = "This profile lets Muse do more than now. It changes this:",
+        ["«Sin preguntar» quiere decir que Muse lo hará sin que lo veas antes. Todo seguirá apareciendo en Actividad, y puedes cambiar de perfil cuando quieras."] =
+            "“Without asking” means Muse will do it without you seeing it first. Everything will still show up in Activity, and you can switch profile whenever you want.",
+        ["Aplicar el perfil"] = "Apply profile",
+
+        // Las pestañas de Permisos
+        ["Qué puede hacer"] = "What it can do",
+        ["Desde el chat"] = "From the chat",
+        ["Terminales"] = "Terminals",
+        ["Terminales ({0})"] = "Terminals ({0})",
+        ["Ya aceptado"] = "Already accepted",
+        ["Ya aceptado ({0})"] = "Already accepted ({0})",
+        ["Cada tipo de acción tiene su interruptor: apagada, preguntándote cada vez o sin preguntar."] =
+            "Each kind of action has its own switch: off, asking you every time, or without asking.",
+        ["Para dar los permisos cuando no estás delante del PC. Viene apagado."] =
+            "For giving permissions when you are away from the PC. It comes switched off.",
     };
 }

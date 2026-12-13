@@ -773,6 +773,51 @@ prueba, el interruptor, la barra, Actividad y el reinicio del motor. El
 13 de diciembre de 2026 el dueño la probó con Muse en la app instalada. El
 menú de la bandeja no tiene prueba automática.
 
+### La página Permisos, por secciones
+
+Arriba, siempre a la vista, van **Pausar a Muse** y **Perfil**. Debajo, cuatro
+pestañas, para que cada cosa se busque en su sitio y no en una lista larga:
+
+| Pestaña | Qué tiene |
+|---|---|
+| Qué puede hacer | Un interruptor por tipo de acción: comandos, administrador, ver la pantalla, ratón y teclado, leer y escribir archivos, estado del PC |
+| Desde el chat | Responder a los permisos desde el chat, y si eso vale también para administrador |
+| Terminales (n) | Las terminales que Muse dejó abiertas: verlas, escribir en ellas o cerrarlas |
+| Ya aceptado (n) | Lo que se marcó con «No volver a preguntarme por esto mismo», para quitarlo |
+
+Las dos últimas dicen en su nombre cuántas cosas hay, para no tener que entrar
+a mirar.
+
+### Perfiles de permisos (`profiles.py`, `Profiles.cs`)
+
+Arriba en **Permisos**, un desplegable cambia de una vez los seis permisos con
+los que Muse actúa. Lo demás (chat, vigilancia, presencia, estado del PC) no lo
+toca ningún perfil.
+
+| Perfil | Comandos | Administrador | Ver pantalla | Ratón y teclado | Leer | Escribir |
+|---|---|---|---|---|---|---|
+| Solo mirar (`look`) | no | no | pregunta | no | pregunta | no |
+| Preguntar todo (`careful`, lo de fábrica) | pregunta | no | pregunta | no | pregunta | pregunta |
+| Trabajo (`work`) | sin preguntar | pregunta | pregunta | pregunta | sin preguntar | sin preguntar |
+| Manos libres (`free`) | sin preguntar | pregunta | sin preguntar | sin preguntar | sin preguntar | sin preguntar |
+| Mi perfil (`mine`) | lo que el dueño guardó con «Guardar como Mi perfil» | | | | | |
+
+- **Solo el dueño cambia de perfil.** La app lo pide al motor (`set_profile`);
+  no hay comando ni herramienta con la que Muse llegue ahí, y una prueba lo
+  vigila.
+- **Lo que amplía, se confirma.** Si el perfil elegido deja hacer más que
+  ahora, un diálogo lista permiso por permiso de qué a qué cambia, con
+  «Cancelar» por defecto. Si solo quita, se aplica al momento.
+- **Todo o nada.** `Permissions.set_many` escribe los seis de una vez; con un
+  permiso o un modo que no existe no cambia ninguno. Si falla el disco, lo que
+  el perfil restringe queda restringido durante la sesión y nada se amplía.
+- El perfil actual no se guarda: se deduce de los permisos. Si al tocar un
+  interruptor dejan de coincidir con un perfil, el desplegable dice
+  «Personalizado» y aparece «Guardar como Mi perfil»
+  (`%LOCALAPPDATA%\MuseWindows\profiles.json`; un archivo dañado se ignora
+  entero).
+- Como administrador, ningún perfil pasa de «preguntar».
+
 ### La ventana de permiso
 
 Está pensada para quien no sabe leer un comando:

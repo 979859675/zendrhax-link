@@ -4679,5 +4679,131 @@ class DiagnosisTest(unittest.TestCase):
             self.assertNotIn(changing, module)
 
 
+class ProfilesTest(unittest.TestCase):
+    """Perfiles de permisos: cambian los seis permisos de actuar de una vez, y solo el dueño los aplica."""
+
+    RANK = {"deny": 0, "ask": 1, "allow": 2}
+
+    def setUp(self) -> None:
+        from musewin import profiles
+        self.profiles = profiles
+        self.folder = Path(tempfile.mkdtemp())
+        self.permissions = Permissions(self.folder / "permissions.json")
+        self.presets = profiles.Profiles(self.folder / "profiles.json")
+
+    def test_each_profile_sets_the_six_acting_permissions_and_nothing_else(self) -> None:
+        from musewin import permissions as modes
+        self.assertEqual(list(self.profiles.BUILT_IN), list(self.profiles.ORDER))
+        for name, chosen in self.profiles.BUILT_IN.items():
+            self.assertEqual(set(chosen), set(self.profiles.COMMANDS), name)
+            for command, mode in chosen.items():
+                self.assertIn(mode, modes.MODES[command], (name, command))
+            self.assertNotEqual(chosen["system.admin"], "allow")        # como administrador se pregunta siempre
+        self.assertEqual(self.profiles.BUILT_IN["careful"],
+                         {command: modes.DEFAULTS[command] for command in self.profiles.COMMANDS})
+        self.assertNotIn("allow", self.profiles.BUILT_IN["look"].values())
+        self.assertEqual((self.profiles.BUILT_IN["look"]["system.run"], self.profiles.BUILT_IN["look"]["file.write"]),
+                         ("deny", "deny"))
+        # Cada perfil deja hacer, permiso por permiso, al menos lo que el anterior.
+        for before, after in zip(self.profiles.ORDER, self.profiles.ORDER[1:]):
+            for command in self.profiles.COMMANDS:
+                self.assertLessEqual(self.RANK[self.profiles.BUILT_IN[before][command]],
+                                     self.RANK[self.profiles.BUILT_IN[after][command]], (before, after, command))
+
+    def test_applying_a_profile_changes_them_all_at_once_and_leaves_the_rest(self) -> None:
+        changes = []
+        permissions = Permissions(self.folder / "permissions.json", on_change=changes.append)
+        permissions.set("pc.notice", "deny")
+        permissions.set("chat.approve", "allow")
+        self.assertEqual(self.presets.current(permissions.as_dict()), "careful")
+        self.assertTrue(permissions.set_many(self.presets.modes("free")))
+        self.assertEqual(len(changes), 3)                                   # un solo aviso para los seis
+        self.assertEqual(self.presets.current(permissions.as_dict()), "free")
+        saved = Permissions(self.folder / "permissions.json")
+        self.assertEqual({command: saved.mode(command) for command in self.profiles.COMMANDS},
+                         self.profiles.BUILT_IN["free"])
+        self.assertEqual((saved.mode("pc.notice"), saved.mode("chat.approve"), saved.mode("sense.act")),
+                         ("deny", "allow", "deny"))
+        self.assertTrue(permissions.set_many(self.presets.modes("look")))
+        self.assertIs(Approver(Asker(), permissions=permissions).check("system.run", {"command": "whoami"}), Decision.OFF)
+
+    def test_a_profile_with_anything_wrong_changes_nothing(self) -> None:
+        before = self.permissions.as_dict()
+        for wrong in ({"system.run": "allow", "system.admin": "allow"}, {"system.run": "allow", "otro": "ask"},
+                      {"system.run": "siempre"}, {}, None, "free", [("system.run", "allow")]):
+            self.assertFalse(self.permissions.set_many(wrong))
+        self.assertEqual(self.permissions.as_dict(), before)
+        self.assertFalse((self.folder / "permissions.json").exists())
+        self.assertIsNone(self.presets.modes("nope"))
+        self.assertIsNone(self.presets.modes(None))
+        self.assertIsNone(self.presets.modes("mine"))                       # nada guardado todavía
+
+    def test_if_the_disk_fails_only_what_restricts_takes_effect(self) -> None:
+        self.permissions.set("file.read", "allow")
+        (self.folder / "permissions.tmp").mkdir()                           # escribir el archivo fallará
+        mixed = {"system.run": "allow", "system.admin": "ask", "screen.capture": "ask", "screen.input": "ask",
+                 "file.read": "deny", "file.write": "deny"}
+        self.assertFalse(self.permissions.set_many(mixed))
+        now = self.permissions.as_dict()
+        self.assertEqual((now["file.read"], now["file.write"]), ("deny", "deny"))               # lo que quita, queda
+        self.assertEqual((now["system.run"], now["system.admin"], now["screen.input"]), ("ask", "deny", "deny"))
+
+    def test_my_profile_is_what_the_owner_saved(self) -> None:
+        self.permissions.set_many(self.presets.modes("work"))
+        self.permissions.set("screen.input", "deny")
+        self.assertEqual(self.presets.current(self.permissions.as_dict()), "")              # personalizado
+        self.assertTrue(self.presets.save_mine(self.permissions.as_dict()))
+        self.assertEqual(self.presets.current(self.permissions.as_dict()), "mine")
+        again = self.profiles.Profiles(self.folder / "profiles.json")
+        self.assertEqual(again.modes("mine"), {**self.profiles.BUILT_IN["work"], "screen.input": "deny"})
+        self.permissions.set_many(again.modes("careful"))
+        self.assertEqual(again.current(self.permissions.as_dict()), "careful")
+        self.assertTrue(self.permissions.set_many(again.modes("mine")))
+        self.assertEqual(self.permissions.mode("screen.input"), "deny")
+        message = again.snapshot(self.permissions.as_dict(), saved=True)
+        self.assertEqual((message["event"], message["current"], message["saved"]), ("profiles", "mine", True))
+        self.assertEqual([profile["id"] for profile in message["profiles"]], ["look", "careful", "work", "free"])
+        self.assertEqual(message["mine"]["screen.input"], "deny")
+        # Guardar lo que ya es un perfil de fábrica no lo esconde: sigue llamándose por su nombre.
+        self.permissions.set_many(again.modes("free"))
+        again.save_mine(self.permissions.as_dict())
+        self.assertEqual(again.current(self.permissions.as_dict()), "free")
+
+    def test_a_damaged_saved_profile_is_ignored_whole(self) -> None:
+        path = self.folder / "profiles.json"
+        good = dict(self.profiles.BUILT_IN["work"])
+        for damaged in ("no es json", "[]", json.dumps({"mine": {**good, "system.admin": "allow"}}),
+                        json.dumps({"mine": {**good, "pc.notice": "allow"}}),
+                        json.dumps({"mine": {k: v for k, v in good.items() if k != "file.write"}}),
+                        json.dumps({"mine": "free"})):
+            path.write_text(damaged, encoding="utf-8")
+            loaded = self.profiles.Profiles(path)
+            self.assertIsNone(loaded.modes("mine"), damaged)
+            self.assertIsNone(loaded.snapshot(self.permissions.as_dict())["mine"])
+        self.assertFalse(self.presets.save_mine({"system.run": "allow"}))               # faltan permisos: no se guarda
+
+    def test_only_the_owner_can_switch_profile(self) -> None:
+        engine = ENGINE / "musewin"
+        service = (engine / "service_win.py").read_text(encoding="utf-8")
+        self.assertIn('message.get("op") == "set_profile"', service)
+        self.assertIn('message.get("op") == "save_profile"', service)
+        # Ningún comando de Muse ni ninguna herramienta suya llega a los perfiles: solo la app, por on_op.
+        for name in ("executor_win.py", "pc_help.py", "sessions.py", "watches.py", "approvals.py", "chat_approval.py"):
+            source = (engine / name).read_text(encoding="utf-8")
+            self.assertNotIn("profiles", source.replace("musewin.profiles", "").replace("projects", ""), name)
+            self.assertNotIn("set_many", source, name)
+        self.assertEqual(service.count("set_many("), 1)
+
+    def test_the_app_has_a_name_and_a_text_for_every_profile(self) -> None:
+        app = (ENGINE.parent / "app" / "Profiles.cs").read_text(encoding="utf-8")
+        page = (ENGINE.parent / "app" / "Views" / "PermissionsView.xaml").read_text(encoding="utf-8")
+        for name in (*self.profiles.ORDER, self.profiles.MINE):
+            if name != self.profiles.MINE:
+                self.assertEqual(app.count(f'"{name}" => Loc.T('), 2, name)             # nombre y explicación
+            self.assertIn(f'Tag="{name}"', page)
+        for command in self.profiles.COMMANDS:
+            self.assertIn(f'"{command}"', app)
+
+
 if __name__ == "__main__":
     unittest.main()

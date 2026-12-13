@@ -14,7 +14,7 @@ everything it does is logged.
 It does not replace Muse: Muse is still the agent. This app only gives it the
 tools of your PC.
 
-![Permissions page: one switch per kind of action](media/screenshots/02-permissions.png)
+![Permissions page: pause, profile and one switch per kind of action](media/screenshots/02-permissions.png)
 
 **[Download the latest installer](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
 [Download the demo video (1 min 20 s, 6 MB, Spanish captions)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
@@ -38,6 +38,9 @@ tools of your PC.
 
 - Each kind of action has three settings: off, ask me every time, or without
   asking.
+- Profiles change them all at once: Look only, Ask everything, Work,
+  Hands-free, or your own saved one. Only you can switch profile, from the
+  app; a profile that lets Muse do more shows what changes and asks first.
 - When Muse has to ask, a window shows what it wants to do and why, in plain
   words. You can also answer from the chat when you are away from the PC.
 - Activity keeps what was done, when and with what result, with search and
@@ -118,7 +121,7 @@ tokens or conversations.
 |---|---|
 | ![Activity](media/screenshots/01-activity.png) | ![Projects](media/screenshots/04-projects.png) |
 | ![Monitoring](media/screenshots/05-monitoring.png) | ![Presence and watches](media/screenshots/06-monitoring-presence-watches.png) |
-| ![Chat approvals and terminals](media/screenshots/03-permissions-chat-terminals.png) | ![Settings](media/screenshots/07-settings.png) |
+| ![Permissions, Terminals tab: the terminals Muse left open](media/screenshots/03-permissions-chat-terminals.png) | ![Settings](media/screenshots/07-settings.png) |
 | ![A terminal Muse has open](media/screenshots/11-terminal.png) | ![Muse asks to see the screen](media/screenshots/10-ask-see-screen.png) |
 
 All screenshots and the video come from a demo copy with made-up data. More

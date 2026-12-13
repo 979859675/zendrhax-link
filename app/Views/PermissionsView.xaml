@@ -21,7 +21,7 @@
                      Severity="Informational" />
 
             <controls:SettingCard Margin="0,0,0,8"
-                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha; puedes cerrarlas más abajo."
+                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha; puedes cerrarlas en la pestaña «Terminales»."
                                   Glyph="&#xE769;"
                                   Header="Pausar a Muse">
                 <ToggleSwitch x:Name="PauseSwitch"
@@ -32,171 +32,218 @@
                               Toggled="OnPauseToggled" />
             </controls:SettingCard>
 
-            <controls:PermissionCard x:Name="RunCard"
-                                     AskDescription="Recomendado. Verás el comando exacto y tú decides si se ejecuta."
-                                     AskHeader="Preguntarme antes de cada comando"
-                                     Command="system.run"
-                                     Description="Abrir programas, buscar y ordenar archivos, cambiar ajustes. Es lo que más cosas le deja hacer a Muse."
-                                     Glyph="&#xE756;"
-                                     Header="Ejecutar comandos" />
+            <controls:SettingCard x:Name="ProfileCard"
+                                  Margin="0,0,0,8"
+                                  Description=""
+                                  Glyph="&#xE748;"
+                                  Header="Perfil">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="SaveProfileButton"
+                            VerticalAlignment="Center"
+                            Click="OnSaveProfile"
+                            Content="Guardar como «Mi perfil»"
+                            Visibility="Collapsed" />
+                    <ComboBox x:Name="ProfileBox"
+                              MinWidth="170"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="Perfil"
+                              PlaceholderText="Personalizado"
+                              SelectionChanged="OnProfileChosen">
+                        <ComboBoxItem Content="Solo mirar" Tag="look" />
+                        <ComboBoxItem Content="Preguntar todo" Tag="careful" />
+                        <ComboBoxItem Content="Trabajo" Tag="work" />
+                        <ComboBoxItem Content="Manos libres" Tag="free" />
+                        <ComboBoxItem x:Name="MineItem" Content="Mi perfil" Tag="mine" Visibility="Collapsed" />
+                    </ComboBox>
+                </StackPanel>
+            </controls:SettingCard>
+            <InfoBar x:Name="ProfileSavedBar"
+                     Margin="0,0,0,8"
+                     IsOpen="False"
+                     Message="Guardado. «Mi perfil» ya está en la lista para volver a estos permisos cuando quieras."
+                     Severity="Success" />
 
-            <controls:PermissionCard x:Name="AdminCard"
-                                     Margin="0,8,0,0"
-                                     AlwaysAsks="True"
-                                     Command="system.admin"
-                                     Description="Para lo que Windows solo deja hacer a un administrador, como instalar programas. Muse te preguntará cada vez y después Windows te pedirá confirmación."
-                                     Glyph="&#xE7EF;"
-                                     Header="Actuar como administrador" />
+            <!-- La página va por secciones: cada pestaña enseña solo lo suyo. Los nombres (con su cuenta) se ponen en el código. -->
+            <SelectorBar x:Name="Sections"
+                         Margin="-12,0,0,4"
+                         SelectionChanged="OnSectionChanged">
+                <SelectorBarItem x:Name="ActionsTab" IsSelected="True" />
+                <SelectorBarItem x:Name="ChatTab" />
+                <SelectorBarItem x:Name="SessionsTab" />
+                <SelectorBarItem x:Name="RulesTab" />
+            </SelectorBar>
 
-            <controls:PermissionCard x:Name="ScreenCard"
-                                     Margin="0,8,0,0"
-                                     AskDescription="Recomendado. Sabrás cada vez que Muse mira tu pantalla y qué va a ver."
-                                     AskHeader="Preguntarme cada vez que quiera mirar"
-                                     Command="screen.capture"
-                                     Description="Leer lo que hay en una ventana o hacer una foto de la pantalla, para ver lo que tú ves. Las fotos aparecen en el chat; la lectura, no. Solo mira: para hacer clic o escribir necesita el permiso de abajo."
-                                     Glyph="&#xE7F4;"
-                                     Header="Ver la pantalla" />
+            <StackPanel x:Name="ActionsPanel" Spacing="8">
+                <TextBlock Margin="0,0,0,4"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Cada tipo de acción tiene su interruptor: apagada, preguntándote cada vez o sin preguntar."
+                           TextWrapping="Wrap" />
+                <controls:PermissionCard x:Name="RunCard"
+                                         AskDescription="Recomendado. Verás el comando exacto y tú decides si se ejecuta."
+                                         AskHeader="Preguntarme antes de cada comando"
+                                         Command="system.run"
+                                         Description="Abrir programas, buscar y ordenar archivos, cambiar ajustes. Es lo que más cosas le deja hacer a Muse."
+                                         Glyph="&#xE756;"
+                                         Header="Ejecutar comandos" />
 
-            <controls:PermissionCard x:Name="InputCard"
-                                     Margin="0,8,0,0"
-                                     AskDescription="Recomendado. Verás qué va a pulsar y qué va a escribir antes de que lo haga."
-                                     AskHeader="Preguntarme antes de cada acción"
-                                     Command="screen.input"
-                                     Description="Hacer clic y escribir en tus programas, como lo harías tú. Para saber dónde pulsar necesita ver la pantalla. No puede tocar las ventanas de Muse ni los avisos de seguridad de Windows."
-                                     Glyph="&#xE962;"
-                                     Header="Usar el ratón y el teclado" />
+                <controls:PermissionCard x:Name="AdminCard"
+                                         AlwaysAsks="True"
+                                         Command="system.admin"
+                                         Description="Para lo que Windows solo deja hacer a un administrador, como instalar programas. Muse te preguntará cada vez y después Windows te pedirá confirmación."
+                                         Glyph="&#xE7EF;"
+                                         Header="Actuar como administrador" />
 
-            <controls:PermissionCard x:Name="ReadCard"
-                                     Margin="0,8,0,0"
-                                     AskDescription="Recomendado. Verás qué archivo quiere abrir."
-                                     AskHeader="Preguntarme antes de leer cada archivo"
-                                     Command="file.read"
-                                     Description="Ver el contenido de tus documentos y otros archivos."
-                                     Glyph="&#xE8E5;"
-                                     Header="Leer archivos" />
+                <controls:PermissionCard x:Name="ScreenCard"
+                                         AskDescription="Recomendado. Sabrás cada vez que Muse mira tu pantalla y qué va a ver."
+                                         AskHeader="Preguntarme cada vez que quiera mirar"
+                                         Command="screen.capture"
+                                         Description="Leer lo que hay en una ventana o hacer una foto de la pantalla, para ver lo que tú ves. Las fotos aparecen en el chat; la lectura, no. Solo mira: para hacer clic o escribir necesita el permiso de abajo."
+                                         Glyph="&#xE7F4;"
+                                         Header="Ver la pantalla" />
 
-            <controls:PermissionCard x:Name="WriteCard"
-                                     Margin="0,8,0,0"
-                                     AskDescription="Recomendado. Verás qué archivo va a crear o cambiar."
-                                     AskHeader="Preguntarme antes de guardar cada archivo"
-                                     Command="file.write"
-                                     Description="Crear archivos nuevos y cambiar los que ya tienes."
-                                     Glyph="&#xE70F;"
-                                     Header="Crear y modificar archivos" />
+                <controls:PermissionCard x:Name="InputCard"
+                                         AskDescription="Recomendado. Verás qué va a pulsar y qué va a escribir antes de que lo haga."
+                                         AskHeader="Preguntarme antes de cada acción"
+                                         Command="screen.input"
+                                         Description="Hacer clic y escribir en tus programas, como lo harías tú. Para saber dónde pulsar necesita ver la pantalla. No puede tocar las ventanas de Muse ni los avisos de seguridad de Windows."
+                                         Glyph="&#xE962;"
+                                         Header="Usar el ratón y el teclado" />
 
-            <controls:PermissionCard x:Name="HealthCard"
-                                     Margin="0,8,0,0"
-                                     CanAsk="False"
-                                     Command="device.health"
-                                     Description="Memoria, espacio en disco y versión de Windows. No lee tus archivos ni cambia nada."
-                                     Glyph="&#xE9D9;"
-                                     Header="Ver el estado del PC" />
+                <controls:PermissionCard x:Name="ReadCard"
+                                         AskDescription="Recomendado. Verás qué archivo quiere abrir."
+                                         AskHeader="Preguntarme antes de leer cada archivo"
+                                         Command="file.read"
+                                         Description="Ver el contenido de tus documentos y otros archivos."
+                                         Glyph="&#xE8E5;"
+                                         Header="Leer archivos" />
 
-            <controls:PermissionCard x:Name="ChatCard"
-                                     Margin="0,8,0,0"
-                                     CanAsk="False"
-                                     Command="chat.approve"
-                                     Description="Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. Para actuar como administrador hace falta además el interruptor de abajo."
-                                     Glyph="&#xE8BD;"
-                                     Header="Responder a los permisos desde el chat" />
+                <controls:PermissionCard x:Name="WriteCard"
+                                         AskDescription="Recomendado. Verás qué archivo va a crear o cambiar."
+                                         AskHeader="Preguntarme antes de guardar cada archivo"
+                                         Command="file.write"
+                                         Description="Crear archivos nuevos y cambiar los que ya tienes."
+                                         Glyph="&#xE70F;"
+                                         Header="Crear y modificar archivos" />
 
-            <controls:PermissionCard x:Name="ChatAdminCard"
-                                     Margin="0,8,0,0"
-                                     CanAsk="False"
-                                     Command="chat.approve.admin"
-                                     Description="Tu «sí» en el chat vale también para lo que Muse pida como administrador. Solo funciona con el interruptor de arriba y «Actuar como administrador» encendidos."
-                                     Glyph="&#xEA18;"
-                                     Header="Aprobar también administrador desde el chat" />
+                <controls:PermissionCard x:Name="HealthCard"
+                                         CanAsk="False"
+                                         Command="device.health"
+                                         Description="Memoria, espacio en disco y versión de Windows. No lee tus archivos ni cambia nada."
+                                         Glyph="&#xE9D9;"
+                                         Header="Ver el estado del PC" />
+            </StackPanel>
 
-            <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Terminales que Muse tiene abiertas" />
-            <TextBlock Margin="0,0,0,4"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="No tienen ventana, pero aquí puedes ver lo que hay en cada una, escribir en ella o cerrarla."
-                       TextWrapping="Wrap" />
-            <TextBlock x:Name="NoSessionsText" Text="Ninguna ahora mismo." />
-            <ItemsControl x:Name="SessionsList">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="app:MuseSession">
-                        <Border Margin="0,0,0,4"
-                                Padding="16,12,12,12"
-                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6">
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
-                                    <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
-                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               MaxLines="2"
-                                               Style="{StaticResource CaptionTextBlockStyle}"
-                                               Text="{x:Bind Subtitle}"
-                                               TextTrimming="CharacterEllipsis"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                                <Button Grid.Column="1"
-                                        VerticalAlignment="Center"
-                                        Click="OnViewSession"
-                                        Content="{x:Bind ViewLabel}" />
-                                <Button Grid.Column="2"
-                                        VerticalAlignment="Center"
-                                        Click="OnStopSession"
-                                        Content="{x:Bind CloseLabel}" />
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <StackPanel x:Name="ChatPanel" Spacing="8" Visibility="Collapsed">
+                <TextBlock Margin="0,0,0,4"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Para dar los permisos cuando no estás delante del PC. Viene apagado."
+                           TextWrapping="Wrap" />
+                <controls:PermissionCard x:Name="ChatCard"
+                                         CanAsk="False"
+                                         Command="chat.approve"
+                                         Description="Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. Para actuar como administrador hace falta además el interruptor de abajo."
+                                         Glyph="&#xE8BD;"
+                                         Header="Responder a los permisos desde el chat" />
 
-            <TextBlock Margin="0,28,0,0" Style="{StaticResource SubtitleTextBlockStyle}" Text="Lo que ya aceptaste para siempre" />
-            <TextBlock Margin="0,0,0,4"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="Cuando marcas «No volver a preguntarme por esto mismo», Muse puede repetir esa misma acción sin preguntarte. Aquí puedes quitarla."
-                       TextWrapping="Wrap" />
-            <TextBlock x:Name="NoRulesText" Text="Nada todavía." />
-            <ItemsControl x:Name="RulesList">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="app:AllowRule">
-                        <Border Margin="0,0,0,4"
-                                Padding="16,12,12,12"
-                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
-                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               Style="{StaticResource CaptionTextBlockStyle}"
-                                               Text="{x:Bind Title}" />
-                                    <TextBlock FontFamily="Cascadia Mono, Consolas"
-                                               IsTextSelectionEnabled="True"
-                                               MaxLines="6"
-                                               Text="{x:Bind Text}"
-                                               TextTrimming="CharacterEllipsis"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               Style="{StaticResource CaptionTextBlockStyle}"
-                                               Text="{x:Bind Where}"
-                                               TextWrapping="Wrap"
-                                               Visibility="{x:Bind HasWhere}" />
-                                </StackPanel>
-                                <Button Grid.Column="1"
-                                        VerticalAlignment="Center"
-                                        Click="OnForgetRule"
-                                        Content="{x:Bind RemoveLabel}" />
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                <controls:PermissionCard x:Name="ChatAdminCard"
+                                         CanAsk="False"
+                                         Command="chat.approve.admin"
+                                         Description="Tu «sí» en el chat vale también para lo que Muse pida como administrador. Solo funciona con el interruptor de arriba y «Actuar como administrador» encendidos."
+                                         Glyph="&#xEA18;"
+                                         Header="Aprobar también administrador desde el chat" />
+            </StackPanel>
+
+            <StackPanel x:Name="SessionsPanel" Spacing="8" Visibility="Collapsed">
+                <TextBlock Margin="0,0,0,4"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Las terminales que Muse dejó abiertas. No tienen ventana, pero aquí puedes ver lo que hay en cada una, escribir en ella o cerrarla."
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="NoSessionsText" Text="Ninguna ahora mismo." />
+                <ItemsControl x:Name="SessionsList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="app:MuseSession">
+                            <Border Margin="0,0,0,4"
+                                    Padding="16,12,12,12"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
+                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   MaxLines="2"
+                                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Text="{x:Bind Subtitle}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Click="OnViewSession"
+                                            Content="{x:Bind ViewLabel}" />
+                                    <Button Grid.Column="2"
+                                            VerticalAlignment="Center"
+                                            Click="OnStopSession"
+                                            Content="{x:Bind CloseLabel}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <StackPanel x:Name="RulesPanel" Spacing="8" Visibility="Collapsed">
+                <TextBlock Margin="0,0,0,4"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Cuando marcas «No volver a preguntarme por esto mismo», Muse puede repetir esa misma acción sin preguntarte. Aquí puedes quitarla."
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="NoRulesText" Text="Nada todavía." />
+                <ItemsControl x:Name="RulesList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="app:AllowRule">
+                            <Border Margin="0,0,0,4"
+                                    Padding="16,12,12,12"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Text="{x:Bind Title}" />
+                                        <TextBlock FontFamily="Cascadia Mono, Consolas"
+                                                   IsTextSelectionEnabled="True"
+                                                   MaxLines="6"
+                                                   Text="{x:Bind Text}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   TextWrapping="Wrap" />
+                                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Text="{x:Bind Where}"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="{x:Bind HasWhere}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Click="OnForgetRule"
+                                            Content="{x:Bind RemoveLabel}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

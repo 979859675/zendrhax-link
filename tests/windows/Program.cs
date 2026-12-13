@@ -124,4 +124,33 @@ engine.Handle("""{"event":"diagnosis","busy":true}""");
 Check(diagnosed is { Busy: true, Checks.Count: 0 }, "una pasada en marcha se distingue de un resultado");
 engine.Handle("""{"event":"diagnosis","failed":true}""");
 Check(diagnosed is { Failed: true }, "un diagnóstico que no pudo terminar se distingue");
+// Perfiles de permisos: lo que ofrece el motor, qué cambiaría cada uno y qué se confirma.
+var profilesSeen = 0;
+engine.ProfilesChanged += () => profilesSeen++;
+engine.Handle("""{"event":"profiles","current":"careful","profiles":[{"id":"look","modes":{"system.run":"deny","system.admin":"deny","screen.capture":"ask","screen.input":"deny","file.read":"ask","file.write":"deny"}},{"id":"free","modes":{"system.run":"allow","system.admin":"ask","screen.capture":"allow","screen.input":"allow","file.read":"allow","file.write":"allow"}},{"id":"roto","modes":{"system.run":"allow"}},{"id":"raro","modes":{"system.run":"siempre","system.admin":"ask","screen.capture":"allow","screen.input":"allow","file.read":"allow","file.write":"allow"}}],"mine":null}""");
+Check(profilesSeen == 1 && engine.Profile == "careful" && engine.Profiles.Select(p => p.Id).SequenceEqual(["look", "free"]),
+    "perfiles recibidos; uno incompleto o con un modo desconocido no se ofrece");
+var factory = new Dictionary<string, string>
+{
+    ["system.run"] = "ask", ["system.admin"] = "deny", ["screen.capture"] = "ask", ["screen.input"] = "deny",
+    ["file.read"] = "ask", ["file.write"] = "ask", ["pc.notice"] = "allow",
+};
+var toLook = PermissionProfiles.Changes(factory, engine.Profiles[0].Modes);
+Check(toLook.Count == 2 && toLook.All(change => !change.Widens) && toLook[0].Command == "system.run",
+    "pasar a «Solo mirar» solo quita: no hace falta confirmarlo");
+var toFree = PermissionProfiles.Changes(factory, engine.Profiles[1].Modes);
+Check(toFree.Count == 6 && toFree.All(change => change.Widens), "pasar a «Manos libres» amplía los seis: se confirma");
+Check(PermissionProfiles.Changes(engine.Profiles[1].Modes, engine.Profiles[1].Modes).Count == 0, "el mismo perfil no cambia nada");
+Check(PermissionProfiles.Changes(new Dictionary<string, string>(), engine.Profiles[0].Modes).Any(change => change.Widens),
+    "un permiso que el motor aún no ha dicho cuenta como apagado");
+var explained = PermissionProfiles.Explain(toFree).Split('\n');
+Check(explained.Length == 6 && explained[0].Contains("Ejecutar comandos") && explained[0].Contains("preguntándote → sin preguntar")
+    && explained[1].Contains("apagado → preguntándote"), "el diálogo dice, permiso por permiso, de qué a qué");
+foreach (var id in new[] { "look", "careful", "work", "free", "mine" })
+{
+    Check(PermissionProfiles.Name(id) != PermissionProfiles.Name("") && PermissionProfiles.About(id) != PermissionProfiles.About(""),
+        $"el perfil {id} tiene nombre y explicación");
+}
+engine.Handle("""{"event":"profiles","current":"mine","saved":true,"profiles":[],"mine":{"system.run":"allow","system.admin":"ask","screen.capture":"ask","screen.input":"deny","file.read":"allow","file.write":"allow"}}""");
+Check(engine.Profile == "mine" && engine.Profiles.Count == 1 && engine.Profiles[0].Id == PermissionProfiles.Mine, "«Mi perfil» guardado se ofrece");
 await engine.StopAsync();

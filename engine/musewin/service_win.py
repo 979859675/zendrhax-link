@@ -34,7 +34,7 @@ from musewin import app_update, awake, caution, file_backup, first_setup, long_o
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
-from musewin import diagnosis, notices, pair_assistant, pause, senses, sessions, watches
+from musewin import diagnosis, notices, pair_assistant, pause, profiles, senses, sessions, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -623,6 +623,8 @@ def run(app: bool = False) -> int:
                   if send else None)
 
     permissions = Permissions(permissions_path())
+    # Conjuntos de permisos que el dueño aplica de una vez desde la app (profiles.py). Muse no puede.
+    presets = profiles.Profiles(permissions_path().with_name("profiles.json"))
     # El freno del dueño: se guarda aparte de los permisos y sobrevive a los reinicios.
     brake = pause.Pause(config.state_dir().parent / "paused.json")
 
@@ -698,8 +700,20 @@ def run(app: bool = False) -> int:
                     saved = permissions.set(message.get("command"), message.get("mode"))
                     link.send({"event": "permissions", "permissions": permissions.as_dict(),
                                "saved": saved, "request": message.get("request")})
+                    link.send(presets.snapshot(permissions.as_dict()))
                     if message.get("command") == "pc.awake":
                         keeper.refresh()        # apagarlo suelta el PC al momento
+                elif message.get("op") == "set_profile":
+                    chosen = presets.modes(message.get("profile"))
+                    saved = chosen is not None and permissions.set_many(chosen)
+                    if saved:
+                        log.info("permissions: profile %s applied by the owner", message.get("profile"))
+                    link.send({"event": "permissions", "permissions": permissions.as_dict(),
+                               "saved": saved, "request": message.get("request")})
+                    link.send(presets.snapshot(permissions.as_dict()))
+                elif message.get("op") == "save_profile":
+                    saved = presets.save_mine(permissions.as_dict())
+                    link.send(presets.snapshot(permissions.as_dict(), saved))
                 elif message.get("op") == "set_pause":
                     saved = brake.set(message.get("paused") is True)
                     if brake.active:
@@ -780,6 +794,7 @@ def run(app: bool = False) -> int:
             })
             link.send(first_setup.state(identity))
             link.send({"event": "permissions", "permissions": permissions.as_dict()})
+            link.send(presets.snapshot(permissions.as_dict()))
             link.send(brake.snapshot())
             link.send({"event": "rules", "rules": rules.list()})
             link.send({"event": "watches", "watches": watcher.listing()})

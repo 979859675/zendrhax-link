@@ -121,3 +121,31 @@ class Permissions:
         if self._on_change is not None:
             self._on_change(current)
         return True
+
+    def set_many(self, modes: object) -> bool:
+        """Varios permisos de una vez (un perfil): o se guardan todos, o ninguno se amplía.
+
+        Con un permiso o un modo que no existe no se cambia nada. Si falla el disco,
+        lo que el perfil restringe queda restringido durante la sesión, como en ``set``.
+        """
+        if not isinstance(modes, dict) or not modes:
+            return False
+        if any(command not in MODES or mode not in MODES[command] for command, mode in modes.items()):
+            return False
+        with self._lock:
+            current = {**self._modes, **modes}
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                partial = self.path.with_suffix(".tmp")
+                partial.write_text(json.dumps(current, indent=1), encoding="utf-8")
+                os.replace(partial, self.path)
+            except OSError:
+                order = (DENY, ASK, ALLOW)
+                for command, mode in modes.items():
+                    if order.index(mode) < order.index(self._modes[command]):
+                        self._modes[command] = mode
+                return False
+            self._modes = current
+        if self._on_change is not None:
+            self._on_change(current)
+        return True

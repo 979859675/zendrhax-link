@@ -14,7 +14,7 @@ interruptor por cada tipo de acción, y todo lo que hace queda registrado.
 No reemplaza a Muse: Muse sigue siendo el agente. Esta app solo le da las
 herramientas de tu PC.
 
-![Página de permisos: un interruptor por cada tipo de acción](media/capturas/02-permisos.png)
+![Página de permisos: pausa, perfil y un interruptor por cada tipo de acción](media/capturas/02-permisos.png)
 
 **[Descargar el último instalador](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
 [Descargar el vídeo de demostración (1 min 20 s, 6 MB)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
@@ -38,6 +38,10 @@ herramientas de tu PC.
 
 - Cada tipo de acción tiene tres posiciones: desactivado, preguntar cada vez
   o sin preguntar.
+- Los perfiles las cambian todas de una vez: Solo mirar, Preguntar todo,
+  Trabajo, Manos libres o el tuyo guardado. Solo tú cambias de perfil, desde
+  la app; si un perfil deja a Muse hacer más, enseña qué cambia y pregunta
+  antes.
 - Cuando Muse tiene que preguntar, una ventana explica qué quiere hacer y
   para qué, en palabras normales. También puedes responder desde el chat
   cuando no estás en el PC.
@@ -119,7 +123,7 @@ pedir ayuda. El informe no lleva nombres, rutas, tokens ni conversaciones.
 |---|---|
 | ![Actividad](media/capturas/01-actividad.png) | ![Proyectos](media/capturas/04-proyectos.png) |
 | ![Vigilancia](media/capturas/05-vigilancia.png) | ![Presencia y encargos](media/capturas/06-vigilancia-presencia-encargos.png) |
-| ![Aprobaciones por chat y terminales](media/capturas/03-permisos-chat-terminales.png) | ![Configuración](media/capturas/07-configuracion.png) |
+| ![Permisos, pestaña Terminales: las terminales que Muse dejó abiertas](media/capturas/03-permisos-chat-terminales.png) | ![Configuración](media/capturas/07-configuracion.png) |
 | ![Una terminal que Muse tiene abierta](media/capturas/11-terminal.png) | ![Muse pide ver la pantalla](media/capturas/10-permiso-ver-pantalla.png) |
 
 Todas las capturas y el vídeo salen de una copia de demostración con datos

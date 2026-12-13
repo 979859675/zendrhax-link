@@ -10,6 +10,8 @@ public sealed partial class PermissionsView : UserControl
     private EngineClient _engine = null!;
     private PermissionCard[] _cards = [];
     private bool _showingPause;
+    private bool _showingProfile;
+    private bool _savingProfile;
 
     public PermissionsView()
     {
@@ -32,7 +34,9 @@ public sealed partial class PermissionsView : UserControl
         engine.PermissionsChanged += ShowModes;
         engine.StatusChanged += ShowAvailability;
         engine.PauseChanged += ShowPause;
+        engine.ProfilesChanged += ShowProfile;
         ShowModes();
+        ShowProfile();
         ShowPause();
         ShowRulesHint();
     }
@@ -65,8 +69,82 @@ public sealed partial class PermissionsView : UserControl
             card.SetEnabled(ready);
         }
         OfflineBar.IsOpen = !ready && !_engine.SavingPermission;
+        ProfileBox.IsEnabled = ready && _engine.Profiles.Count > 0;
+        SaveProfileButton.IsEnabled = ready;
         // La pausa también la guarda el motor.
         PauseSwitch.IsEnabled = _engine.State is not (LinkState.Starting or LinkState.EngineMissing or LinkState.Stopped);
+    }
+
+    /// <summary>El perfil que coincide con los permisos de ahora; si no coincide ninguno, «Personalizado».</summary>
+    private void ShowProfile()
+    {
+        _showingProfile = true;
+        MineItem.Visibility = _engine.Profiles.Any(profile => profile.Id == PermissionProfiles.Mine)
+            ? Visibility.Visible : Visibility.Collapsed;
+        ProfileBox.SelectedItem = ProfileBox.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => (string)item.Tag == _engine.Profile && item.Visibility == Visibility.Visible);
+        _showingProfile = false;
+        ProfileCard.Description = PermissionProfiles.About(_engine.Profile) + " " +
+            Loc.T("Un perfil no cambia el chat, la vigilancia ni lo demás.");
+        // Guardar solo tiene sentido cuando lo de ahora no es ya un perfil.
+        SaveProfileButton.Visibility = _engine.Profile.Length == 0 && _engine.Profiles.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (_savingProfile && _engine.Profile == PermissionProfiles.Mine)
+        {
+            _savingProfile = false;
+            ProfileSavedBar.IsOpen = true;
+        }
+        else if (_engine.Profile != PermissionProfiles.Mine)
+        {
+            ProfileSavedBar.IsOpen = false;
+        }
+        ShowAvailability();
+    }
+
+    private void OnSaveProfile(object sender, RoutedEventArgs e)
+    {
+        _savingProfile = true;
+        _engine.SaveMyProfile();
+    }
+
+    /// <summary>Aplicar un perfil: lo que quita permisos se aplica ya; lo que da más, se confirma enseñando qué cambia.</summary>
+    private async void OnProfileChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (_showingProfile || (ProfileBox.SelectedItem as ComboBoxItem)?.Tag is not string chosen) return;
+        var profile = _engine.Profiles.FirstOrDefault(known => known.Id == chosen);
+        if (profile is null || chosen == _engine.Profile)
+        {
+            ShowProfile();
+            return;
+        }
+        var changes = PermissionProfiles.Changes(_engine.Permissions, profile.Modes);
+        if (changes.Any(change => change.Widens) && !await ConfirmProfile(chosen, changes))
+        {
+            ShowProfile();
+            return;
+        }
+        _engine.SetProfile(chosen);
+    }
+
+    private async Task<bool> ConfirmProfile(string profile, List<ProfileChange> changes)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Cambiar al perfil «{0}»?", PermissionProfiles.Name(profile)),
+            Content = new TextBlock
+            {
+                Text = Loc.T("Este perfil deja a Muse hacer más que ahora. Cambia esto:") + "\n\n" +
+                    PermissionProfiles.Explain(changes) + "\n\n" +
+                    Loc.T("«Sin preguntar» quiere decir que Muse lo hará sin que lo veas antes. " +
+                          "Todo seguirá apareciendo en Actividad, y puedes cambiar de perfil cuando quieras."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Aplicar el perfil"),
+            CloseButtonText = Loc.T("Cancelar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
     private void ShowPause()
@@ -88,6 +166,25 @@ public sealed partial class PermissionsView : UserControl
     {
         NoRulesText.Visibility = _engine.Rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         NoSessionsText.Visibility = _engine.Sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowSectionNames();
+    }
+
+    /// <summary>Los nombres de las pestañas. Las que tienen lista dicen cuántas cosas hay, para no tener que entrar a mirar.</summary>
+    private void ShowSectionNames()
+    {
+        ActionsTab.Text = Loc.T("Qué puede hacer");
+        ChatTab.Text = Loc.T("Desde el chat");
+        SessionsTab.Text = _engine.Sessions.Count > 0 ? Loc.T("Terminales ({0})", _engine.Sessions.Count) : Loc.T("Terminales");
+        RulesTab.Text = _engine.Rules.Count > 0 ? Loc.T("Ya aceptado ({0})", _engine.Rules.Count) : Loc.T("Ya aceptado");
+    }
+
+    private void OnSectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        var chosen = sender.SelectedItem;
+        ActionsPanel.Visibility = chosen == ActionsTab ? Visibility.Visible : Visibility.Collapsed;
+        ChatPanel.Visibility = chosen == ChatTab ? Visibility.Visible : Visibility.Collapsed;
+        SessionsPanel.Visibility = chosen == SessionsTab ? Visibility.Visible : Visibility.Collapsed;
+        RulesPanel.Visibility = chosen == RulesTab ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnViewSession(object sender, RoutedEventArgs e)
