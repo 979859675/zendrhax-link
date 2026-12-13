@@ -108,6 +108,11 @@ app lo hace a través de un Linux pequeño propio:
 Después la app vive junto al reloj, arranca con Windows si quieres y se
 actualiza desde Configuración cuando pulsas el botón.
 
+**Si no conecta**, abre **Diagnóstico** en la app. Revisa el token, la
+vinculación, la red, la conexión con Muse, el Bluetooth y lo demás, dice en
+claro qué falla y cómo arreglarlo, y tiene un botón **Copiar informe** para
+pedir ayuda. El informe no lleva nombres, rutas, tokens ni conversaciones.
+
 ## Capturas
 
 | | |

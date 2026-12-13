@@ -4476,5 +4476,208 @@ class PauseTest(unittest.TestCase):
         self.assertIn('permissions.mode("pc.notice") != "deny" and not brake.active', source)
 
 
+class DiagnosisTest(unittest.TestCase):
+    """La página «Diagnóstico»: qué falla, sin cambiar nada y sin un solo dato del dueño."""
+
+    GOOD = {"token": None, "paired": True, "pairing_problem": False,
+            "network": {"proxy": False, "reach": "ok", "skew_s": 2},
+            "journal": {"link": "connected", "last_outcome": "", "token_rejected": 0, "pairing_removed": False,
+                        "sessions": 1, "warnings": 0, "errors": 0, "kinds": {}},
+            "paused": False, "modes": {name: "ask" for name in ("system.run", "file.read", "file.write",
+                                                               "screen.capture", "screen.input")},
+            "data_writable": True,
+            "pairing": {"known": True, "busy": False, "bluetooth": "ok", "adapter": "Radio",
+                        "steps": [{"id": step, "state": "done"} for step in ("wsl", "linux", "usbipd", "share", "pair")]}}
+
+    def setUp(self) -> None:
+        from musewin import diagnosis
+        self.diagnosis = diagnosis
+
+    def found(self, **changes) -> dict:
+        facts = json.loads(json.dumps(self.GOOD))
+        for key, value in changes.items():
+            if isinstance(value, dict) and isinstance(facts.get(key), dict):
+                facts[key].update(value)
+            else:
+                facts[key] = value
+        return {check["id"]: (check["state"], check["code"]) for check in self.diagnosis.checks(facts)}
+
+    def test_a_healthy_pc_has_nothing_to_fix(self) -> None:
+        found = self.found()
+        self.assertEqual(list(found), ["token", "paired", "internet", "link", "pause", "permissions", "data",
+                                       "bluetooth", "tools"])
+        self.assertNotIn("fail", [state for state, _ in found.values()])
+        self.assertNotIn("warn", [state for state, _ in found.values()])
+        self.assertEqual(found["link"], ("ok", "connected"))
+        self.assertEqual(found["tools"], ("info", "not_needed"))
+
+    def test_each_cause_of_not_connecting_gets_its_own_answer(self) -> None:
+        off = {"link": "disconnected"}
+        self.assertEqual(self.found(token="missing")["token"], ("fail", "missing"))
+        self.assertEqual(self.found(token="not_a_token")["token"], ("fail", "not_a_token"))
+        self.assertEqual(self.found(token="missing")["link"], ("info", "not_ready"))
+        self.assertEqual(self.found(paired=False)["paired"], ("fail", "not_paired"))
+        self.assertEqual(self.found(pairing_problem=True)["paired"], ("fail", "pairing_broken"))
+        self.assertEqual(self.found(journal={**off, "last_outcome": "auth_rejected"})["link"], ("fail", "rejected"))
+        self.assertEqual(self.found(journal={**off, "token_rejected": 2})["link"], ("fail", "rejected"))
+        self.assertEqual(self.found(journal={**off, "last_outcome": "unpaired"})["link"], ("fail", "removed"))
+        self.assertEqual(self.found(journal={**off, "pairing_removed": True})["link"], ("fail", "removed"))
+        self.assertEqual(self.found(journal={**off, "last_outcome": "forbidden"})["link"], ("fail", "forbidden"))
+        self.assertEqual(self.found(journal={**off, "last_outcome": "closed"})["link"], ("warn", "retrying"))
+        self.assertEqual(self.found(journal={"link": "connecting"})["link"], ("warn", "connecting"))
+        for reach in ("no_internet", "dns", "blocked", "cert", "tls"):
+            found = self.found(network={"reach": reach}, journal=off)
+            self.assertEqual((found["internet"], found["link"]), (("fail", reach), ("fail", "no_network")))
+        self.assertEqual(self.found(network={"skew_s": -1900})["internet"], ("warn", "clock"))
+        self.assertEqual(self.found(network={"skew_s": 200})["internet"], ("ok", "reachable"))
+
+    def test_connected_but_useless_is_said_too(self) -> None:
+        self.assertEqual(self.found(paused=True)["pause"], ("warn", "paused"))
+        denied = {name: "deny" for name in self.GOOD["modes"]}
+        self.assertEqual(self.found(modes=denied)["permissions"], ("warn", "all_denied"))
+        self.assertEqual(self.found(modes={**denied, "file.read": "ask"})["permissions"], ("ok", "set"))
+        self.assertEqual(self.found(data_writable=False)["data"], ("fail", "not_writable"))
+
+    def test_bluetooth_and_the_pairing_tools(self) -> None:
+        self.assertEqual(self.found(pairing={"bluetooth": "lent"})["bluetooth"], ("fail", "lent"))
+        self.assertEqual(self.found(pairing={"bluetooth": "broken"})["bluetooth"], ("fail", "broken"))
+        self.assertEqual(self.found(pairing={"bluetooth": "unknown"})["bluetooth"], ("warn", "unsure"))
+        self.assertEqual(self.found(pairing={"busy": True})["bluetooth"], ("info", "busy"))
+        # Sin Bluetooth: vinculado no importa; sin vincular, no se puede.
+        self.assertEqual(self.found(pairing={"adapter": ""})["bluetooth"], ("info", "none"))
+        self.assertEqual(self.found(pairing={"adapter": ""}, paired=False)["bluetooth"], ("fail", "none"))
+        self.assertEqual(self.found(pairing=None)["bluetooth"], ("info", "unknown"))
+        self.assertNotIn("tools", self.found(pairing=None))
+        steps = [{"id": "wsl", "state": "done"}, {"id": "linux", "state": "todo"}, {"id": "usbipd", "state": "todo"}]
+        facts = json.loads(json.dumps(self.GOOD))
+        facts["paired"], facts["pairing"]["steps"] = False, steps
+        tools = next(check for check in self.diagnosis.checks(facts) if check["id"] == "tools")
+        self.assertEqual((tools["state"], tools["code"], tools["args"]),
+                         ("info", "missing", {"wsl": False, "linux": True, "usbipd": True}))
+        facts["pairing"]["steps"] = self.GOOD["pairing"]["steps"]
+        self.assertEqual(self.found(paired=False)["tools"], ("ok", "ready"))
+
+    def test_the_network_is_looked_at_without_guessing(self) -> None:
+        look = self.diagnosis.look_at_network
+
+        def seen(online, system=True, resolves=True, head=("ok", ""), proxy=None, now=0.0):
+            return look("api.example", is_online=lambda: online, resolves=lambda host: resolves,
+                        head=lambda host: head, proxy=lambda: proxy, system_online=lambda: system, now=lambda: now)
+
+        self.assertEqual(seen(False, system=False)["reach"], "no_internet")
+        self.assertEqual(seen(False, resolves=False)["reach"], "dns")
+        self.assertEqual(seen(False)["reach"], "blocked")
+        self.assertEqual(seen(False, resolves=False, proxy="http://proxy:8080")["reach"], "blocked")
+        self.assertEqual(seen(True, head=("cert", ""))["reach"], "cert")
+        self.assertEqual(seen(True, head=("closed", ""))["reach"], "ok")
+        clock = seen(True, head=("ok", "Sun, 13 Dec 2026 12:00:00 GMT"), now=1797163200.0 + 600)
+        self.assertEqual((clock["reach"], clock["skew_s"]), ("ok", 600))
+        self.assertEqual(seen(True, head=("ok", "no es una fecha"))["skew_s"], None)
+        through = seen(True, proxy="http://proxy:8080", head=("cert", ""))
+        self.assertEqual((through["reach"], through["proxy"]), ("ok", True))     # con proxy no se repite la conexión
+
+        def broken(host):
+            raise RuntimeError("boom")
+        self.assertEqual(look("api.example", is_online=lambda: True, head=broken, proxy=lambda: None)["reach"], "ok")
+
+    def test_the_journal_keeps_counters_and_never_what_was_logged(self) -> None:
+        import logging
+        journal = self.diagnosis.Journal()
+        logger = logging.getLogger("musewin.test.diagnosis")
+        logger.propagate = False
+        logger.addHandler(journal)
+        logger.setLevel(logging.INFO)
+        self.addCleanup(logger.removeHandler, journal)
+        logger.info("session ended: %s after %.0fs", "auth_rejected", 3.0)
+        logger.warning("device token rejected by the API; refreshing")
+        logger.warning("could not open %s", r"C:\Users\alguien\secreto.txt")
+        try:
+            raise TimeoutError(r"C:\Users\alguien")
+        except TimeoutError:
+            logger.exception("failed while reading %s", "algo privado")
+        snapshot = journal.snapshot()
+        self.assertEqual((snapshot["last_outcome"], snapshot["token_rejected"], snapshot["sessions"]),
+                         ("auth_rejected", 1, 1))
+        self.assertEqual((snapshot["warnings"], snapshot["errors"], snapshot["kinds"]), (2, 1, {"TimeoutError": 1}))
+        self.assertNotIn("alguien", json.dumps(snapshot))
+        self.assertNotIn("privado", json.dumps(snapshot))
+        journal.note_status("connected")        # al conectar, lo de antes ya no explica nada
+        self.assertEqual((journal.snapshot()["last_outcome"], journal.snapshot()["token_rejected"]), ("", 0))
+        self.assertEqual(journal.snapshot()["link"], "connected")
+
+    def test_the_answer_for_the_app_has_only_codes_and_numbers(self) -> None:
+        class Pairing:
+            asked: list = []
+
+            def refresh(self): self.asked.append("refresh")
+            def wait(self, timeout_s=None): self.asked.append("wait")
+            def snapshot(self): return dict(DiagnosisTest.GOOD["pairing"])
+
+        pairing = Pairing()
+        journal = self.diagnosis.Journal()
+        journal.note_status("connected")
+        with tempfile.TemporaryDirectory() as folder:
+            doctor = self.diagnosis.Diagnosis(
+                journal, token_problem=lambda: None, paused=lambda: False,
+                modes=lambda: {"system.run": "allow", "otra.cosa": "deny"}, data_dir=Path(folder),
+                pairing=pairing, version="1.2.3", look=lambda: {"proxy": False, "reach": "ok", "skew_s": 0})
+            answer = doctor.run()
+            self.assertEqual(os.listdir(folder), [])        # mirar si se puede escribir no deja nada
+        self.assertEqual(pairing.asked, ["refresh", "wait"])
+        self.assertEqual(answer["event"], "diagnosis")
+        for check in answer["checks"]:
+            self.assertRegex(check["id"], r"^[a-z_]+$")
+            self.assertRegex(check["code"], r"^[a-z_]+$")
+            self.assertIn(check["state"], ("ok", "warn", "fail", "info"))
+            for value in check["args"].values():
+                self.assertIsInstance(value, (bool, int, float))
+        about = answer["about"]
+        self.assertEqual(about["engine"], "1.2.3")
+        for name in ("engine", "python", "windows", "arch"):
+            self.assertRegex(about[name], r"^[A-Za-z0-9._ -]{1,40}$")
+        text = json.dumps(answer)
+        for private in (os.environ.get("USERNAME", "\x00") or "\x00", str(Path.home()), "mgst_"):
+            self.assertNotIn(private.lower(), text.lower())
+
+    def test_a_failing_look_does_not_break_the_page(self) -> None:
+        def boom():
+            raise RuntimeError("no")
+        doctor = self.diagnosis.Diagnosis(
+            self.diagnosis.Journal(), token_problem=boom, paused=lambda: False, modes=dict,
+            data_dir=Path(STATE), look=lambda: {})
+        with self.assertLogs("musewin.diagnosis", level="ERROR"):
+            self.assertEqual(doctor.run(), {"event": "diagnosis", "failed": True})
+        doctor._busy.acquire()
+        self.assertEqual(doctor.run(), {"event": "diagnosis", "busy": True})
+
+    def test_the_app_has_a_text_for_everything_the_engine_can_answer(self) -> None:
+        app = (ENGINE.parent / "app" / "Diagnosis.cs").read_text(encoding="utf-8")
+        answers: set[tuple[str, str]] = set()
+        off = {"link": "disconnected"}
+        cases = [{}, {"token": "missing"}, {"token": "not_a_token"}, {"paired": False}, {"pairing_problem": True},
+                 {"paused": True}, {"data_writable": False}, {"pairing": None},
+                 {"modes": {name: "deny" for name in self.GOOD["modes"]}},
+                 {"network": {"skew_s": 9000}}, {"journal": {"link": "connecting"}},
+                 {"paired": False, "pairing": {"adapter": ""}},
+                 {"paired": False, "pairing": {"steps": []}}]
+        cases += [{"network": {"reach": reach}, "journal": off} for reach in ("no_internet", "dns", "blocked", "cert", "tls")]
+        cases += [{"journal": {**off, "last_outcome": outcome}} for outcome in ("auth_rejected", "unpaired", "forbidden", "closed")]
+        cases += [{"pairing": {"bluetooth": state}} for state in ("lent", "broken", "unknown")]
+        cases += [{"pairing": {"busy": True}}, {"pairing": {"adapter": ""}}]
+        for case in cases:
+            answers.update((name, code) for name, (_, code) in self.found(**case).items())
+        self.assertGreater(len(answers), 35)
+        for name, code in sorted(answers):
+            self.assertRegex(app, rf'\("{name}", [^)\n]*"{code}"', f"{name}/{code} has no text in the app")
+
+    def test_the_service_only_looks_when_the_owner_asks(self) -> None:
+        source = (ENGINE / "musewin" / "service_win.py").read_text(encoding="utf-8")
+        self.assertIn('message.get("op") == "diagnose"', source)
+        self.assertIn("journal.note_status(message.get(\"state\"))", source)
+        module = (ENGINE / "musewin" / "diagnosis.py").read_text(encoding="utf-8")
+        for changing in ("give_back", "remove_linux", ".start(", "save_token", "set_pause", "subprocess"):
+            self.assertNotIn(changing, module)
+
+
 if __name__ == "__main__":
     unittest.main()

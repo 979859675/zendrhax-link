@@ -34,7 +34,7 @@ from musewin import app_update, awake, caution, file_backup, first_setup, long_o
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
-from musewin import notices, pair_assistant, pause, senses, sessions, watches
+from musewin import diagnosis, notices, pair_assistant, pause, senses, sessions, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -611,6 +611,14 @@ def run(app: bool = False) -> int:
     identity = identity_module.load_or_create()
     link = AppLink() if app else None
     send = link.send if link else None
+    # Para la página «Diagnóstico»: cómo va la conexión, en contadores y sin un solo dato del dueño.
+    journal = diagnosis.Journal()
+    logging.getLogger().addHandler(journal)
+    if link is not None:
+        def send(message: dict, _to_app=link.send) -> None:
+            if message.get("event") == "status":
+                journal.note_status(message.get("state"))
+            _to_app(message)
     rules = Rules(rules_path(), on_change=(lambda current: send({"event": "rules", "rules": current}))
                   if send else None)
 
@@ -658,6 +666,10 @@ def run(app: bool = False) -> int:
             on_change=link.send,
             on_log=lambda lines: link.send({"event": "pairing_log", "lines": lines}),
             on_paired=lambda: link.send(first_setup.state(identity)))
+
+    doctor = diagnosis.Diagnosis(
+        journal, token_problem=first_setup.token_problem, paused=lambda: brake.active,
+        modes=permissions.as_dict, data_dir=config.state_dir().parent, pairing=pairing, version=__version__)
 
     async def main() -> None:
         service = WindowsService(
@@ -748,6 +760,10 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "project_remove":
                     listed.remove(message.get("id"))
                     link.send({"event": "projects", "projects": listed.listing()})
+                elif message.get("op") == "diagnose":
+                    # Lo pide el dueño desde Diagnóstico. En un hilo: mirar la red y WSL tarda unos segundos.
+                    threading.Thread(target=lambda: link.send(doctor.run()),
+                                     name="musewin-diagnosis", daemon=True).start()
                 elif message.get("op") == "app_version":
                     if update.set(message.get("installed"), message.get("available")):
                         log.info("the app is version %s; newer version published: %s",

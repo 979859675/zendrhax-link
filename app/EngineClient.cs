@@ -498,6 +498,12 @@ public sealed class EngineClient
     /// <summary>Pide al motor qué cambiaría al volver a una copia. No cambia nada.</summary>
     public void CompareBackup(string id) => Send(new { op = "backup_show", id });
 
+    /// <summary>El motor terminó de revisar cada pieza (página Diagnóstico).</summary>
+    public event Action<DiagnosisResult>? Diagnosed;
+
+    /// <summary>Pide al motor que revise conexión, vinculación, red y Bluetooth. Solo mira; contesta con Diagnosed.</summary>
+    public void Diagnose() => Send(new { op = "diagnose" });
+
     /// <summary>El dueño deshace un cambio: el archivo vuelve a como estaba en esa copia.</summary>
     public void RestoreBackup(string id) => Send(new { op = "backup_restore", id });
 
@@ -868,6 +874,9 @@ public sealed class EngineClient
                         ActivityEntry.Text(message, "asked"), Flag(message, "ok"), ActivityEntry.Text(message, "code"),
                         ActivityEntry.Text(message, "path"), Flag(message, "removed")));
                     break;
+                case "diagnosis":
+                    Diagnosed?.Invoke(ReadDiagnosis(message));
+                    break;
                 case "pause":
                     Paused = Flag(message, "paused");
                     PauseChanged?.Invoke();
@@ -919,6 +928,51 @@ public sealed class EngineClient
                     break;
             }
         }
+    }
+
+    private static DiagnosisResult ReadDiagnosis(JsonElement message)
+    {
+        var checks = new List<DiagnosisCheck>();
+        if (message.TryGetProperty("checks", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                var args = new Dictionary<string, double>();
+                if (item.TryGetProperty("args", out var given) && given.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var arg in given.EnumerateObject())
+                    {
+                        // Solo números y síes o noes: aquí no puede llegar un texto.
+                        if (arg.Value.ValueKind == JsonValueKind.Number) args[arg.Name] = arg.Value.GetDouble();
+                        else if (arg.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            args[arg.Name] = arg.Value.ValueKind == JsonValueKind.True ? 1 : 0;
+                    }
+                }
+                var state = ActivityEntry.Text(item, "state");
+                checks.Add(new DiagnosisCheck(
+                    ActivityEntry.Text(item, "id"),
+                    state is Diagnosis.Ok or Diagnosis.Warn or Diagnosis.Fail ? state : Diagnosis.Info,
+                    ActivityEntry.Text(item, "code"), args));
+            }
+        }
+        DiagnosisAbout? about = null;
+        if (message.TryGetProperty("about", out var facts) && facts.ValueKind == JsonValueKind.Object)
+        {
+            var kinds = new Dictionary<string, int>();
+            if (facts.TryGetProperty("kinds", out var counted) && counted.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var kind in counted.EnumerateObject())
+                {
+                    if (kind.Value.ValueKind == JsonValueKind.Number) kinds[kind.Name] = (int)kind.Value.GetDouble();
+                }
+            }
+            about = new DiagnosisAbout(
+                ActivityEntry.Text(facts, "engine"), ActivityEntry.Text(facts, "python"),
+                ActivityEntry.Text(facts, "windows"), ActivityEntry.Text(facts, "arch"),
+                (int)Number(facts, "warnings"), (int)Number(facts, "errors"), (int)Number(facts, "sessions"), kinds);
+        }
+        return new DiagnosisResult(Flag(message, "busy"), Flag(message, "failed"), checks, about);
     }
 
     private static double Number(JsonElement parent, string name) =>

@@ -1,0 +1,94 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MuseWindows.Views.DiagnosisView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:MuseWindows"
+    xmlns:views="using:MuseWindows.Views">
+    <ScrollViewer>
+        <StackPanel MaxWidth="820" Padding="32,24,32,40" Spacing="8">
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Diagnóstico" />
+            <TextBlock Margin="0,0,0,12"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="Revisa, pieza por pieza, lo que hace falta para que Muse use este PC, y dice qué falla y cómo arreglarlo. Solo mira: no cambia nada."
+                       TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button x:Name="RunButton" Click="OnRun" Content="Comprobar de nuevo" Style="{StaticResource AccentButtonStyle}" />
+                <Button x:Name="CopyButton" Click="OnCopy" Content="Copiar informe" />
+                <ProgressRing x:Name="Busy" Width="20" Height="20" IsActive="False" VerticalAlignment="Center" />
+                <TextBlock x:Name="BusyText"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Comprobando… puede tardar hasta un minuto."
+                           Visibility="Collapsed" />
+            </StackPanel>
+            <InfoBar x:Name="SummaryBar" Margin="0,8,0,0" IsClosable="False" IsOpen="False" />
+            <InfoBar x:Name="CopiedBar"
+                     IsClosable="True"
+                     IsOpen="False"
+                     Message="Informe copiado. Pégalo donde pidas ayuda: no lleva nombres, rutas, tokens ni conversaciones."
+                     Severity="Success" />
+            <ItemsControl x:Name="Checks" Margin="0,8,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="app:DiagnosisItem">
+                        <Border Margin="0,0,0,4"
+                                Padding="16,12,12,12"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Margin="0,2,0,0"
+                                          VerticalAlignment="Top"
+                                          AutomationProperties.Name="{x:Bind StateText}"
+                                          FontSize="18"
+                                          Foreground="{x:Bind views:DiagnosisView.Brush(State)}"
+                                          Glyph="{x:Bind Glyph}" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}"
+                                               Text="{x:Bind Title}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock IsTextSelectionEnabled="True"
+                                               Text="{x:Bind Text}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               IsTextSelectionEnabled="True"
+                                               Text="{x:Bind Fix}"
+                                               TextWrapping="Wrap"
+                                               Visibility="{x:Bind FixVisibility}" />
+                                </StackPanel>
+                                <Button Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Click="OnAction"
+                                        Content="{x:Bind ActionLabel}"
+                                        Visibility="{x:Bind ActionVisibility}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Expander x:Name="ReportExpander"
+                      Margin="0,12,0,0"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Stretch"
+                      Header="Ver el informe que se copia"
+                      Visibility="Collapsed">
+                <TextBlock x:Name="ReportText"
+                           FontFamily="Consolas"
+                           FontSize="12"
+                           IsTextSelectionEnabled="True"
+                           TextWrapping="Wrap" />
+            </Expander>
+            <TextBlock Margin="0,12,0,0"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Text="Para comprobar la red, la app abre una conexión con el servidor de Muse, sin credenciales, y lee su hora. El informe solo lleva versiones, el resultado de cada comprobación y contadores: ni el nombre del PC, ni el de tu Muse, ni rutas, ni el token."
+                       TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

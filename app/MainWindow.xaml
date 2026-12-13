@@ -117,6 +117,11 @@
                         <FontIcon Glyph="&#xE72C;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="DiagnosisItem" Content="Diagnóstico" Tag="diagnosis">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE9D9;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem x:Name="SettingsItem" Content="Configuración" Tag="settings">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE713;" />
@@ -156,6 +161,7 @@
                 <views:PermissionsView x:Name="PermissionsPage" Visibility="Collapsed" />
                 <views:ProjectsView x:Name="ProjectsPage" Visibility="Collapsed" />
                 <views:WatchView x:Name="WatchPage" Visibility="Collapsed" />
+                <views:DiagnosisView x:Name="DiagnosisPage" Visibility="Collapsed" />
                 <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
                 </Grid>
             </Grid>

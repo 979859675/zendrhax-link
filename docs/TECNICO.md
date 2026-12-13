@@ -55,7 +55,7 @@ activas.
 | Carpeta | Qué contiene | Tecnología |
 |---|---|---|
 | `engine/` | Dispositivo: emparejado, sesión con Muse, ejecución de comandos | Python, a partir del Linux Device SDK oficial |
-| `app/` | Ventana de chat (muse.ai incrustado), bandeja, aprobaciones, actividad, permisos, vigilancia y ajustes | C# + WinUI 3 |
+| `app/` | Ventana de chat (muse.ai incrustado), bandeja, aprobaciones, actividad, permisos, vigilancia, diagnóstico y ajustes | C# + WinUI 3 |
 | `installer/` | Instalador para un PC sin nada: lleva la app, el motor y su Python | Inno Setup |
 | `docs/` | La guía de vinculación que la app muestra (`vincular.html`, `pairing.html`) y este documento | HTML, Markdown |
 | `media/` | Capturas y vídeo de demostración, hechos con datos de ejemplo; no van en el instalador | PNG, MP4 |
@@ -698,6 +698,50 @@ PC solo puede mandar imágenes; para entregar un archivo, Muse lo guarda y
 puede abrir el Explorador con él seleccionado (`explorer.exe /select`, probado
 desde un comando), y el dueño lo abre o lo arrastra al chat.
 
+### Diagnóstico (`diagnosis.py`, `Diagnosis.cs`)
+
+La página **Diagnóstico** responde a «no me conecta»: revisa cada pieza, dice
+qué falla y cómo se arregla, y ofrece el botón que lo arregla.
+
+| Comprobación | Quién la hace | Qué puede decir |
+|---|---|---|
+| Motor de la app | la app | en marcha, arrancando, detenido, no responde, no está |
+| Token de Muse | el motor | guardado, falta, no tiene formato de token |
+| Vinculación | el motor | vinculado, sin vincular, vinculación dañada |
+| Internet y servidor de Muse | el motor | se llega; sin Internet; falla el DNS; algo corta la conexión; falla la conexión segura; reloj desajustado |
+| Conexión con Muse | el motor | conectado; conectando; reintentando; credenciales rechazadas; dispositivo quitado; no le deja ahora |
+| Pausa, permisos, carpeta de datos | el motor | en pausa; todo en «No permitir»; no se puede escribir |
+| Bluetooth y herramientas para vincular | el motor, con el asistente de vinculación | prestado al Linux, no arranca, no hay; qué falta por instalar |
+| Navegador del chat, versión | la app | falta WebView2; hay una versión nueva |
+
+Cómo lo sabe el motor:
+
+- **La conexión**, por un contador (`Journal`) enganchado a su propio registro:
+  compara la *plantilla* de cada mensaje del SDK (cómo acabó la última sesión,
+  si la API rechazó el token, si Muse quitó el dispositivo), nunca el texto ya
+  formado, así que no guarda ningún dato. Al conectar, lo anterior se olvida.
+- **La red**, con lo que el SDK ya usa para saber si hay conexión
+  (`network.is_online`, que respeta el proxy). Si no se llega, distingue por
+  qué: Windows dice que no hay Internet, no se resuelve el nombre, o algo
+  corta la conexión. Si se llega, abre HTTPS con el servidor de Muse, sin
+  credenciales, y lee su cabecera de hora: más de cinco minutos de diferencia
+  es un aviso de reloj.
+- **Bluetooth y WSL**, preguntando al asistente de vinculación, que vuelve a
+  mirar como cuando se abre Primeros pasos.
+
+Dos reglas, con su prueba: **solo mira** (no reintenta, no devuelve el
+Bluetooth, no instala; los arreglos los pulsa el dueño) y **nada personal sale
+de ahí**. Cada comprobación viaja como identificador, estado, código y, como
+mucho, números o síes y noes: la app descarta cualquier texto. El informe de
+«Copiar informe» se arma solo con eso, las versiones (app, motor, Python,
+Windows, WebView2) y los contadores del registro; los tipos de error se
+aceptan solo si son un identificador. No lleva el nombre del PC ni el de Muse,
+rutas, token ni conversaciones, y la página enseña el texto exacto antes de
+copiarlo.
+
+Una prueba del motor comprueba que la app tiene un texto para cada resultado
+que el motor puede dar.
+
 ### Pausar a Muse (`pause.py`)
 
 El freno de mano del dueño: un interruptor arriba en Permisos y una entrada en
@@ -1196,6 +1240,10 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   va cifrado aparte: lo protege tu usuario de Windows.
 - El asistente de vinculación descarga WSL, Ubuntu y usbipd-win de sus
   sitios oficiales, solo cuando tú lo pides.
+- La página Diagnóstico, cuando la abres o pulsas «Comprobar de nuevo», abre
+  una conexión con el servidor de Muse, sin credenciales, para ver si se llega
+  y leer su hora. El informe que copia se queda en tu portapapeles: la app no
+  lo envía a ningún sitio.
 - Para saber si hay una versión nueva, la app pregunta a GitHub una vez al
   día por la última publicada. La petición lleva solo el nombre y la versión
   de la app; GitHub ve tu dirección IP, como cualquier sitio web. Se apaga en

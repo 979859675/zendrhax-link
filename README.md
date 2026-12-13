@@ -106,6 +106,12 @@ small Linux of its own:
 After that the app lives in the tray, starts with Windows if you want, and
 updates itself from Settings when you press the button.
 
+**If it does not connect**, open **Diagnostics** in the app. It checks the
+token, the pairing, the network, the connection to Muse, Bluetooth and the
+rest, says in plain words what is failing and how to fix it, and has a
+**Copy report** button for asking for help. The report has no names, paths,
+tokens or conversations.
+
 ## Screenshots
 
 | | |

@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../app/Updater.cs" Link="Updater.cs" />
     <Compile Include="../../app/EngineClient.cs" Link="EngineClient.cs" />
+    <Compile Include="../../app/Diagnosis.cs" Link="Diagnosis.cs" />
   </ItemGroup>
 </Project>

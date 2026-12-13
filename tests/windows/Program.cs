@@ -71,4 +71,57 @@ engine.Handle("""{"event":"permissions","permissions":{"file.read":"ask"}}""");
 engine.SetPermission("file.read", "allow");
 engine.Handle("""{"event":"permissions","request":"old","saved":true,"permissions":{"file.read":"allow"}}""");
 Check(engine.SavingPermission && engine.Permissions["file.read"] == "ask", "ignora confirmación obsoleta");
+// Diagnóstico: lo que manda el motor se convierte en textos y en un informe sin datos personales.
+DiagnosisResult? diagnosed = null;
+engine.Diagnosed += result => diagnosed = result;
+engine.Handle("""{"event":"diagnosis","checks":[{"id":"token","state":"ok","code":"saved","args":{}},{"id":"link","state":"fail","code":"rejected","args":{}},{"id":"internet","state":"warn","code":"clock","args":{"minutes":32}},{"id":"tools","state":"info","code":"missing","args":{"wsl":false,"linux":true,"usbipd":true,"nota":"C:\\Users\\alguien"}},{"id":"nuevo","state":"raro","code":"x","args":{}}],"about":{"engine":"1.2.3","python":"3.13.1","windows":"10.0.26100","arch":"AMD64","warnings":2,"errors":1,"sessions":4,"kinds":{"TimeoutError":3,"C:\\Users\\alguien":1}}}""");
+Check(diagnosed is { Busy: false, Failed: false, Checks.Count: 5 }, "diagnóstico recibido");
+var described = diagnosed!.Checks.Select(check => Diagnosis.Describe(check)).ToList();
+Check(described[1].Action == "setup" && described[1].Fix.Length > 0, "una falla trae su arreglo y su botón");
+Check(described[2].Text.Contains("32"), "el desajuste del reloj dice cuántos minutos");
+Check(described[3].Text.Contains("usbipd") && !described[3].Text.Contains("WSL"), "dice qué herramientas faltan");
+Check(!diagnosed.Checks[3].Args!.ContainsKey("nota"), "un texto entre los datos de una comprobación no pasa");
+Check(described[4].State == Diagnosis.Info, "un estado desconocido no se pinta como fallo ni como bien");
+Check(Diagnosis.Worst(described) == Diagnosis.Fail && Diagnosis.Summary(described).Contains('1'), "el resumen cuenta las fallas");
+var known = new (string Id, string[] Codes)[]
+{
+    ("engine", ["running", "engine_missing", "engine_stopped", "engine_starting", "engine_silent", "engine_failed"]),
+    ("token", ["saved", "missing", "not_a_token"]),
+    ("paired", ["paired", "not_paired", "pairing_broken"]),
+    ("internet", ["reachable", "no_internet", "dns", "blocked", "cert", "tls", "clock"]),
+    ("link", ["connected", "not_ready", "removed", "rejected", "forbidden", "no_network", "connecting", "retrying"]),
+    ("pause", ["running", "paused"]),
+    ("permissions", ["set", "all_denied"]),
+    ("data", ["writable", "not_writable"]),
+    ("bluetooth", ["working", "unknown", "busy", "lent", "broken", "unsure", "none"]),
+    ("tools", ["ready", "not_needed", "missing"]),
+    ("webview", ["installed", "missing"]),
+    ("update", ["current", "available"]),
+};
+var unknown = Diagnosis.Describe(new DiagnosisCheck("link", Diagnosis.Fail, "algo nuevo")).Text;
+foreach (var (id, codes) in known)
+{
+    foreach (var code in codes)
+    {
+        foreach (var state in new[] { Diagnosis.Fail, Diagnosis.Info })
+        {
+            var item = Diagnosis.Describe(new DiagnosisCheck(id, state, code), "1.0");
+            Check(item.Text.Length > 0 && item.Text != unknown && item.Title != id, $"diagnóstico {id}/{code} ({state}) tiene texto");
+            Check(item.Action.Length == 0 || item.ActionLabel.Length > 0, $"diagnóstico {id}/{code} ({state}): botón con nombre");
+        }
+    }
+}
+var report = Diagnosis.Report(described, diagnosed.About, "0.1.41", "es", "131.0.2903.86",
+    new DateTimeOffset(2026, 12, 13, 14, 30, 0, TimeSpan.Zero));
+Check(report.Contains("(link/rejected)") && report.Contains("Zendrhax Link 0.1.41") && report.Contains("2026-12-13 14:30"),
+    "el informe dice la versión, la fecha y el código de cada comprobación");
+Check(report.Contains("TimeoutError ×3") && report.Contains("10.0.26100") && report.Contains("WebView2 131.0.2903.86"),
+    "el informe lleva versiones y contadores");
+Check(!report.Contains("alguien") && !report.Contains('\\') && !report.Contains(":/"), "el informe no deja pasar una ruta");
+Check(Diagnosis.Plain("C:\\Users\\alguien\\x") == "CUsersalguienx" && Diagnosis.Plain(new string('a', 90)).Length == 40,
+    "las versiones se quedan en letras, cifras y puntos, y cortas");
+engine.Handle("""{"event":"diagnosis","busy":true}""");
+Check(diagnosed is { Busy: true, Checks.Count: 0 }, "una pasada en marcha se distingue de un resultado");
+engine.Handle("""{"event":"diagnosis","failed":true}""");
+Check(diagnosed is { Failed: true }, "un diagnóstico que no pudo terminar se distingue");
 await engine.StopAsync();

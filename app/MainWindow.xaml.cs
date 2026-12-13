@@ -45,6 +45,8 @@ public sealed partial class MainWindow : Window
         ProjectsPage.Initialize(engine, this);
         WatchPage.Initialize(engine);
         SettingsPage.Initialize(engine);
+        DiagnosisPage.Initialize(engine);
+        DiagnosisPage.PageRequested += Show;
         SetupPage.Initialize(engine);
         SetupPage.ChatRequested += () => Show("chat");
         SetupPage.GuideRequested += () => ShowGuide(true);
@@ -59,7 +61,7 @@ public sealed partial class MainWindow : Window
         Show("chat");
     }
 
-    /// <summary>Abre una página: "chat", "setup", "activity", "permissions", "projects", "watch" o "settings".</summary>
+    /// <summary>Abre una página: "chat", "setup", "activity", "permissions", "projects", "watch", "diagnosis" o "settings".</summary>
     public void Show(string page)
     {
         if (page == "setup")
@@ -73,6 +75,7 @@ public sealed partial class MainWindow : Window
             "permissions" => PermissionsItem,
             "projects" => ProjectsItem,
             "watch" => WatchItem,
+            "diagnosis" => DiagnosisItem,
             "settings" => SettingsItem,
             _ => ChatItem,
         };
@@ -169,6 +172,11 @@ public sealed partial class MainWindow : Window
         ProjectsPage.Visibility = ShowIf(page == "projects");
         WatchPage.Visibility = ShowIf(page == "watch");
         SettingsPage.Visibility = ShowIf(page == "settings");
+        DiagnosisPage.Visibility = ShowIf(page == "diagnosis");
+        if (page == "diagnosis")
+        {
+            DiagnosisPage.Open();
+        }
         ReloadItem.Visibility = ShowIf(page == "chat");
         SetupPage.Visibility = ShowIf(page == "setup");
         GuidePage.Visibility = Visibility.Collapsed;
