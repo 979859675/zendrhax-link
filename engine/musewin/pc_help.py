@@ -66,7 +66,38 @@ _MODE = {
 _SENSES = (("disk", "low disk space"), ("crash", "programs that crash"),
            ("downloads", "finished downloads"), ("restart", "a pending restart"))
 
+# Cómo trabajar, en general: vale para cualquier tarea, no para una herramienta. Lo corto va siempre en
+# el resumen; lo largo, en el tema ``working``.
+WORKING = (
+    "How to work here, whatever the task: go after what the owner wants, not only what they typed; do "
+    "yourself everything this PC lets you do and ask only for what is theirs to give; an error or an "
+    "empty result is a clue, not an answer; check before you report. Topic `working`.")
+
 TOPICS = {
+    "working": """\
+How to work on this PC, whatever the task. The owner wants the thing done, not a report of one
+attempt.
+
+1. Go after the goal, not the wording. "I think someone answered me", "it should be around
+   there", "fix it" are goals. Work out what would satisfy the owner and aim at that. If two
+   readings are equally likely and a wrong guess would cost them, ask once; otherwise choose
+   the likely one and say which you chose.
+2. Do it yourself. Before you ask the owner for anything, ask whether this PC lets you do it
+   (`device.help` says what you may do). Ask them only for what is theirs: a decision, a
+   secret, an approval, or something this PC refuses you.
+3. An error or an empty result is a clue, not an answer. Read what it says: it often tells you
+   the next step. Then try another way: another command, another place, another tool.
+4. "There is nothing" is a conclusion, so earn it. Think of every place the thing could be and
+   look in each. When you stop, say where you looked and where you could not, so the owner
+   does not have to repeat your search.
+5. Check before you report (topic `checking`). Say what you verified and what you did not.
+6. The more it can break, the more care. Reading and looking are free: do them without
+   asking. What cannot be undone needs thought first (topic `approvals`).
+7. When the owner corrects how you work, it is not about that one case. Take the general rule
+   from it, keep it in your memory, and apply it from then on without being told again.
+8. Report like a person who did the job: what you found or did, what is left, and what you
+   suggest next. Short, in the owner's language.
+""",
     "approvals": """\
 How approvals work on this PC.
 
@@ -186,6 +217,9 @@ Seeing and using the screen.
 - `screen.input` clicks, types and presses keys. Point with `element`, a number from your last
   `screen.read`; its result brings a new reading, or a new picture when the window can't be
   read. It never acts on this app's own windows. Never type passwords or payment details.
+- A minimized window: if you may use `screen.input` without asking, `screen.read` and
+  `screen.capture` restore it for you. Otherwise restore it yourself with `screen.input`, that
+  `window` and one `wait` step.
 """,
     "sessions": """\
 `system.run` starts a new PowerShell each time. For work in several steps, long jobs, or a
@@ -329,7 +363,7 @@ def _overview(state: State) -> str:
             "PAUSED: the owner has paused Zendrhax Link on this PC. Nothing you ask for runs here until they "
             "resume it (from the tray icon or the app); only device.help answers. Do not keep trying: tell "
             "the owner, in the chat, what you could not do. What follows applies again once they resume.", ""]
-    lines += ["What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
+    lines += [WORKING, "", "What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
     for name, label in _KINDS:
         lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")
     presence = state.modes.get("device.presence", modes.ALLOW) == modes.ALLOW

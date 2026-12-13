@@ -621,6 +621,7 @@ def run(app: bool = False) -> int:
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny"
     executor.may_send_screen = lambda: permissions.mode("screen.capture") == "allow"
+    executor.may_control = lambda: permissions.mode("screen.input") == "allow"
     # El PC solo le escribe a Muse por su cuenta si el dueño lo deja.
     may_notify = lambda: permissions.mode("pc.notice") != "deny" and not brake.active     # noqa: E731
     executor.may_notify = may_notify

@@ -1007,6 +1007,63 @@ class ReadTest(unittest.TestCase):
                                       '4 Edit "Clave" [password] (110,332)'])
         self.assertIn("more than was read", lines[-1])
 
+    def test_a_minimized_window_is_brought_up_instead_of_asking_the_owner(self) -> None:
+        minimized = [True]
+        self.desktop.minimized = lambda handle: minimized[0]
+
+        def activate(handle):
+            self.desktop.did.append(("activate", handle))
+            minimized[0] = False
+        self.desktop.activate = activate
+        self.executor._read_window = lambda window: self.reading(window)
+        # Sin permiso para usar ratón y teclado sin preguntar: no se toca nada, y se le dice cómo hacerlo él.
+        refused = self.executor.run("screen.read", {"window": "notas"})
+        self.assertFalse(refused["ok"])
+        self.assertIn("Bring it up yourself: screen.input", refused["error"])
+        self.assertNotIn("ask the owner", refused["error"])
+        self.assertEqual(self.desktop.did, [])
+        # Con ese permiso, el PC la restaura y lee: Muse no tiene que pedir nada.
+        self.executor.may_control = lambda: True
+        done = self.executor.run("screen.read", {"window": "notas"})
+        self.assertTrue(done["ok"], done)
+        self.assertEqual(self.desktop.did, [("activate", 7)])
+        self.assertIn('1 Button "Guardar"', done["payload"]["text"])
+
+    def test_bringing_a_window_up_keeps_the_same_barriers_as_screen_input(self) -> None:
+        self.desktop.minimized = lambda handle: True
+        self.desktop.info = lambda handle: WindowInfo(7, 70, "Zendrhax Link", desktop_input.OWN_APP)
+        self.executor._read_window = lambda window: self.reading(window)
+        self.executor.may_control = lambda: True
+        refused = self.executor.run("screen.read", {"window": "notas"})
+        self.assertFalse(refused["ok"])
+        self.assertIn("own window", refused["error"])
+        self.assertEqual(self.desktop.did, [])
+
+    def test_a_minimized_window_is_brought_up_for_a_picture_too(self) -> None:
+        sent, asked = [], []
+
+        def send(data, mime_type, message, chat):
+            sent.append(message)
+            done = concurrent.futures.Future()
+            done.set_result({})
+            return done
+
+        def capture(monitor, window):
+            asked.append(window)
+            if len(asked) == 1:
+                raise screen.Minimized(f"the window {window!r} is minimized. {screen.Minimized.HOW}")
+            return screen.Capture(png=b"png", width=400, height=300, scale=0.5, what=f"the window {window!r}",
+                                  area={"x": 300, "y": 200, "width": 800, "height": 600})
+        self.executor.send_image = send
+        self.executor._capture = capture
+        refused = self.executor.run("screen.capture", {"window": "notas"})
+        self.assertIn("Bring it up yourself", refused["error"])
+        asked.clear()
+        self.executor.may_control = lambda: True
+        done = self.executor.run("screen.capture", {"window": "notas"})
+        self.assertTrue(done["ok"], done)
+        self.assertEqual((asked, self.desktop.did, len(sent)), (["notas", "notas"], [("activate", 7)], 1))
+
     def test_the_window_in_front_is_never_the_muse_app(self) -> None:
         mine = WindowInfo(handle=5, pid=1, title="Muse", process="musewindows.exe")
         other = WindowInfo(handle=7, pid=2, title="notas.txt - Notepad", process="notepad.exe")
@@ -3109,6 +3166,21 @@ class CreateTest(unittest.TestCase):
                 self.assertEqual(line.count("("), line.count(")"), line)
         overview = pc_help.answer({}, pc_help.State())["payload"]["text"]
         self.assertIn("check it: topic `checking`", overview)
+
+    def test_how_to_work_is_general_and_always_in_the_overview(self) -> None:
+        """Una forma de trabajar, no un caso: lo primero que lee Muse, y sin nombrar ningún programa."""
+        from musewin import pc_help
+        overview = pc_help.answer({}, pc_help.State())["payload"]["text"]
+        self.assertTrue(overview.startswith("How to work here, whatever the task"))
+        paused = pc_help.answer({}, pc_help.State(paused=True))["payload"]["text"]
+        self.assertIn("How to work here", paused)
+        working = pc_help.answer({"topic": "working"}, pc_help.State())["payload"]["text"]
+        for idea in ("not the wording", "Do it yourself", "a clue, not an answer", "where you looked",
+                     "Check before you report", "cannot be undone", "keep it in your memory"):
+            self.assertIn(idea, working)
+        for text in (overview, working, pc_help.TOPICS["screen"]):
+            for case in ("Discord", "channel", "inbox", "mentions"):
+                self.assertNotIn(case, text)
         files = pc_help.answer({"topic": "files"}, pc_help.State())["payload"]["text"]
         self.assertIn("send\n  it once with `file.create`, as plain text", files)
         self.assertIn("Attach it to the chat", files)

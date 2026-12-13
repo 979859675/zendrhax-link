@@ -366,6 +366,9 @@ class WindowsExecutor(base.Executor):
         self.may_read_screen = None
         # ¿Puede Muse recibir fotos de la pantalla sin preguntar? Lo pone el servicio.
         self.may_send_screen = None
+        # Lo pone el servicio: si el dueño deja a Muse usar ratón y teclado sin preguntar. Entonces una
+        # ventana minimizada que Muse pide ver se restaura sola, en vez de mandarle a pedírselo al dueño.
+        self.may_control = None
         # Lo pone el servicio: el idioma de la app, para la línea de las capturas que el dueño ve en el chat.
         self.language = None
         # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
@@ -617,9 +620,15 @@ class WindowsExecutor(base.Executor):
             return error("window must be part of a window's title")
         if self.send_image is None:
             return error("this PC is not connected to Muse right now, so the picture cannot be sent")
+        wanted = window.strip() if window else None
         try:
-            shot = screen.capture(monitor, window.strip() if window else None)
-        except screen.CaptureError as exc:
+            try:
+                shot = self._capture(monitor, wanted)
+            except screen.Minimized:
+                if not self._bring_up(wanted):
+                    raise
+                shot = self._capture(monitor, wanted)
+        except (screen.CaptureError, desktop_input.InputError) as exc:
             return error(str(exc))
         desktop_input.remember(shot)        # las próximas coordenadas de Muse son de esta foto
         note = params.get("note")
@@ -747,15 +756,34 @@ class WindowsExecutor(base.Executor):
             return error("window must be part of a window's title")
         if find is not None and (not isinstance(find, str) or not find.strip()):
             return error("find must be part of an element's name or text")
+        wanted = window.strip() if window else None
         try:
-            reading = self._read_window(window.strip() if window else None)
-        except screen_text.ReadError as exc:
+            try:
+                reading = self._read_window(wanted)
+            except screen_text.Minimized:
+                if not self._bring_up(wanted):
+                    raise
+                reading = self._read_window(wanted)
+        except (screen_text.ReadError, desktop_input.InputError) as exc:
             return error(str(exc))
         desktop_input.remember_reading(reading)
         log.info("screen.read: %d elements", len(reading.elements))
         return ok({"window": reading.title, "elements": len(reading.elements),
                    "text": screen_text.render(reading, find.strip() if find else None),
                    "windows": screen.window_titles()})
+
+    def _bring_up(self, window: str | None) -> bool:
+        """Restaura la ventana minimizada que Muse nombró, si el dueño le deja usar ratón y teclado sin preguntar.
+
+        Es lo mismo que haría Muse con ``screen.input`` y un paso de espera, con sus mismas barreras
+        (nunca la ventana de esta app, ni un aviso de seguridad, ni una ventana de administrador).
+        False si no toca hacerlo: entonces el error le dice a Muse cómo restaurarla él.
+        """
+        if not window or self.may_control is None or not self.may_control():
+            return False
+        desktop_input.perform(desktop_input.parse([{"do": "wait", "seconds": 0.4}]), window, self._desktop())
+        log.info("screen: brought up a minimized window that Muse asked to see")
+        return True
 
     def _desktop(self):
         return None     # el de verdad; las pruebas ponen otro

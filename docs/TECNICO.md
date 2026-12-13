@@ -206,6 +206,33 @@ ventana, por una parte de su título) y el motor se la manda.
   protocolo solo acepta imágenes como mensajes. Por eso lo normal es que Muse
   lea la ventana (`screen.read`) y deje la foto para cuando leer no basta.
 
+### Una ventana minimizada
+
+Antes, `screen.read` y `screen.capture` respondían «pídele al dueño que la
+abra», y Muse hacía justo eso. Ahora:
+
+- Si el dueño deja a Muse usar ratón y teclado sin preguntar (`screen.input`
+  en «permitir»), el PC la restaura y sigue: es lo mismo que haría Muse con
+  `screen.input`, con sus mismas barreras (nunca la ventana de esta app, un
+  aviso de seguridad ni una ventana de administrador).
+- Si no, no se toca nada y el error le dice cómo restaurarla él con
+  `screen.input` (que pasará por la aprobación que el dueño tenga puesta).
+
+### Cómo trabajar, en general (`device.help`, tema `working`)
+
+Una ventana minimizada era un caso; lo de fondo es cómo trabaja Muse. La ayuda
+lleva una forma de trabajar que no habla de ningún programa: ir a por lo que
+el dueño quiere y no solo a por lo que escribió, hacer él todo lo que el PC le
+deja y pedir solo lo que es del dueño (una decisión, un secreto, una
+aprobación), tratar un error o un resultado vacío como una pista, no decir
+«no hay nada» sin haber mirado en todos los sitios y decir dónde miró,
+comprobar antes de avisar, más cuidado cuanto más se puede romper, y sacar de
+cada corrección del dueño la regla general y guardarla en su memoria.
+
+El resumen (una frase) abre siempre `device.help`; el detalle está en el tema
+`working`. Es una instrucción al modelo, no una garantía. Una prueba impide
+que se cuele ahí un caso concreto.
+
 ### Leer una ventana (`screen.read`)
 
 Lo que hay en una ventana, **por escrito y dentro del resultado del comando**:

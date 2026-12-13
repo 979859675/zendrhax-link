@@ -37,6 +37,10 @@ class ReadError(Exception):
     """No se pudo leer; el mensaje se le cuenta a Muse."""
 
 
+class Minimized(ReadError):
+    """La ventana está minimizada. Muse puede restaurarla él mismo: no hace falta pedírselo al dueño."""
+
+
 @dataclass(frozen=True)
 class Element:
     number: int
@@ -166,7 +170,7 @@ def read(window: str | None = None, desktop: Desktop | None = None, run=_run_scr
             if not handle:
                 raise ReadError("no window is in front right now; name one with `window`")
         if desktop.minimized(handle):
-            raise ReadError("that window is minimized; ask the owner to open it")
+            raise Minimized(f"that window is minimized. {screen.Minimized.HOW}")
         title = desktop.info(handle).title
         left, top, right, bottom = desktop.rect(handle)
         handles = [handle, *desktop.family(handle)]      # sus menús y desplegables son ventanas aparte

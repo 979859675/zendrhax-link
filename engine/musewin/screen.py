@@ -32,6 +32,13 @@ class CaptureError(Exception):
     """No se pudo hacer la foto; el mensaje se le cuenta a Muse."""
 
 
+class Minimized(CaptureError):
+    """La ventana está minimizada. Muse puede restaurarla él mismo: no hace falta pedírselo al dueño."""
+
+    HOW = ('Bring it up yourself: screen.input with that `window` and the steps '
+           '[{"do": "wait", "seconds": 0.5}] restores it; then try again.')
+
+
 @dataclass(frozen=True)
 class Capture:
     png: bytes
@@ -272,7 +279,7 @@ def _capture_window(user32, gdi32, wanted: str) -> Capture:
         raise CaptureError(f"no open window has {wanted!r} in its title")
     handle, title = matches[0]
     if user32.IsIconic(handle):
-        raise CaptureError(f"the window {title!r} is minimized; ask the owner to open it")
+        raise Minimized(f"the window {title!r} is minimized. {Minimized.HOW}")
     rect = _Rect()
     user32.GetWindowRect(handle, ctypes.byref(rect))
     area = {"x": rect.left, "y": rect.top, "width": rect.right - rect.left, "height": rect.bottom - rect.top}
