@@ -174,61 +174,48 @@ _SAY = {
     },
 }
 
+# El bloque para Muse sale en el chat del dueño: corto. Lo que no cabe aquí está en ``device.help``.
 _TEXT = {
     SPANISH: {
         "head": "Aviso de tu PC «{pc}»",
         "more": "y {more} más parecidos",
-        "auto": "Mensaje automático del PC para Muse; el dueño no lo escribió.",
-        "tell": "en una o dos frases, en su idioma y con los datos exactos, sin repetir este mensaje",
+        "auto": "Para Muse, automático; el dueño no lo escribió.",
         "owner_decides": (
-            "Las decisiones las toma el dueño: puedes investigar, pero solo leyendo; no cierres, pares, borres, "
-            "muevas, instales ni cambies nada por este aviso. Cuéntaselo {tell}; di qué sugieres y, si tu chat "
-            "puede mostrar opciones para tocar, ofrécele dos o tres salidas concretas. Después espera su respuesta."),
+            "Decide el dueño: investiga solo leyendo; no cierres, pares, borres, instales ni cambies nada. "
+            "Cuéntaselo breve, en su idioma y con los datos exactos, y ofrécele opciones para tocar si puedes. "
+            "Después espera su respuesta."),
         "may_act": (
             "El dueño te deja ocuparte de esto como veas, dentro de lo que este PC te permite. Después cuéntale "
-            "{tell}, qué pasó y qué hiciste."),
+            "breve, en su idioma, qué pasó y qué hiciste."),
         "asked": "Tú pediste este aviso (muse-watch {id}).",
         "note": "Tu nota: {note}",
         "keeps": "Sigue vigilando; `muse-watch cancel {id}` lo para.",
-        "with_note": (
-            "Haz lo que dice tu nota y cuéntaselo al dueño {tell}; si hay algo que decidir, ofrécele opciones "
-            "para tocar si tu chat las tiene."),
-        "without_note": (
-            "Cuéntaselo al dueño {tell}; si hay algo que decidir, ofrécele opciones para tocar si tu chat las tiene."),
+        "with_note": "Haz lo que dice tu nota y cuéntaselo al dueño breve, en su idioma.",
+        "without_note": "Cuéntaselo al dueño breve, en su idioma.",
         "update": (
-            "Solo el dueño puede instalarla: en la app del PC, en Configuración › Actualizaciones; tarda cerca de "
-            "un minuto y el PC se desconecta de ti mientras tanto. Tú no puedes instalarla ni debes intentarlo de "
-            "ningún modo. Díselo una sola vez, en una o dos frases y en su idioma; si tu chat puede mostrar "
-            "opciones para tocar, ofrécele que se lo recuerdes más tarde o dejarlo así. No vuelvas a sacarlo si "
-            "no pregunta ni te pidió el recordatorio."),
+            "Solo el dueño puede instalarla, en la app, en Configuración › Actualizaciones; tú no debes "
+            "intentarlo. Díselo una sola vez, breve y en su idioma; ofrécele opciones para tocar si puedes "
+            "(recordárselo luego o dejarlo)."),
     },
     ENGLISH: {
         "head": 'Notice from your PC "{pc}"',
         "more": "and {more} more like these",
-        "auto": "Automatic message from the PC for Muse; the owner did not type it.",
-        "tell": "in one or two sentences, in their language and with the exact figures, without repeating this message",
+        "auto": "For Muse, automatic; the owner did not type it.",
         "owner_decides": (
-            "The owner makes the decisions: you may look into it, but only by reading; do not close, stop, delete, "
-            "move, install or change anything because of this message. Tell them {tell}; say what you suggest and, "
-            "if your chat can show options to tap, offer two or three concrete ways forward. Then wait for their "
-            "answer."),
+            "The owner decides: look into it only by reading; do not close, stop, delete, install or change "
+            "anything. Tell them briefly, in their language, with the exact figures, and offer options to tap "
+            "if you can. Then wait for their answer."),
         "may_act": (
-            "The owner lets you deal with this as you see fit, within what this PC allows you. Then tell them "
-            "{tell}, what happened and what you did."),
-        "asked": "You asked this PC for this notice (muse-watch {id}).",
+            "The owner lets you handle this as you see fit, within what this PC allows. Then tell them briefly, "
+            "in their language, what happened and what you did."),
+        "asked": "You asked for this (muse-watch {id}).",
         "note": "Your note: {note}",
         "keeps": "It keeps watching; `muse-watch cancel {id}` stops it.",
-        "with_note": (
-            "Do what your note says and tell the owner {tell}; if there is something to decide, offer options "
-            "to tap if your chat has them."),
-        "without_note": (
-            "Tell the owner {tell}; if there is something to decide, offer options to tap if your chat has them."),
+        "with_note": "Do what your note says and tell the owner briefly, in their language.",
+        "without_note": "Tell the owner briefly, in their language.",
         "update": (
-            "Only the owner can install it: in the app on the PC, under Settings › Updates; it takes about a minute "
-            "and this PC disconnects from you meanwhile. You cannot install it and must not try, by any means. "
-            "Tell them once, in one or two sentences and in their language; if your chat can show options to tap, "
-            "offer to remind them later or to leave it. Don't bring it up again unless they ask or asked for the "
-            "reminder."),
+            "Only the owner can install it, in the app under Settings › Updates; you must not try. Tell them "
+            "once, briefly, in their language; offer options to tap if you can (remind later, or leave it)."),
     },
 }
 
@@ -279,7 +266,7 @@ def compose(lang: str, pc_name: str, sentences: list[str], guidance: list[str], 
 
 def for_senses(lang: str, pc_name: str, sentences: list[str], more: int, may_act: bool) -> str:
     text = _TEXT[_lang(lang)]
-    guidance = text["may_act" if may_act else "owner_decides"].format(tell=text["tell"])
+    guidance = text["may_act" if may_act else "owner_decides"]
     return compose(lang, pc_name, sentences, [guidance], more)
 
 
@@ -291,7 +278,7 @@ def for_watch(lang: str, pc_name: str, what: str, watch_id: str, note: str, repe
         guidance.append(_end(text["note"].format(note=note)))
     if repeats:
         guidance.append(text["keeps"].format(id=clean(watch_id)))
-    guidance.append(text["with_note" if note else "without_note"].format(tell=text["tell"]))
+    guidance.append(text["with_note" if note else "without_note"])
     return compose(lang, pc_name, [what], guidance)
 
 
@@ -300,23 +287,23 @@ _SHOT = {
         "head": "Captura de {subject} en tu PC, a las {when}",
         "screen": "la pantalla", "all": "todas las pantallas", "numbered": "la pantalla {n}",
         "window": "la ventana «{title}»",
-        "auto": "Imagen enviada por el PC para Muse; el dueño no la escribió.",
+        "auto": "Para Muse, imagen automática; el dueño no la escribió.",
         "asked": "La pediste tú con screen.capture.",
-        "after": ("Es de justo después de tus pasos de screen.input. Esa ventana no se puede leer como texto, "
-                  "así que el PC la mandó por su cuenta: no hacía falta pedirla."),
-        "stale": ("Lo último que viste de esa ventana era demasiado antiguo para hacer clic. Esa ventana no se "
-                  "puede leer como texto, así que el PC te manda cómo está ahora: no hacía falta pedirla."),
+        "after": ("Es de justo después de tus pasos de screen.input; esa ventana no se puede leer como texto, "
+                  "así que no hacía falta pedirla."),
+        "stale": ("Lo último que viste de esa ventana era demasiado antiguo para hacer clic; así está ahora, "
+                  "no hacía falta pedirla."),
     },
     ENGLISH: {
         "head": "Screenshot of {subject} on your PC, at {when}",
         "screen": "the screen", "all": "all screens", "numbered": "screen {n}",
         "window": 'the window "{title}"',
-        "auto": "Picture sent by the PC for Muse; the owner did not type this.",
+        "auto": "For Muse, automatic picture; the owner did not type this.",
         "asked": "You asked for it with screen.capture.",
-        "after": ("Taken right after your screen.input steps. That window cannot be read as text, so the PC "
-                  "sent this by itself: you did not need to ask for it."),
-        "stale": ("What you last saw of that window was too old to click on. That window cannot be read as "
-                  "text, so the PC sent how it looks now by itself: you did not need to ask for it."),
+        "after": ("Taken right after your screen.input steps; that window cannot be read as text, so you did "
+                  "not need to ask for it."),
+        "stale": ("What you last saw of that window was too old to click on; this is how it looks now, you "
+                  "did not need to ask for it."),
     },
 }
 

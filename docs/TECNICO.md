@@ -552,7 +552,7 @@ partes:
 
 ```
 Aviso de tu PC «MI-PC»: al disco C: le quedan 4,2 GB libres de 476 GB.
-[Mensaje automático del PC para Muse; el dueño no lo escribió. Las decisiones las toma el dueño: …]
+[Para Muse, automático; el dueño no lo escribió. Decide el dueño: investiga solo leyendo; … Después espera su respuesta.]
 ```
 
 - **La primera línea es para el dueño**: una frase corta, en el idioma de la
@@ -564,7 +564,10 @@ Aviso de tu PC «MI-PC»: al disco C: le quedan 4,2 GB libres de 476 GB.
   encendiera «actuar por su cuenta»; nunca instalar la actualización), su
   nota si el aviso lo pidió él, y cómo contarlo: una o dos frases, en el
   idioma del dueño, con los datos exactos y, si su chat las tiene, opciones
-  para tocar. Es una instrucción al modelo, no una garantía.
+  para tocar. Es una instrucción al modelo, no una garantía. El dueño también
+  lo lee, así que es corto: una prueba impide que pase de 300 caracteres. Lo
+  que no cabe (por ejemplo, que actualizar desconecta el PC un minuto) está en
+  `device.help`.
 - **Los hechos no cambian con el idioma**: cada uno es un `Fact`, el texto en
   inglés de siempre (el que va al registro) con su clave y sus datos, y de ahí
   sale la frase en español o en inglés. Un hecho sin clave se dice con su

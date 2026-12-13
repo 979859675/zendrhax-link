@@ -740,7 +740,7 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(struct.unpack(">II", data[16:24]), (payload["width"], payload["height"]))
         head, block = message.split("\n")
         self.assertRegex(head, r"^Screenshot of (the screen|all screens|screen \d+) on your PC, at \d{1,2}:\d\d:\d\d [AP]M\.$")
-        self.assertTrue(block.startswith("[Picture sent by the PC for Muse; the owner did not type this. "), block)
+        self.assertTrue(block.startswith("[For Muse, automatic picture; the owner did not type this. "), block)
         self.assertIn("You asked for it with screen.capture. Your note: is the build done?]", block)
 
     def test_the_picture_goes_to_the_side_chat_that_asked(self) -> None:
@@ -1514,7 +1514,7 @@ class WatchesTest(unittest.TestCase):
         # Primero, lo que lee el dueño en el chat; después, entre corchetes, lo que es para Muse.
         head, block = text.split("\n")
         self.assertTrue(head.startswith('Notice from your PC "MiPC": it is time for the '), head)
-        self.assertTrue(block.startswith("[Automatic message from the PC for Muse; the owner did not type it. "), block)
+        self.assertTrue(block.startswith("[For Muse, automatic; the owner did not type it. "), block)
         self.assertTrue(block.endswith("]"))
         self.assertIn("(muse-watch w1)", block)
         self.assertIn("Your note: mira el horno.", block)
@@ -2565,7 +2565,7 @@ class AppUpdateTest(unittest.TestCase):
         text = notice["text"]
         self.assertIn('Notice from your PC "MiPC": a new version of Zendrhax Link is available: 0.1.23 '
                       "(installed: 0.1.22).", text)
-        self.assertIn("[Automatic message from the PC for Muse; the owner did not type it.", text)
+        self.assertIn("[For Muse, automatic; the owner did not type it.", text)
         self.assertIn("0.1.23", notice["said"])
         self.assertIn("Only the owner can install it", text)
         self.assertIn("must not try", text)
@@ -4086,6 +4086,18 @@ class NoticesTest(unittest.TestCase):
         self.assertIn("all screens", self.notices.for_shot("en", "all screens", when=when))
         self.assertIn("too old to click on", self.notices.for_shot("en", "the screen", reason="stale", when=when))
 
+    def test_the_block_for_muse_stays_short_because_the_owner_reads_it_too(self) -> None:
+        for lang in ("es", "en"):
+            blocks = [
+                self.notices.for_senses(lang, "PC", ["x"], 0, False), self.notices.for_senses(lang, "PC", ["x"], 0, True),
+                self.notices.for_watch(lang, "PC", "x", "w1", "", True), self.notices.for_update(lang, "PC", "0.1.1", "0.1.2"),
+                self.notices.for_shot(lang, "the screen"), self.notices.for_shot(lang, "the screen", reason="after"),
+                self.notices.for_shot(lang, "the screen", reason="stale")]
+            for text in blocks:
+                block = text.split("\n")[-1]
+                self.assertLessEqual(len(block), 300, block)
+                self.assertRegex(block, r"^\[(Para Muse|For Muse), ")
+
     def test_one_fact_is_a_sentence_and_several_are_a_short_list(self) -> None:
         one = self.notices.for_senses("es", "MiPC", ["al disco C: le quedan 4,2 GB libres de 476 GB"], 0, False)
         self.assertEqual(one.split("\n")[0], "Aviso de tu PC «MiPC»: al disco C: le quedan 4,2 GB libres de 476 GB.")
@@ -4097,7 +4109,7 @@ class NoticesTest(unittest.TestCase):
         self.assertNotIn("solo leyendo", many[4])
         update = self.notices.for_update("es", "MiPC", "0.1.22", "0.1.23")
         self.assertIn("la 0.1.23 (instalada: 0.1.22).", update)
-        self.assertIn("ni debes intentarlo", update)
+        self.assertIn("tú no debes intentarlo", update)
 
 
 class RecoveryTest(unittest.TestCase):
