@@ -1186,7 +1186,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 - Idioma: español e inglés, a elegir en Configuración (por defecto, el de
   Windows). Cambiarlo reinicia la app. Las horas van en formato de 12 horas y
   las fechas en el orden del idioma.
-- Ventana principal, con menú a la izquierda: **Inicio** (la conexión, lo que espera tu permiso, lo último que hizo Muse y el perfil, que se puede cambiar ahí con la misma confirmación), **Chat con Muse** (muse.ai en WebView2,
+- Ventana principal, con menú a la izquierda: **Inicio** (la conexión, lo que espera tu permiso, lo último que hizo Muse y el perfil, que se puede cambiar ahí con la misma confirmación), **Chat con Muse** (muse.ai en WebView2, con el menú recogido a los iconos para dejarle el sitio,
   sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
   pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones; en páginas de 50, y lo que llega mientras miras una página antigua espera a que vuelvas a la primera), **Permisos** (un selector
   «Bloquear / Preguntar / Permitir» por tipo de acción; quitar la pregunta pide

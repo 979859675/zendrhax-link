@@ -105,16 +105,19 @@
                             <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#55E6C4" />
                             <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#55E6C4" />
                             <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#173831" />
+                            <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#16191E" />
                         </ResourceDictionary>
                         <ResourceDictionary x:Key="Light">
                             <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#006C5B" />
                             <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#006C5B" />
                             <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#DCF6EF" />
+                            <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#FFFFFF" />
                         </ResourceDictionary>
                         <ResourceDictionary x:Key="HighContrast">
                             <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="{ThemeResource SystemColorHotlightColor}" />
                             <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="{ThemeResource SystemColorHotlightColor}" />
                             <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="{ThemeResource SystemColorWindowColor}" />
+                            <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="{ThemeResource SystemColorWindowColor}" />
                         </ResourceDictionary>
                     </ResourceDictionary.ThemeDictionaries>
                 </ResourceDictionary>

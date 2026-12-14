@@ -18,6 +18,9 @@ public sealed partial class MainWindow : Window
     // Lo que tarda en soltarse el chat con la ventana cerrada: reabrirla enseguida no lo recarga.
     private static readonly TimeSpan ReleaseAfter = TimeSpan.FromSeconds(60);
 
+    // Desde este ancho el menú se queda desplegado (ExpandedModeThresholdWidth en el XAML).
+    private const double WideWindow = 1000;
+
     private readonly EngineClient _engine;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _releaseTimer;
     private WebView2? _web;
@@ -85,7 +88,25 @@ public sealed partial class MainWindow : Window
         PauseLabel.Visibility = ShowIf(!narrow);
         StatusBadge.Visibility = ShowIf(args.NewSize.Width >= 880);
         AppTitleBar.Margin = new Thickness(0, 0, narrow ? 300 : 416, 0);
-        Nav.IsPaneToggleButtonVisible = args.NewSize.Width < 1000;
+        FitMenu();
+    }
+
+    /// <summary>
+    /// En el chat el menú se recoge a los iconos, para que Muse tenga el sitio; su botón lo despliega por
+    /// encima, sin mover la página. En las demás páginas vuelve a quedarse desplegado si cabe.
+    /// </summary>
+    private void FitMenu()
+    {
+        var wide = Shell.ActualWidth >= WideWindow;
+        var chat = ReferenceEquals(Nav.SelectedItem, ChatItem);
+        Nav.IsPaneToggleButtonVisible = chat || !wide;
+        var mode = chat && wide ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
+        if (Nav.PaneDisplayMode == mode)
+        {
+            return;
+        }
+        Nav.PaneDisplayMode = mode;
+        Nav.IsPaneOpen = wide && !chat;
     }
 
     /// <summary>En una ventana estrecha el botón del menú flota sobre la página: se le deja su sitio para que no tape el título.</summary>
@@ -283,6 +304,7 @@ public sealed partial class MainWindow : Window
         ReloadItem.Visibility = ShowIf(page == "chat");
         SetupPage.Visibility = ShowIf(page == "setup");
         GuidePage.Visibility = Visibility.Collapsed;
+        FitMenu();
     }
 
     /// <summary>La guía para vincular ocupa el sitio de «Conexión» mientras se lee.</summary>
