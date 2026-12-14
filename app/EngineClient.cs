@@ -333,6 +333,9 @@ public sealed class PairingState
     /// <summary>Existe el Linux propio de la vinculación (se puede quitar para liberar espacio).</summary>
     public bool Linux { get; init; }
 
+    /// <summary>En ese Linux puede quedar una copia de las claves: el motor sigue intentando borrarla.</summary>
+    public bool CopyLeft { get; init; }
+
     public string Step(string id) => Steps.TryGetValue(id, out var state) ? state : "todo";
 
     /// <summary>Todo listo salvo vincular: solo falta que el dueño acepte prestar el Bluetooth.</summary>
@@ -848,6 +851,7 @@ public sealed class EngineClient
                         Bluetooth = ActivityEntry.Text(message, "bluetooth") is { Length: > 0 } bluetooth ? bluetooth : "ok",
                         Linux = Flag(message, "linux"),
                         Shared = Flag(message, "shared"),
+                        CopyLeft = Flag(message, "copy_left"),
                         Distro = ActivityEntry.Text(message, "distro"),
                     };
                     PairingChanged?.Invoke();

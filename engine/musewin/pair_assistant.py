@@ -55,13 +55,17 @@ WINGET_ID = "dorssel.usbipd-win"
 STEPS = ("wsl", "linux", "usbipd", "share", "pair")
 OWNER = "wsl-managed.json"
 MARKER = "bluetooth-lent.json"
-# Dentro del Linux puede haber una copia de las claves: se borra al acabar y, si no se pudo, al arrancar.
+# Dentro del Linux puede haber una copia de las claves: se borra al acabar y, si no se pudo, al arrancar y de
+# vez en cuando. La marca solo se quita cuando es seguro que la copia ya no está.
 COPY = "linux-copy.pending"
+COPY_WAITS = (600, 1800, 3600, 6 * 3600)        # segundos entre un intento y el siguiente; el último se repite
 # usbipd comparte un dispositivo hasta que se le diga lo contrario, también tras reiniciar, y su servicio
 # escucha en la red local. Si el permiso lo dio esta app, lo retira al acabar de vincular.
 SHARED = "bluetooth-shared.json"
+LXSS = r"Software\Microsoft\Windows\CurrentVersion\Lxss"
 LINUX_STATE = "/var/lib/musegadget-windows"     # donde pair.sh deja la copia de identidad y token
 BACK_WAIT_S = 60
+KEYS_TRIES = 8              # cada una espera unos segundos a que otro programa suelte el archivo de las claves
 IDENTITY_WAIT_S = 20        # lo que se espera a que Windows apunte la distribución recién creada
 AWAKE_S = 3600              # lo más que se mantiene despierto el Linux de vinculación
 
@@ -189,20 +193,35 @@ class Tools:
     def __init__(self, shell: str = "powershell.exe") -> None:
         self.shell = shell
 
-    def distro_id(self, name: str) -> str | None:
-        # La identidad de registro cambia al reinstalar una distribución con el mismo nombre.
+    def registered(self) -> dict[str, str | None] | None:
+        """Los Linux que Windows tiene apuntados: identidad y nombre (``None`` si ese no se deja leer).
+
+        ``None`` en lugar de la lista es que no se pudo preguntar, que no es lo mismo que no haber ninguno.
+        No depende de que WSL responda: quitar un Linux borra su apunte.
+        """
         import winreg
+        found: dict[str, str | None] = {}
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                                r"Software\Microsoft\Windows\CurrentVersion\Lxss") as root:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, LXSS) as root:
                 for index in range(winreg.QueryInfoKey(root)[0]):
                     key = winreg.EnumKey(root, index)
-                    with contextlib.suppress(OSError), winreg.OpenKey(root, key) as distro:
-                        if winreg.QueryValueEx(distro, "DistributionName")[0].casefold() == name.casefold():
-                            return key
+                    try:
+                        with winreg.OpenKey(root, key) as distro:
+                            found[key] = str(winreg.QueryValueEx(distro, "DistributionName")[0])
+                    except FileNotFoundError:
+                        continue            # no es un Linux
+                    except OSError:
+                        found[key] = None
+        except FileNotFoundError:
+            return {}                       # este usuario nunca ha tenido ninguno
         except OSError:
-            pass
-        return None
+            return None
+        return found
+
+    def distro_id(self, name: str) -> str | None:
+        # La identidad de registro cambia al reinstalar una distribución con el mismo nombre.
+        return next((key for key, found in (self.registered() or {}).items()
+                     if found is not None and found.casefold() == name.casefold()), None)
 
     def _env(self) -> dict:
         return {**os.environ, "WSL_UTF8": "1", "NO_COLOR": "1"}
@@ -395,6 +414,7 @@ class Assistant:
         self._vm: dict | None = None        # lo último que se vio de la virtualización de Windows
         self._vm_refused = False            # WSL dijo que no podía arrancar, y el componente está apagado
         self._said = 0
+        self._copy_turn, self._copy_timer = 0, None
         self.distro = DISTRO
         self._owner = self.folder / OWNER
         self._return_instance = ""
@@ -428,6 +448,8 @@ class Assistant:
             "wsl_current": bool(facts.get("wsl", {}).get("current")), "vm": facts.get("vm", {}).get("cause", ""),
             "paired": bool(facts.get("paired")), "just_paired": self._just_paired,
             "shared": bool(adapter.get("shared")),
+            # Mientras se vincula la hay a propósito; en cualquier otro momento, sobra.
+            "copy_left": self._running != "pair" and (self.folder / COPY).exists(),
         }
 
     def _state(self, step: str) -> str:
@@ -612,6 +634,8 @@ class Assistant:
     def cancel(self, closing: bool = False) -> None:
         """``closing``: la app se está cerrando; no es momento de que Windows pida permisos."""
         self._closing = self._closing or closing
+        if closing and self._copy_timer is not None:
+            self._copy_timer.cancel()
         self._stop.set()
 
     def wait(self, timeout_s: float | None = 30) -> None:
@@ -640,10 +664,34 @@ class Assistant:
                     self.look()
                 self._busy = False
                 self._emit()
+                self._copy_later()
 
         self._thread = threading.Thread(target=body, name="pairing-assistant", daemon=True)
         self._thread.start()
         return True
+
+    def _copy_later(self) -> None:
+        """Si quedó una copia de las claves en el Linux, se vuelve a intentar más tarde sin que nadie lo pida."""
+        with self._lock:
+            if self._copy_timer is not None:
+                self._copy_timer.cancel()
+                self._copy_timer = None
+            if self._closing or not (self.folder / COPY).exists():
+                self._copy_turn = 0
+                return
+            self._copy_timer = threading.Timer(COPY_WAITS[min(self._copy_turn, len(COPY_WAITS) - 1)], self._copy_again)
+            self._copy_timer.daemon = True
+            self._copy_timer.start()
+
+    def _copy_again(self) -> None:
+        def task() -> None:
+            if self._marker() is not None:      # devolver el Bluetooth va antes, y lo pide el dueño
+                return
+            with contextlib.suppress(Problem):      # lo dice «copy_left»; no tapa otro aviso
+                self._clean_linux()
+
+        self._copy_turn += 1
+        self._begin_task(task)      # si hay otra tarea en marcha, al acabar se vuelve a apuntar
 
     # ------------------------------------------------------------ los pasos
 
@@ -675,12 +723,16 @@ class Assistant:
                 return
             if not secret_store.works():        # las claves no se guardarían cifradas: mejor no crearlas
                 raise Problem("no_encryption")
+            try:
+                before = secret_store.read_pairing(config, self.state_dir)
+            except OSError:     # sin saber qué había no se podría saber si lo nuevo quedó cifrado
+                raise Problem("keys_unreadable") from None
             self._do_step("share")
             self._check_stop()
             self._running = "pair"
             self._emit()
             log.info("pairing assistant: step pair")
-            self._do_pair(force)
+            self._do_pair(force, before)
         except Declined:
             self._problem = {"code": "declined", "detail": "", "step": self._running or ""}
         except Stopped:
@@ -792,6 +844,10 @@ class Assistant:
     def _do_linux(self) -> None:
         mark = self._said
         listed = self._listed()
+        if self.distro.lower() in listed and self._owned():
+            return          # es el de la app: antes WSL no respondió, pero no hay nada que descargar
+        if self.distro.lower() in listed and not self._pending() and self.tools.registered() is None:
+            raise Problem("linux_unreadable")       # puede ser el de la app: no se descarga otro sin saberlo
         if self._pending() and self.distro.lower() in listed:
             # Un intento anterior la descargó (ese nombre no existía antes) y falló al leer su
             # identidad: es de esta app. No se descarga otra; solo se vuelve a mirar.
@@ -864,7 +920,7 @@ class Assistant:
             raise Problem("linux_identity")
         return ["wsl.exe", "-d", self.distro, "-u", "root", "--exec", *command]
 
-    def _do_pair(self, force: bool) -> None:
+    def _do_pair(self, force: bool, before: bytes | None) -> None:
         adapter, usbipd = self._facts["adapter"], self._facts["usbipd"]
         if not adapter["busid"] or not usbipd:
             raise Problem("not_usb", adapter["name"])
@@ -879,7 +935,7 @@ class Assistant:
             {"busid": adapter["busid"], "instance": adapter["instance"], "name": adapter["name"]}), encoding="utf-8")
         os.replace(pending, self.folder / MARKER)
         outcome, awake = "", None
-        before, kept = secret_store.read_pairing(config, self.state_dir), True
+        keys = {secret_store.DONE}
         try:
             self._stage, self._bluetooth = "lending", "lent"
             self._emit()
@@ -929,19 +985,43 @@ class Assistant:
             log.info("pairing assistant: paired")
         finally:
             # El Linux deja las claves en claro: lo primero es cifrarlas, antes de nada que pueda fallar o tardar.
-            kept = secret_store.take_in(config, self.state_dir, before)
+            keys = {secret_store.take_in(config, self.state_dir, before)}
             try:
                 self._stage = "returning"
                 self._emit()
                 self._finish_return(awake)
             finally:
                 # Y otra vez con el Linux ya parado: si se canceló, pudo dejarlas después.
-                kept = secret_store.take_in(config, self.state_dir, before) and kept
-                if self._just_paired and kept and self.on_paired is not None:
+                last = secret_store.take_in(config, self.state_dir, before)
+                for _ in range(KEYS_TRIES):
+                    if last != secret_store.PENDING or self._closing:
+                        break
+                    self.tools.sleep(1)
+                    last = secret_store.take_in(config, self.state_dir, before)
+                keys = (keys - {secret_store.PENDING}) | {last}
+                paired, self._just_paired = self._just_paired, self._just_paired and keys == {secret_store.DONE}
+                if last == secret_store.PENDING:
+                    # No se dice «vinculado» hasta saber que las claves quedaron cifradas; se sigue intentando.
+                    secret_store.keep_trying(lambda: self._keys_again(before, paired))
+                if self._just_paired and self.on_paired is not None:
                     self.on_paired()        # vinculado, aunque limpiar o devolver el Bluetooth fallara
-                self._just_paired = self._just_paired and kept
-        if not kept:        # Windows cifraba hace unos minutos y ya no
+        if secret_store.DELETED in keys:        # Windows cifraba hace unos minutos y ya no
             raise Problem("no_encryption")
+        if secret_store.PENDING in keys:
+            raise Problem("keys_pending")
+
+    def _keys_again(self, before: bytes | None, paired: bool) -> str:
+        """Otro programa tenía cogido el archivo de las claves: se mira otra vez, y al saberlo se cuenta."""
+        result = secret_store.take_in(config, self.state_dir, before)
+        if result == secret_store.PENDING:
+            return result
+        if (self._problem or {}).get("code") == "keys_pending":
+            self._problem = None if result == secret_store.DONE else {"code": "no_encryption", "detail": "", "step": "pair"}
+            self._failed = None if result == secret_store.DONE else "pair"
+        self._emit()
+        if paired and result == secret_store.DONE and self.on_paired is not None:
+            self.on_paired()
+        return result
 
     def _token_for_linux(self) -> dict[str, str]:
         """El token guardado está cifrado para Windows: el Linux no puede leerlo y lo recibe así."""
@@ -964,6 +1044,8 @@ class Assistant:
         adapter, usbipd = self.look()["adapter"], self.tools.usbipd()
         if self._marker() or adapter["lent"]:
             raise Problem("return_pending")
+        if usbipd and not adapter["known"]:     # usbipd no respondió: no saberlo no es que ya no esté compartido
+            raise Problem("unshare_failed")
         if not adapter["shared"]:
             (self.folder / SHARED).unlink(missing_ok=True)
             return
@@ -973,7 +1055,8 @@ class Assistant:
         self._emit()
         code, out = self.tools.admin(f"& '{usbipd}' unbind --busid {adapter['busid']}", 180)
         self._say(out)
-        if code != 0 or self.look()["adapter"]["shared"]:
+        after = self.look()["adapter"]
+        if code != 0 or not after["known"] or after["shared"]:
             raise Problem("unshare_failed", self._tail())
         (self.folder / SHARED).unlink(missing_ok=True)
         log.info("pairing assistant: the Bluetooth adapter is no longer shared")
@@ -1034,16 +1117,35 @@ class Assistant:
             raise Problem("cleanup_failed")
         (self.folder / COPY).unlink(missing_ok=True)
 
-    def _clean_linux(self) -> None:
-        """Al arrancar: la copia de las claves que la última vez no se pudo borrar."""
-        if not self.look()["linux"]:
-            (self.folder / COPY).unlink(missing_ok=True)        # ya no está el Linux, ni la copia
-            return
+    def _linux_gone(self) -> bool:
+        """Si es seguro que el Linux de vinculación ya no existe. Que no se pueda preguntar no es un «sí»."""
+        registered = self.tools.registered()
+        if registered is None:
+            return False
         try:
-            self._clear_state()
-            log.info("pairing assistant: the copy left in the Linux is now deleted")
-        finally:
-            self._rest_linux()
+            known = json.loads(self._owner.read_text(encoding="utf-8"))["id"]
+            if isinstance(known, str) and known:
+                return known not in registered
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        # Sin su identidad, basta con que haya uno que pudiera ser el suyo para no darlo por quitado.
+        return not any(name is None or name.casefold().startswith(DISTRO.casefold()) for name in registered.values())
+
+    def _clean_linux(self) -> None:
+        """La copia de las claves que la última vez no se pudo borrar. La marca sigue hasta que sea seguro."""
+        if self._linux_gone():
+            (self.folder / COPY).unlink(missing_ok=True)        # con el Linux se fue la copia
+            log.info("pairing assistant: the Linux with the copy is gone")
+        elif not self._owned() or not self.tools.wsl_installed():
+            raise Problem("cleanup_failed")
+        else:
+            try:
+                self._clear_state()
+                log.info("pairing assistant: the copy left in the Linux is now deleted")
+            finally:
+                self._rest_linux()
+        if (self._problem or {}).get("code") == "cleanup_failed":
+            self._problem = None
 
     def _finish_return(self, held=None) -> None:
         # Incluso si la limpieza falla, se intenta devolver el dispositivo original.
@@ -1107,11 +1209,14 @@ class Assistant:
         self._problem = None
         if self._marker() or self.look()["adapter"]["lent"]:
             self._return_now()
+        if not self._marker() and (self.folder / COPY).exists() and self._linux_gone():
+            (self.folder / COPY).unlink(missing_ok=True)
+            return
         if self._marker() or not self._owned():
             raise Problem("linux_identity")
         code, out = self.tools.run(["wsl.exe", "--unregister", self.distro], 300)
         self._say(out)
         if code:
-            raise Problem("linux_failed")
+            raise Problem("remove_failed")
         (self.folder / COPY).unlink(missing_ok=True)
         self._owner.unlink(missing_ok=True)

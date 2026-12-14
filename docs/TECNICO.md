@@ -781,13 +781,14 @@ qué falla y cómo se arregla, y ofrece el botón que lo arregla.
 |---|---|---|
 | Motor de la app | la app | en marcha, arrancando, detenido, no responde, no está |
 | Token de Muse | el motor | guardado, falta, no tiene formato de token |
-| Cifrado de las claves | el motor | cifradas; guardadas sin cifrar; solo en la memoria porque Windows no pudo cifrarlas |
+| Cifrado de las claves | el motor | cifradas; guardadas sin cifrar; solo en la memoria porque no se pudieron guardar; no se sabe, porque un archivo no se deja leer |
 | Vinculación | el motor | vinculado, sin vincular, vinculación dañada |
 | Internet y servidor de Muse | el motor | se llega; sin Internet; falla el DNS; algo corta la conexión; falla la conexión segura; reloj desajustado |
 | Conexión con Muse | el motor | conectado; conectando; reintentando; credenciales rechazadas; dispositivo quitado; no le deja ahora |
 | Pausa, permisos, carpeta de datos | el motor | en pausa; todo en «No permitir»; no se puede escribir |
 | Bluetooth, virtualización y herramientas para vincular | el motor, con el asistente de vinculación | prestado al Linux, no arranca, no hay; virtualización apagada en Windows o en la BIOS; qué falta por instalar |
 | Bluetooth en la red local | el motor, con el asistente de vinculación | sin compartir; sigue compartido (botón «Dejar de compartirlo») |
+| Copia de las claves en el Linux | el motor, con el asistente de vinculación | solo sale si no se pudo confirmar que se borró (botón «Abrir Primeros pasos») |
 | Navegador del chat, versión | la app | falta WebView2; hay una versión nueva |
 
 Cómo lo sabe el motor:
@@ -1417,7 +1418,17 @@ el usuario pulsa el botón:
   Windows no puede cifrarlas, se borran. Siguen en claro los segundos que tarda
   el script del Linux en copiarlas y salir. La copia que hay dentro del Linux se
   borra al acabar; si no se puede, queda apuntado (`linux-copy.pending`), se
-  reintenta en cada arranque y la app ofrece quitar ese Linux entero.
+  reintenta al arrancar y, con la app abierta, a los 10 minutos y luego cada vez
+  más espaciado, y la app ofrece quitar ese Linux entero.
+- **No poder preguntar no es un «no».** La marca de la copia solo se quita si el
+  borrado salió bien o si Windows confirma que ese Linux ya no existe, y eso se
+  mira en el registro (`Lxss`), no en si WSL responde (hasta la 0.1.51, un WSL
+  lento al arrancar la quitaba sin haber borrado nada). Igual con las claves: si
+  otro programa tiene cogido `pairing.json`, no se dice «vinculado» hasta
+  comprobar que quedó cifrado; se espera, se dice y se sigue intentando. Y si
+  no se deja leer antes de empezar, no se vincula. Tampoco se descarga otro
+  Linux porque WSL no contestara, ni se da por no compartido el Bluetooth
+  porque no contestara usbipd.
 - **Deja de compartirse.** `usbipd bind` no caduca: el servicio de usbipd
   ofrece el adaptador a la red local (puerto 3240, que su instalador abre en
   el cortafuegos) también tras reiniciar. Hasta la 0.1.47 la app no lo retiraba.
@@ -1555,7 +1566,8 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   (DPAPI, `secret_store.py`) para tu cuenta: quien copie esos archivos o use
   otra cuenta del PC no puede leerlos. Un programa que corra con tu cuenta sí
   puede pedirle a Windows que los descifre, y Muse ejecuta comandos con ella.
-  Lo que una versión anterior dejara en claro se cifra al arrancar. Si Windows
+  Lo que una versión anterior dejara en claro se cifra al arrancar, y si no se
+  puede, o el archivo no se deja leer, se sigue intentando. Si Windows
   no puede cifrar, nada nuevo se escribe en claro: el token no se guarda y la
   app lo dice, no se empieza a vincular, y las claves que el servicio renueva
   cada pocas horas se quedan en la memoria y se reintenta guardarlas; si el

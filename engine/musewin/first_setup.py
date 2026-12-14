@@ -34,7 +34,7 @@ def state(identity) -> dict:
     return {
         "event": "setup",
         "has_token": token_problem() is None,
-        "paired": config.load_json(config.PAIRING_FILE) is not None,
+        "paired": secret_store.has_pairing(config),
         "node_id": identity.node_id,
         "ble_name": identity.ble_name,
         "advertised_name": bt_name.advertised_name(),

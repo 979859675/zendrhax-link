@@ -86,15 +86,16 @@ public sealed partial class SetupView : UserControl
             : _unshared
                 ? Loc.T("El Bluetooth de este PC ya no está compartido.")
                 : pairing.Problem is "unshare_failed" or "unshare_declined"
-                    ? ProblemText(pairing)
+                    ? ProblemText(pairing.Problem)
                     : Loc.T("El Bluetooth de este PC sigue compartido por la red local, y solo hace falta mientras se vincula. Deja de compartirlo: Windows te pedirá permiso de administrador.");
         SharedBar.Severity = unsharing ? InfoBarSeverity.Informational : _unshared ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
         UnshareButton.Visibility = ShowIf(!unsharing && !_unshared);
         // También sin vincular: si el intento falló o se dejó a medias, sobra igual.
         Open(SharedBar, ready && pairing.Bluetooth == "ok"
                         && (unsharing || (!pairing.Busy && (pairing.Shared || _unshared))));
-        CleanupBar.Message = ProblemText(pairing);
-        Open(CleanupBar, ready && pairing.Problem == "cleanup_failed" && !pairing.Busy && pairing.Linux);
+        // Depende de que quede la copia, no del último problema: sigue a la vista aunque WSL no responda.
+        CleanupBar.Message = ProblemText(pairing.Problem == "remove_failed" ? "remove_failed" : "cleanup_failed");
+        Open(CleanupBar, ready && pairing.CopyLeft && !pairing.Busy);
         PairDoneText.Text = _engine.State == LinkState.Connected
             ? Loc.T("Vinculado. {0}.", _engine.StatusText)
             : Loc.T("Este PC ya está vinculado con tu Muse.");
@@ -118,7 +119,7 @@ public sealed partial class SetupView : UserControl
         Open(PhoneBar, phone);
 
         var problem = _pairProblem.Length > 0 ? _pairProblem : pairing.Problem is "unshare_failed" or "unshare_declined" or "cleanup_failed" ? ""     // lo dicen sus barras
-            : (_asked || pairing.Problem == "linux_identity") ? ProblemText(pairing) : "";
+            : (_asked || pairing.Problem == "linux_identity") ? ProblemText(pairing.Problem) : "";
         PairProblem.Message = problem;
         PairProblem.Severity = pairing.Problem is "declined" or "cancelled" or "restart_needed" || _pairProblem.Length > 0
             ? InfoBarSeverity.Informational
@@ -241,7 +242,7 @@ public sealed partial class SetupView : UserControl
         },
     };
 
-    private static string ProblemText(PairingState pairing) => pairing.Problem switch
+    private static string ProblemText(string problem) => problem switch
     {
         "" => "",
         "no_token" => Loc.T("Guarda antes el token del paso 1: la vinculación lo necesita."),
@@ -258,9 +259,12 @@ public sealed partial class SetupView : UserControl
         "admin_failed" => Loc.T("No se pudo hacer este paso como administrador. Vuelve a intentarlo; si se repite, mira «Detalles técnicos»."),
         "linux_missing" => Loc.T("Windows dijo que había instalado el Linux de vinculación, pero no aparece. Reinicia el PC, abre esta app y pulsa «Continuar». Si sigue igual, mira «Detalles técnicos»."),
         "linux_unreadable" => Loc.T("El Linux de vinculación se descargó, pero Windows no deja comprobar que es el de esta app. Reinicia el PC y pulsa «Continuar»: no se descargará otra vez. Si sigue igual, mira «Detalles técnicos»."),
-        "cleanup_failed" => Loc.T("No se pudo borrar la copia de las claves que la vinculación dejó en su Linux. Pulsa «Quitar el Linux de vinculación» para borrarla entera."),
+        "cleanup_failed" => Loc.T("No se pudo borrar la copia de las claves que la vinculación dejó en su Linux. La app lo vuelve a intentar sola; si no quieres esperar, pulsa «Quitar el Linux de vinculación» y se borra entera."),
         "return_pending" => Loc.T("Primero hay que devolver el adaptador Bluetooth original."),
         "no_encryption" => Loc.T("Windows no puede cifrar las claves de la vinculación, y sin cifrar no se guardan. Reinicia el PC y vuelve a intentarlo."),
+        "keys_pending" => Loc.T("Otro programa, quizá el antivirus, tiene cogido el archivo de las claves, así que aún no se sabe si quedaron cifradas. La app lo sigue intentando sola: espera un momento antes de vincular otra vez."),
+        "keys_unreadable" => Loc.T("Windows no deja leer el archivo de las claves que ya tenía este PC: otro programa, quizá el antivirus, lo tiene cogido. No se ha empezado a vincular. Vuelve a intentarlo en un momento."),
+        "remove_failed" => Loc.T("No se pudo quitar el Linux de vinculación. Reinicia el PC y vuelve a intentarlo."),
         "unshare_declined" => Loc.T("No aceptaste el aviso de administrador de Windows, así que el Bluetooth sigue compartido por la red local."),
         "unshare_failed" => Loc.T("No se pudo dejar de compartir el Bluetooth: sigue compartido por la red local. Vuelve a intentarlo."),
         "linux_failed" => Loc.T("No se pudo descargar el Linux de vinculación. Comprueba la conexión a internet y el espacio libre en el disco."),

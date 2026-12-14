@@ -18,17 +18,24 @@ guarda y se dice; no se empieza a vincular; y unas claves renovadas se quedan en
 la memoria, que es donde el servicio las usa, y se reintenta cada vez que las
 lee. Si el motor se cierra antes de poder guardarlas, puede hacer falta vincular
 otra vez. Lo único que puede seguir en claro es lo que ya lo estaba de antes:
-borrarlo desvincularía el PC, así que se avisa en Diagnóstico (``state``).
+borrarlo desvincularía el PC, así que se avisa en Diagnóstico (``state``) y se
+sigue intentando.
+
+Que otro programa tenga cogido un archivo (un antivirus, una copia de seguridad)
+no es que el archivo no exista: se espera un momento y, si sigue así, se dice que
+no se sabe y se vuelve a mirar. Nunca se da por cifrado lo que no se pudo leer.
 """
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import ctypes
 import json
 import logging
 import os
 import threading
+import time
 from ctypes import wintypes
 from pathlib import Path
 
@@ -40,10 +47,16 @@ _ENTROPY = b"Zendrhax Link"     # no es un secreto: solo separa lo de esta app d
 _NO_UI = 0x1
 
 # Cómo están guardadas (``state``).
-NONE, ENCRYPTED, PLAIN, WAITING = "none", "encrypted", "plain", "waiting"
+NONE, ENCRYPTED, PLAIN, WAITING, UNREADABLE = "none", "encrypted", "plain", "waiting", "unreadable"
+# Cómo quedaron las que trae la vinculación (``take_in``).
+DONE, DELETED, PENDING = "done", "deleted", "pending"
+RETRY_WAITS = (2, 5, 10, 30, 60, 300)       # segundos entre un intento y el siguiente; el último se repite
+_TRIES, _WAIT_S = 10, 0.1                   # lo que se espera a que otro programa suelte un archivo
 
-# Claves renovadas que Windows no dejó cifrar, por archivo: (lo que son, cómo estaba el archivo entonces).
+# Claves renovadas que no se pudieron guardar, por archivo: (lo que son, cómo estaba el archivo entonces).
 _waiting: dict[str, tuple[dict, tuple]] = {}
+# Lo último que se leyó o guardó bien, igual: sirve si el archivo no se deja leer y no ha cambiado.
+_known: dict[str, tuple[dict, tuple]] = {}
 _lock = threading.RLock()
 
 
@@ -98,6 +111,16 @@ def token_text(token: str) -> str:
     return PREFIX + protect(token) + "\n"
 
 
+def _patiently(work):
+    """Hace algo con un archivo; si otro programa lo tiene cogido, espera un momento antes de rendirse."""
+    for _ in range(_TRIES - 1):
+        try:
+            return work()
+        except PermissionError:
+            time.sleep(_WAIT_S)
+    return work()
+
+
 def _stamp(path: Path) -> tuple:
     try:
         found = path.stat()
@@ -107,26 +130,31 @@ def _stamp(path: Path) -> tuple:
 
 
 def state(config, directory: Path | None = None) -> str:
-    """``PLAIN`` si algo está guardado sin cifrar, ``WAITING`` si hay claves que solo están en la memoria."""
+    """``PLAIN`` si algo está guardado sin cifrar, ``WAITING`` si hay claves que solo están en la memoria,
+    ``UNREADABLE`` si un archivo no se deja leer y no se sabe."""
     directory = directory or config.state_dir()
     with _lock:
         if str(directory / config.PAIRING_FILE) in _waiting:
             return WAITING
-    found = []
+    found, unknown = [], False
     for name in (config.SDK_TOKEN_FILE, config.PAIRING_FILE):
         try:
-            text = (directory / name).read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeDecodeError):
+            data = _patiently((directory / name).read_bytes)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            unknown = True
             continue
         if name == config.SDK_TOKEN_FILE:
-            found.append(text.startswith(PREFIX) or not text)
+            text = data.strip()
+            found.append(text.startswith(PREFIX.encode()) or not text)
             continue
-        try:
-            saved = json.loads(text)
-        except ValueError:
-            continue        # dañado: no hay claves que leer
-        found.append(not isinstance(saved, dict) or isinstance(saved.get(FIELD), str))
-    return NONE if not found else ENCRYPTED if all(found) else PLAIN
+        saved = _parsed(data)
+        if saved is not None:       # dañado: no hay claves que leer
+            found.append(not isinstance(saved, dict) or _is_sealed(saved))
+    if not all(found):
+        return PLAIN
+    return UNREADABLE if unknown else ENCRYPTED if found else NONE
 
 
 def install(config) -> None:
@@ -137,7 +165,8 @@ def install(config) -> None:
         if os.environ.get(config.SDK_TOKEN_ENV):
             return plain_token(directory)
         try:
-            text = ((directory or config.state_dir()) / config.SDK_TOKEN_FILE).read_text(encoding="utf-8").strip()
+            path = (directory or config.state_dir()) / config.SDK_TOKEN_FILE
+            text = _patiently(path.read_bytes).decode("utf-8").strip()
         except (OSError, UnicodeDecodeError):
             return plain_token(directory)
         if not text.startswith(PREFIX):
@@ -170,19 +199,34 @@ def install(config) -> None:
             return dict(data)
 
     def load_json(name: str, directory: Path | None = None) -> dict | None:
-        if name == config.PAIRING_FILE:
-            held = waiting(directory)
-            if held is not None:
-                return held
-        saved = plain_load(name, directory)
-        if name != config.PAIRING_FILE or not isinstance(saved, dict) or not isinstance(saved.get(FIELD), str):
-            return saved
+        if name != config.PAIRING_FILE:
+            return plain_load(name, directory)
+        held = waiting(directory)
+        if held is not None:
+            return held
+        path = (directory or config.state_dir()) / name
+        stamp = _stamp(path)
         try:
-            opened = json.loads(unprotect(saved[FIELD]))
-        except (OSError, ValueError):
-            log.warning("credentials: the saved pairing cannot be opened by this Windows account")
+            saved = _patiently(lambda: plain_load(name, directory))
+        except PermissionError:
+            # Nadie lo ha cambiado desde la última vez: son las mismas claves. Si no, que se sepa que no se pudo leer.
+            with _lock:
+                data, seen = _known.get(str(path), ({}, ()))
+            if stamp and seen == stamp == _stamp(path):
+                return dict(data)
+            raise
+        if _is_sealed(saved):
+            try:
+                saved = json.loads(unprotect(saved[FIELD]))
+            except (OSError, ValueError):
+                log.warning("credentials: the saved pairing cannot be opened by this Windows account")
+                return None
+        if not isinstance(saved, dict):
             return None
-        return opened if isinstance(opened, dict) else None
+        if stamp and stamp == _stamp(path):
+            with _lock:
+                _known[str(path)] = (dict(saved), stamp)
+        return saved
 
     def save_json(name: str, data: dict, directory: Path | None = None) -> None:
         if name != config.PAIRING_FILE:
@@ -192,77 +236,161 @@ def install(config) -> None:
         with _lock:
             try:
                 sealed = {FIELD: protect(json.dumps(data))}
-            except OSError as exc:
-                log.warning("credentials: Windows could not encrypt the pairing (%s); kept in memory, not saved",
-                            exc.errno)
+                _patiently(lambda: plain_save(name, sealed, directory))
+            except OSError as exc:      # no se puede cifrar, o no se puede escribir: sin ellas habría que vincular otra vez
+                log.warning("credentials: the pairing could not be encrypted and saved (%s); kept in memory", exc.errno)
                 _waiting[str(path)] = (dict(data), _stamp(path))
                 return
-            plain_save(name, sealed, directory)
             _waiting.pop(str(path), None)
+            _known[str(path)] = (dict(data), _stamp(path))
 
     config.sdk_token, config.load_json, config.save_json = sdk_token, load_json, save_json
 
 
-def take_in(config, directory: Path, before: bytes | None) -> bool:
-    """Las claves que acaba de traer la vinculación: cifradas, o borradas si no se pudo. Nunca lanza.
+def has_pairing(config, directory: Path | None = None) -> bool:
+    """Si hay una vinculación guardada. Un archivo que ahora mismo no se deja leer cuenta: existe."""
+    try:
+        return config.load_json(config.PAIRING_FILE, directory) is not None
+    except OSError:
+        return True
+
+
+def take_in(config, directory: Path, before: bytes | None) -> str:
+    """Las claves que acaba de traer la vinculación: cifradas, o borradas si Windows no puede cifrar. Nunca lanza.
 
     ``before`` es lo que había en el archivo antes de vincular (``read_pairing``): si sigue igual no hay
-    nada nuevo, y lo que ya tuviera el dueño no se borra. Devuelve ``False`` si hubo que borrar las nuevas.
+    nada nuevo, y lo que ya tuviera el dueño no se borra. ``PENDING`` es que no se pudo comprobar o cambiar
+    el archivo (otro programa lo tiene cogido): no es un «sí», hay que volver a llamar.
     """
-    path = directory / config.PAIRING_FILE
     try:
         seal(config, directory)
-        now = read_pairing(config, directory)
-        if now is None or now == before:
-            return True
-        try:
-            saved = json.loads(now)
-            if isinstance(saved, dict) and isinstance(saved.get(FIELD), str):
-                return True
-        except ValueError:
-            pass            # a medio copiar: tampoco sirve
-        log.warning("credentials: the new pairing could not be encrypted; it is deleted")
-    except Exception as exc:        # noqa: BLE001 - pase lo que pase, en claro no se quedan
-        log.warning("credentials: could not check the new pairing (%s)", type(exc).__name__)
-        if read_pairing(config, directory) in (None, before):
-            return True
+    except Exception as exc:        # noqa: BLE001 - pase lo que pase, se mira cómo quedaron
+        log.warning("credentials: could not encrypt the new pairing (%s)", type(exc).__name__)
     try:
-        path.unlink(missing_ok=True)
+        now = read_pairing(config, directory)
     except OSError as exc:
-        log.error("credentials: the new pairing is not encrypted and could not be deleted: %s", type(exc).__name__)
-    return False
+        log.warning("credentials: could not check the new pairing yet (%s)", type(exc).__name__)
+        return PENDING
+    if now is None or now == before:
+        return DONE
+    saved = _parsed(now)
+    if isinstance(saved, dict):
+        if _is_sealed(saved):
+            return DONE
+        try:
+            protect("prueba")
+            return PENDING          # Windows cifra: lo que falla es escribir el archivo
+        except OSError:
+            pass
+    log.warning("credentials: the new pairing could not be encrypted; it is deleted")
+    try:
+        (directory / config.PAIRING_FILE).unlink(missing_ok=True)
+    except OSError as exc:
+        log.error("credentials: the new pairing is not encrypted and could not be deleted yet: %s", type(exc).__name__)
+        return PENDING
+    return DELETED
+
+
+def keep_trying(step, waits=RETRY_WAITS, sleep=time.sleep) -> threading.Thread:
+    """Llama a ``step`` en segundo plano, cada vez más espaciado, hasta que devuelva algo que no sea ``PENDING``."""
+    def work() -> None:
+        turn = 0
+        while True:
+            sleep(waits[min(turn, len(waits) - 1)])
+            turn += 1
+            if step() != PENDING:
+                return
+
+    thread = threading.Thread(target=work, name="musewin-credentials", daemon=True)
+    thread.start()
+    return thread
+
+
+def seal_until_sure(config, **how) -> threading.Thread | None:
+    """Al arrancar: cifra lo que siga en claro y, si no se pudo o no se sabe, lo sigue intentando."""
+    def step() -> str:
+        seal(config)
+        return PENDING if state(config) in (PLAIN, UNREADABLE) else DONE
+
+    return keep_trying(step, **how) if step() == PENDING else None
 
 
 def read_pairing(config, directory: Path) -> bytes | None:
+    """Lo que hay en el archivo; ``None`` solo si no existe. ``OSError`` si existe y no se deja leer."""
     try:
-        return (directory / config.PAIRING_FILE).read_bytes()
-    except OSError:
+        return _patiently((directory / config.PAIRING_FILE).read_bytes)
+    except FileNotFoundError:
         return None
 
 
+def _parsed(data: bytes) -> object:
+    try:
+        return json.loads(data)
+    except ValueError:          # también si no es UTF-8
+        return None
+
+
+def _is_sealed(saved: object) -> bool:
+    return isinstance(saved, dict) and isinstance(saved.get(FIELD), str)
+
+
+def _replace(path: Path, text: str) -> None:
+    partial = path.with_name(path.name + ".new")
+    partial.write_text(text, encoding="utf-8")
+    try:
+        _patiently(lambda: os.replace(partial, path))
+    except OSError:
+        with contextlib.suppress(OSError):
+            partial.unlink()
+        raise
+
+
+def _seal_token(config, directory: Path) -> bool:
+    path = directory / config.SDK_TOKEN_FILE
+    text = _patiently(path.read_bytes).decode("utf-8").strip()
+    if not config._SDK_TOKEN.fullmatch(text):
+        return False
+    sealed = token_text(text)
+    if unprotect(sealed[len(PREFIX):].strip()) != text:
+        return False
+    _replace(path, sealed)
+    return True
+
+
+def _seal_pairing(config, directory: Path) -> bool:
+    path = directory / config.PAIRING_FILE
+    with _lock:
+        if str(path) in _waiting:       # hay unas más nuevas en la memoria: son esas las que se guardan
+            config.load_json(config.PAIRING_FILE, directory)
+            return _is_sealed(_parsed(_patiently(path.read_bytes)))
+        saved = _parsed(_patiently(path.read_bytes))
+        if not isinstance(saved, dict) or FIELD in saved:
+            return False
+        plain = json.dumps(saved)
+        sealed = protect(plain)
+        if unprotect(sealed) != plain:
+            return False
+        _replace(path, json.dumps({FIELD: sealed}, indent=2))
+    return True
+
+
 def seal(config, directory: Path | None = None) -> list[str]:
-    """Cifra lo que siga en claro. Devuelve qué archivos cambió. Nunca lanza."""
+    """Cifra lo que siga en claro. Devuelve qué archivos cambió. Que no pueda con uno no le quita el turno al otro."""
     directory = directory or config.state_dir()
     done: list[str] = []
     if not directory.is_dir():
         return done
     try:
         with config.owner_lock(directory):      # el servicio guarda aquí las claves cuando rotan
-            path = directory / config.SDK_TOKEN_FILE
-            text = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
-            if config._SDK_TOKEN.fullmatch(text):
-                sealed = token_text(text)
-                if sealed.startswith(PREFIX) and unprotect(sealed[len(PREFIX):].strip()) == text:
-                    partial = path.with_name(path.name + ".new")
-                    partial.write_text(sealed, encoding="utf-8")
-                    os.replace(partial, path)
-                    done.append(path.name)
-            path = directory / config.PAIRING_FILE
-            saved = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-            if isinstance(saved, dict) and FIELD not in saved and unprotect(protect(json.dumps(saved))):
-                config.save_json(config.PAIRING_FILE, saved, directory)
-                done.append(path.name)
-    except (OSError, ValueError) as exc:
+            for name, work in ((config.SDK_TOKEN_FILE, _seal_token), (config.PAIRING_FILE, _seal_pairing)):
+                try:
+                    if work(config, directory):
+                        done.append(name)
+                except FileNotFoundError:
+                    pass
+                except (OSError, ValueError) as exc:
+                    log.warning("credentials: could not encrypt %s: %s", name, type(exc).__name__)
+    except OSError as exc:
         log.warning("credentials: could not encrypt what was saved: %s", type(exc).__name__)
     if done:
         log.info("credentials: now encrypted with Windows: %s", ", ".join(done))

@@ -79,6 +79,7 @@ public static class Diagnosis
         "data" => Loc.T("Carpeta de datos"),
         "bluetooth" => Loc.T("Bluetooth"),
         "sharing" => Loc.T("Bluetooth en la red local"),
+        "linux_copy" => Loc.T("Copia de las claves en el Linux"),
         "virtual" => Loc.T("Virtualización de Windows"),
         "tools" => Loc.T("Herramientas para vincular"),
         "webview" => Loc.T("Navegador del chat"),
@@ -135,9 +136,12 @@ public static class Diagnosis
 
             ("credentials", "encrypted") => (Loc.T("Las claves se guardan cifradas con Windows."), "", ""),
             ("credentials", "plain") => (
-                Loc.T("Hay claves guardadas sin cifrar: Windows no pudo cifrarlas."), Loc.T("Reinicia el PC: la app lo vuelve a intentar cada vez que arranca."), ""),
+                Loc.T("Hay claves guardadas sin cifrar: Windows no pudo cifrarlas."), Loc.T("La app lo sigue intentando sola. Si dentro de un rato sigue igual, reinicia el PC."), ""),
+            ("credentials", "unreadable") => (
+                Loc.T("Windows no deja leer ahora mismo un archivo de claves, así que no se sabe si está cifrado."),
+                Loc.T("Suele ser el antivirus o una copia de seguridad que lo tiene cogido. La app lo sigue intentando sola: vuelve a comprobarlo en un momento."), ""),
             ("credentials", "waiting") => (
-                Loc.T("Windows no pudo cifrar las claves renovadas de la vinculación, así que de momento solo están en la memoria."),
+                Loc.T("Windows no dejó guardar cifradas las claves renovadas de la vinculación, así que de momento solo están en la memoria."),
                 Loc.T("La app lo reintenta sola. Si se cierra antes de conseguirlo, puede que haya que vincular este PC otra vez."), ""),
 
             ("paired", "paired") => (Loc.T("Este PC está vinculado con tu Muse."), "", ""),
@@ -225,6 +229,10 @@ public static class Diagnosis
             ("sharing", "shared") => (
                 Loc.T("El adaptador Bluetooth sigue compartido: el programa usbipd lo ofrece a los equipos de tu red local. Solo hace falta mientras se vincula."),
                 Loc.T("Deja de compartirlo; Windows te pedirá permiso de administrador. Si lo compartes a propósito para otra cosa, déjalo así."), "unshare_bt"),
+
+            ("linux_copy", "left") => (
+                Loc.T("No se pudo confirmar que se borró la copia de las claves que la vinculación dejó en su Linux."),
+                Loc.T("La app lo sigue intentando sola. Si no quieres esperar, quita ese Linux en Primeros pasos: la vinculación se conserva."), "setup"),
 
             ("virtual", "ready") => (Loc.T("Activada: el Linux integrado de Windows puede arrancar."), "", ""),
             ("virtual", "feature_off") => (Loc.T("A Windows le falta activar «Plataforma de máquina virtual», que su Linux integrado necesita."), Loc.T("El asistente de Primeros pasos la activa por ti; después hay que reiniciar el PC."), "setup"),

@@ -7,6 +7,7 @@ del SDK (``FakeVm``). Se ejecuta con ``python -m unittest discover -s engine/tes
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import base64
 import concurrent.futures
 import dataclasses
@@ -3666,6 +3667,107 @@ class EncryptionFailsTest(unittest.TestCase):
         self.assertEqual(secret_store.seal(config, self.state), [config.PAIRING_FILE])
         self.assertEqual(secret_store.state(config, self.state), secret_store.ENCRYPTED)
 
+    def in_use(self, *paths: Path):
+        """Un archivo que existe y no se deja leer, como cuando lo tiene cogido un antivirus."""
+        real = {name: getattr(Path, name) for name in ("read_bytes", "read_text")}
+
+        def guard(name):
+            def call(path, *args, **how):
+                if path in (paths or (self.path,)):
+                    raise PermissionError(13, "in use")
+                return real[name](path, *args, **how)
+            return call
+
+        stack = contextlib.ExitStack()
+        for name in real:
+            stack.enter_context(mock.patch.object(Path, name, guard(name)))
+        stack.enter_context(mock.patch.object(secret_store, "_WAIT_S", 0))
+        return stack
+
+    def test_a_file_in_use_is_not_a_missing_file(self) -> None:
+        self.assertIsNone(secret_store.read_pairing(config, self.state))
+        self.assertFalse(secret_store.has_pairing(config, self.state))
+        self.path.write_text(json.dumps(self.OLD), encoding="utf-8")
+        with self.in_use():
+            with self.assertRaises(PermissionError):
+                secret_store.read_pairing(config, self.state)
+            self.assertEqual(secret_store.take_in(config, self.state, None), secret_store.PENDING)
+            self.assertEqual(secret_store.state(config, self.state), secret_store.UNREADABLE)
+            self.assertTrue(secret_store.has_pairing(config, self.state))
+        self.assertEqual(secret_store.take_in(config, self.state, None), secret_store.DONE)
+        self.assertEqual(secret_store.state(config, self.state), secret_store.ENCRYPTED)
+
+    def test_a_moment_in_use_is_waited_for(self) -> None:
+        config.save_json(config.PAIRING_FILE, self.OLD, self.state)
+        real, misses = Path.read_bytes, [1, 2, 3]
+
+        def read(path):
+            if misses:
+                misses.pop()
+                raise PermissionError(13, "in use")
+            return real(path)
+
+        with mock.patch.object(Path, "read_bytes", read), mock.patch.object(secret_store, "_WAIT_S", 0):
+            self.assertEqual(secret_store.state(config, self.state), secret_store.ENCRYPTED)
+
+    def test_one_file_in_use_does_not_leave_the_other_plain(self) -> None:
+        token = self.state / config.SDK_TOKEN_FILE
+        token.write_text(self.TOKEN, encoding="utf-8")
+        self.path.write_text(json.dumps(self.OLD), encoding="utf-8")
+        with self.in_use(token):
+            self.assertEqual(secret_store.seal(config, self.state), [config.PAIRING_FILE])
+            self.assertEqual(secret_store.state(config, self.state), secret_store.UNREADABLE)
+        self.assertEqual(secret_store.seal(config, self.state), [config.SDK_TOKEN_FILE])
+
+    def test_at_start_it_keeps_trying_until_it_is_sure(self) -> None:
+        self.path.write_text(json.dumps(self.OLD), encoding="utf-8")
+        waits = []
+        with mock.patch.object(config, "state_dir", return_value=self.state):
+            held = self.in_use()
+            held.__enter__()
+
+            def sleep(seconds) -> None:
+                waits.append(seconds)
+                if len(waits) == 3:
+                    held.__exit__(None, None, None)
+
+            thread = secret_store.seal_until_sure(config, waits=(1, 2), sleep=sleep)
+            thread.join(20)
+            self.assertFalse(thread.is_alive())
+            self.assertIsNone(secret_store.seal_until_sure(config))
+        self.assertEqual(waits, [1, 2, 2])
+        self.assertNotIn("inventado", self.saved())
+
+    def test_the_service_keeps_its_keys_while_the_file_is_in_use(self) -> None:
+        config.save_json(config.PAIRING_FILE, self.OLD, self.state)
+        self.assertEqual(config.load_json(config.PAIRING_FILE, self.state), self.OLD)
+        with self.in_use():
+            self.assertEqual(config.load_json(config.PAIRING_FILE, self.state), self.OLD)
+        # Si entretanto lo cambió otro, no se inventa: se dice que no se pudo leer.
+        self.path.write_text(json.dumps({**self.NEW, "node_id": "otro"}), encoding="utf-8")
+        with self.in_use(), self.assertRaises(PermissionError):
+            config.load_json(config.PAIRING_FILE, self.state)
+
+    def test_renewed_keys_are_not_lost_if_the_file_cannot_be_replaced(self) -> None:
+        config.save_json(config.PAIRING_FILE, self.OLD, self.state)
+        with mock.patch.object(os, "replace", side_effect=PermissionError(13, "in use")), \
+                mock.patch.object(secret_store, "_WAIT_S", 0):
+            config.save_json(config.PAIRING_FILE, self.NEW, self.state)
+            self.assertEqual(config.load_json(config.PAIRING_FILE, self.state), self.NEW)
+            self.assertEqual(secret_store.state(config, self.state), secret_store.WAITING)
+        # Y volver a cifrar no pone encima las viejas.
+        secret_store.seal(config, self.state)
+        self.assertEqual(config.load_json(config.PAIRING_FILE, self.state), self.NEW)
+        self.assertEqual(secret_store.state(config, self.state), secret_store.ENCRYPTED)
+        self.assertNotIn("inventado", self.saved())
+
+    def test_sealing_old_plain_keys_never_undoes_a_renewal(self) -> None:
+        self.path.write_text(json.dumps(self.OLD), encoding="utf-8")
+        with self.broken:
+            config.save_json(config.PAIRING_FILE, self.NEW, self.state)
+        self.assertEqual(secret_store.seal(config, self.state), [config.PAIRING_FILE])
+        self.assertEqual(config.load_json(config.PAIRING_FILE, self.state), self.NEW)
+
 
 class ChatApprovalTest(unittest.TestCase):
     """El dueño responde a un permiso desde el chat, y solo él."""
@@ -4091,6 +4193,8 @@ class FakePairTools:
         self.winget = True
         self.radio = {"instance": self.INSTANCE, "name": "Realtek Bluetooth Adapter", "status": "OK"}
         self.shared = True
+        self.registry = True              # ¿deja Windows leer qué Linux hay?
+        self.wsl_answers = True           # ¿responde WSL, o tarda demasiado?
         self.lent = False
         self.back = "OK"                  # cómo vuelve el adaptador a Windows
         self.decline = False
@@ -4120,7 +4224,12 @@ class FakePairTools:
         return dict(self.vm)
 
     def distro_id(self, name):
-        return "simulated-guid" if name in self.distros else None
+        return "simulated-guid" if name in self.distros and self.registry else None
+
+    def registered(self):
+        if not self.registry:
+            return None
+        return {"simulated-guid" if name.startswith(pair_assistant.DISTRO) else f"guid-{name}": name for name in self.distros}
 
     def wsl_installed(self) -> bool:
         return self.wsl is not None
@@ -4152,6 +4261,8 @@ class FakePairTools:
     def run(self, argv, timeout_s=60):
         line = " ".join(argv)
         self.calls.append(line)
+        if argv[0] == "wsl.exe" and not self.wsl_answers:
+            return -1, "TimeoutExpired"
         if "pkill" in argv and self.linux_breaks:
             raise subprocess.TimeoutExpired(argv, timeout_s)
         if "rm" in argv and self.linux_breaks == "rm" and self.paired:
@@ -4345,6 +4456,7 @@ class PairAssistantTest(unittest.TestCase):
         self.assertIsNone(state["problem"])
         self.assertTrue(state["paired"])
         self.assertTrue(state["just_paired"])
+        self.assertFalse(any(seen["copy_left"] for seen in self.seen))      # vinculando bien, no hay nada que avisar
         self.assertEqual(state["phone_name"], "MuseGadget-1A2B3C")
         self.assertEqual(state["bluetooth"], "ok")
         self.assertEqual(self.steps(state)["pair"], "done")
@@ -4518,6 +4630,206 @@ class PairAssistantTest(unittest.TestCase):
         self.assertTrue(self.assistant.recover())
         self.assistant.wait(20)
         self.assertFalse(copy.exists())
+
+    def leave_a_copy(self) -> Path:
+        """Como tras una vinculación cuya limpieza falló, con la app abierta otra vez."""
+        copy = self.folder / pair_assistant.COPY
+        copy.touch()
+        self.assistant = self.make()
+        return copy
+
+    def recover(self) -> dict:
+        self.assertTrue(self.assistant.recover())
+        self.assistant.wait(20)
+        return self.assistant.snapshot()
+
+    def test_not_being_able_to_ask_about_the_linux_does_not_drop_the_warning(self) -> None:
+        cases = {"wsl does not answer": {"wsl_answers": False}, "windows does not say": {"registry": False},
+                 "neither": {"wsl_answers": False, "registry": False}, "wsl uninstalled": {"wsl": None}}
+        for name, trouble in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                copy, usual = self.leave_a_copy(), {key: getattr(self.tools, key) for key in trouble}
+                vars(self.tools).update(trouble)
+                clean, during = self.assistant._clean_linux, []
+
+                def watched(clean=clean, during=during) -> None:
+                    during.append(self.assistant.snapshot())
+                    clean()
+
+                self.assistant._clean_linux = watched
+                state = self.recover()
+                self.assertTrue(copy.exists())
+                self.assertEqual((state["copy_left"], state["problem"]["code"]), (True, "cleanup_failed"))
+                self.assertEqual([(seen["busy"], seen["copy_left"]) for seen in during], [(True, True)])      # también mientras lo intenta
+                self.assertIsNotNone(self.assistant._copy_timer)        # y se intenta otra vez sin que nadie lo pida
+                vars(self.tools).update(usual)
+                self.assistant._copy_again()
+                self.assistant.wait(20)
+                state = self.assistant.snapshot()
+                self.assertEqual((copy.exists(), state["copy_left"], state["problem"]), (False, False, None))
+                self.assertTrue(self.called("rm -rf " + pair_assistant.LINUX_STATE))
+                self.assertIsNone(self.assistant._copy_timer)
+
+    def test_only_a_linux_that_is_surely_gone_takes_the_warning_with_it(self) -> None:
+        for name, record, listed, gone in (
+                ("removed", None, {"guid-u": "Ubuntu-24.04"}, True), ("none at all", None, {}, True),
+                ("made again", None, {"other-guid": pair_assistant.DISTRO}, True),
+                ("unreadable name", None, {"simulated-guid": None}, False),
+                ("no record, one like it", "broken", {"x": pair_assistant.DISTRO + "-0a1b2c3d"}, False),
+                ("no record, one unreadable", "broken", {"x": None}, False),
+                ("no record, only others", "broken", {"x": "Ubuntu-24.04"}, True)):
+            with self.subTest(name):
+                self.setUp()
+                owner = self.folder / pair_assistant.OWNER
+                copy = self.leave_a_copy()
+                if record is not None:
+                    owner.write_text(record, encoding="utf-8")
+                self.tools.registered = lambda listed=listed: listed
+                self.assertEqual(self.assistant._linux_gone(), gone)
+                self.recover()
+                if gone:
+                    self.assertFalse(copy.exists())
+                    self.assertEqual(self.called("--exec"), [])         # no se arranca ningún Linux para esto
+
+    def test_a_retry_neither_hides_another_notice_nor_runs_over_a_lent_bluetooth(self) -> None:
+        copy = self.leave_a_copy()
+        self.tools.registry = False
+        self.assistant._problem = {"code": "window_closed", "detail": "", "step": "pair"}
+        self.assistant._copy_again()
+        self.assistant.wait(20)
+        self.assertEqual(self.assistant.snapshot()["problem"]["code"], "window_closed")
+        self.tools.registry = True
+        (self.folder / pair_assistant.MARKER).write_text(json.dumps(
+            {"busid": "1-14", "instance": FakePairTools.INSTANCE, "name": "A"}), encoding="utf-8")
+        self.tools.calls.clear()
+        self.assistant._copy_again()
+        self.assistant.wait(20)
+        self.assertTrue(copy.exists())
+        self.assertEqual((self.called("rm -rf"), self.called("detach")), ([], []))
+        self.assistant.cancel(closing=True)
+        self.assistant._copy_later()
+        self.assertIsNone(self.assistant._copy_timer)
+
+    def test_windows_tells_which_linux_there_are_or_that_it_could_not_be_asked(self) -> None:
+        import winreg
+        tools = pair_assistant.Tools()
+        self.assertIsInstance(tools.registered(), dict)
+        with mock.patch.object(winreg, "OpenKey", side_effect=PermissionError(5, "no")):
+            self.assertIsNone(tools.registered())
+            self.assertIsNone(tools.distro_id(pair_assistant.DISTRO))
+        with mock.patch.object(winreg, "OpenKey", side_effect=FileNotFoundError(2, "no")):
+            self.assertEqual(tools.registered(), {})
+
+    def test_removing_a_linux_that_is_already_gone_only_clears_the_warning(self) -> None:
+        copy = self.leave_a_copy()
+        self.tools.distros.remove(pair_assistant.DISTRO)
+        self.assistant.remove_linux()
+        self.assistant.wait(20)
+        self.assertFalse(copy.exists())
+        self.assertIsNone(self.assistant.snapshot()["problem"])
+        self.assertEqual(self.called("--unregister"), [])
+
+    def test_a_linux_that_did_not_answer_is_not_downloaded_again(self) -> None:
+        real, misses = self.tools.run, [1]
+
+        def run(argv, timeout_s=60):
+            if argv[:2] == ["wsl.exe", "--list"] and "--running" not in argv and misses:
+                misses.pop()
+                return -1, "TimeoutExpired"
+            return real(argv, timeout_s)
+
+        self.tools.run = run
+        state = self.go()
+        self.assertIsNone(state["problem"])
+        self.assertTrue(state["ready"])
+        self.assertEqual(self.called("wsl.exe --install"), [])
+        self.assertEqual(self.assistant.distro, pair_assistant.DISTRO)
+        self.tools.registry = False         # está, y Windows no deja ver si es el de la app
+        self.assertEqual(self.go()["problem"]["code"], "linux_unreadable")
+        self.assertEqual(self.called("wsl.exe --install"), [])
+
+    def test_usbipd_not_answering_is_not_taken_for_not_shared(self) -> None:
+        self.tools.shared = False
+        self.tools.decline_unbind = True
+        self.go(lend=True)
+        note, real = self.folder / pair_assistant.SHARED, self.tools.run
+        self.assertTrue(note.exists())
+        self.tools.run = lambda argv, timeout_s=60: (-1, "TimeoutExpired") if "state" in argv else real(argv, timeout_s)
+        self.tools.calls.clear()
+        self.assistant.stop_sharing()
+        self.assistant.wait(20)
+        self.assertEqual(self.assistant.snapshot()["problem"]["code"], "unshare_failed")
+        self.assertTrue(note.exists())
+
+    def locked(self, path: Path, held: list, writes: bool = False):
+        """Otro programa tiene cogido ``path`` mientras ``held`` no esté vacío: no se deja leer ni cambiar."""
+        read_bytes, read_text, replace, unlink = Path.read_bytes, Path.read_text, os.replace, Path.unlink
+
+        def guard(work, target, reading):
+            def call(*args, **how):
+                if held and Path(target(args)) == path and (reading is False or not writes):
+                    raise PermissionError(13, "in use")
+                return work(*args, **how)
+            return call
+
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(Path, "read_bytes", guard(read_bytes, lambda args: args[0], True)))
+        stack.enter_context(mock.patch.object(Path, "read_text", guard(read_text, lambda args: args[0], True)))
+        stack.enter_context(mock.patch.object(Path, "unlink", guard(unlink, lambda args: args[0], False)))
+        stack.enter_context(mock.patch.object(os, "replace", guard(replace, lambda args: args[1], False)))
+        stack.enter_context(mock.patch.object(secret_store, "_WAIT_S", 0))
+        return stack
+
+    def test_keys_that_cannot_be_read_yet_are_not_given_for_encrypted(self) -> None:
+        keys = {"access_token": "inventado-a", "refresh_token": "inventado-r"}
+        for writes in (False, True):            # no se deja leer / se deja leer, pero no cambiar
+            for frees in ("soon", "later"):
+                with self.subTest(writes=writes, frees=frees):
+                    self.setUp()
+                    self.tools.shared = False
+                    state_dir, held, waiting = self.folder / "state", [], []
+                    state_dir.mkdir(parents=True)
+                    path = state_dir / config.PAIRING_FILE
+                    self.assistant.paired = lambda: secret_store.has_pairing(config, state_dir)
+
+                    def leaves() -> None:
+                        path.write_text(json.dumps(keys), encoding="utf-8")
+                        held.append(1)
+
+                    self.tools.leaves = leaves
+                    if frees == "soon":
+                        self.tools.sleep = lambda seconds: held.clear()
+                    later = mock.patch.object(secret_store, "keep_trying", side_effect=waiting.append)
+                    with self.locked(path, held, writes), later:
+                        state = self.go(lend=True)
+                        # Pase lo que pase con el archivo, el Bluetooth vuelve y deja de compartirse.
+                        self.assertEqual((self.tools.lent, state["bluetooth"], state["shared"]), (False, "ok", False))
+                        if frees == "later":
+                            self.assertEqual((state["problem"]["code"], state["just_paired"], self.told),
+                                             ("keys_pending", False, 0))
+                            again, = waiting
+                            self.assertEqual(again(), secret_store.PENDING)
+                            held.clear()
+                            self.assertEqual(again(), secret_store.DONE)
+                        else:
+                            self.assertTrue(state["just_paired"])
+                            self.assertEqual(waiting, [])
+                    self.assertIsNone(self.assistant.snapshot()["problem"])
+                    self.assertEqual(self.told, 1)
+                    self.assertNotIn("inventado", path.read_text(encoding="utf-8"))
+                    self.assertEqual(config.load_json(config.PAIRING_FILE, state_dir), keys)
+
+    def test_it_does_not_pair_without_knowing_which_keys_there_were(self) -> None:
+        self.tools.shared = False
+        state_dir = self.folder / "state"
+        state_dir.mkdir(parents=True)
+        path = state_dir / config.PAIRING_FILE
+        path.write_text("{}", encoding="utf-8")
+        with self.locked(path, [1]):
+            state = self.go(lend=True, force=True)
+        self.assertEqual(state["problem"]["code"], "keys_unreadable")
+        self.assertEqual((self.called("ADMIN"), self.called("attach"), state["shared"]), ([], [], False))
 
     def test_the_keys_are_encrypted_before_the_bluetooth_goes_back(self) -> None:
         state_dir = self.folder / "state"
@@ -5997,6 +6309,7 @@ class DiagnosisTest(unittest.TestCase):
         self.assertEqual(self.found(credentials="encrypted")["credentials"], ("ok", "encrypted"))
         self.assertEqual(self.found(credentials="plain")["credentials"], ("warn", "plain"))
         self.assertEqual(self.found(credentials="waiting")["credentials"], ("warn", "waiting"))
+        self.assertEqual(self.found(credentials="unreadable")["credentials"], ("warn", "unreadable"))
         self.assertNotIn("credentials", self.found(credentials="none"))
 
     def test_a_healthy_pc_has_nothing_to_fix(self) -> None:
@@ -6047,6 +6360,8 @@ class DiagnosisTest(unittest.TestCase):
         self.assertNotIn("tools", self.found(pairing=None))
         # Compartido por USB/IP: hace falta para vincular y sobra después.
         self.assertEqual(self.found(pairing={"shared": True})["sharing"], ("warn", "shared"))
+        self.assertEqual(self.found(pairing={"copy_left": True})["linux_copy"], ("warn", "left"))
+        self.assertNotIn("linux_copy", self.found())
         self.assertEqual(self.found()["sharing"], ("ok", "private"))
         for other in ({"bluetooth": "lent", "shared": True}, {"busy": True, "shared": True}, {"adapter": "", "shared": True}):
             self.assertNotIn("sharing", self.found(pairing=other))

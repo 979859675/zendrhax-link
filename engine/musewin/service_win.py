@@ -664,7 +664,7 @@ def run(app: bool = False) -> int:
         print("El motor ya está en marcha en este equipo.", file=sys.stderr)
         return 1
     try:
-        secret_store.seal(config)       # lo que dejaran en claro las versiones anteriores
+        secret_store.seal_until_sure(config)        # lo que quedara en claro de antes
         sdk_token = config.sdk_token()
     except ValueError as exc:
         log.warning("running without an SDK token: %s", exc)
@@ -731,7 +731,7 @@ def run(app: bool = False) -> int:
         pairing = pair_assistant.Assistant(
             pair_assistant.Tools(executor.shell), config.state_dir().parent, config.state_dir(),
             has_token=lambda: first_setup.token_problem() is None,
-            paired=lambda: config.load_json(config.PAIRING_FILE) is not None,
+            paired=lambda: secret_store.has_pairing(config),
             on_change=link.send,
             on_log=lambda lines: link.send({"event": "pairing_log", "lines": lines}),
             on_paired=lambda: link.send(first_setup.state(identity)))
@@ -912,7 +912,7 @@ def run(app: bool = False) -> int:
             link.send({
                 "event": "hello", "version": __version__, "node_id": identity.node_id,
                 "ble_name": identity.ble_name, "shell": executor.shell,
-                "paired": config.load_json(config.PAIRING_FILE) is not None,
+                "paired": secret_store.has_pairing(config),
             })
             link.send(first_setup.state(identity))
             link.send({"event": "permissions", "permissions": permissions.as_dict()})

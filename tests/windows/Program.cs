@@ -96,6 +96,8 @@ var known = new (string Id, string[] Codes)[]
     ("bluetooth", ["working", "unknown", "busy", "lent", "broken", "unsure", "none"]),
     ("virtual", ["ready", "feature_off", "firmware_off", "not_running", "unavailable"]),
     ("sharing", ["private", "shared"]),
+    ("credentials", ["encrypted", "plain", "waiting", "unreadable"]),
+    ("linux_copy", ["left"]),
     ("tools", ["ready", "not_needed", "missing"]),
     ("webview", ["installed", "missing"]),
     ("update", ["current", "available"]),

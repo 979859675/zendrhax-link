@@ -207,7 +207,7 @@ def checks(facts: dict) -> list[dict]:
     found.append(_check("token", OK, "saved") if token is None
                  else _check("token", FAIL, "not_a_token" if token == "not_a_token" else "missing"))
     credentials = facts.get("credentials")
-    if credentials in ("plain", "waiting", "encrypted"):
+    if credentials in ("plain", "waiting", "unreadable", "encrypted"):
         found.append(_check("credentials", OK if credentials == "encrypted" else WARN, credentials))
     paired = bool(facts.get("paired"))
     if not paired:
@@ -279,6 +279,8 @@ def checks(facts: dict) -> list[dict]:
     if not pairing.get("busy") and bluetooth == "ok" and pairing.get("adapter"):
         # Vincular lo comparte por USB/IP; después ya no hace falta y usbipd escucha en la red local.
         found.append(_check("sharing", WARN, "shared") if pairing.get("shared") else _check("sharing", OK, "private"))
+    if pairing.get("copy_left"):
+        found.append(_check("linux_copy", WARN, "left"))
     steps = {str(step.get("id")): step.get("state") for step in pairing.get("steps") or [] if isinstance(step, dict)}
     missing = [name for name in ("wsl", "linux", "usbipd") if steps.get(name) != "done"]
     vm = pairing.get("vm")
@@ -316,8 +318,11 @@ class Diagnosis:
         self._busy = threading.Lock()
 
     def facts(self) -> dict:
-        saved = config.load_json(config.PAIRING_FILE)
         problem = None
+        try:
+            saved = config.load_json(config.PAIRING_FILE)
+        except OSError:
+            saved = {}          # está, pero ahora mismo no se deja leer: lo dice «credentials»
         if saved:
             try:
                 problem = config.pairing_problem(saved)
