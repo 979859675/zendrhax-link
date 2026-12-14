@@ -1108,7 +1108,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
   las fechas en el orden del idioma.
 - Ventana principal, con menú a la izquierda: **Muse** (muse.ai en WebView2,
   sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
-  pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones), **Permisos** (un interruptor
+  pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones; en páginas de 50, y lo que llega mientras miras una página antigua espera a que vuelvas a la primera), **Permisos** (un interruptor
   por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
   confirmación; "Actuar como administrador" y "Usar el ratón y el teclado" vienen apagados; también las terminales que Muse
   tiene abiertas y lo aceptado para siempre), **Proyectos** (las carpetas donde trabajas, para que Muse sepa dónde está cada cosa), **Vigilancia** (de qué se entera Muse sin que se lo digan: los

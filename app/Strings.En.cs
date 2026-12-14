@@ -265,7 +265,11 @@ internal static class Strings
         ["Falló"] = "Failed",
         ["No se ejecutó"] = "Not run",
         ["Quitar filtros"] = "Clear filters",
-        ["Mostrando {0} de {1}"] = "Showing {0} of {1}",
+        ["{0}–{1} de {2}"] = "{0}–{1} of {2}",
+        ["{0}–{1} de {2} que coinciden ({3} en total)"] = "{0}–{1} of {2} that match ({3} in all)",
+        ["Página {0} de {1}"] = "Page {0} of {1}",
+        ["← Más recientes"] = "← Newer",
+        ["Más antiguas →"] = "Older →",
         ["Nada coincide con esos filtros."] = "Nothing matches those filters.",
         ["¿Cerrar Zendrhax Link?"] = "Quit Zendrhax Link?",
         ["Muse dejará de poder usar este PC hasta que vuelvas a abrir la app, y las terminales que tenga abiertas se cerrarán."] =

@@ -155,6 +155,13 @@ foreach (var id in new[] { "look", "careful", "work", "free", "mine" })
 engine.Handle("""{"event":"profiles","current":"mine","saved":true,"profiles":[],"mine":{"system.run":"allow","system.admin":"ask","screen.capture":"ask","screen.input":"deny","file.read":"allow","file.write":"allow"}}""");
 Check(engine.Profile == "mine" && engine.Profiles.Count == 1 && engine.Profiles[0].Id == PermissionProfiles.Mine, "«Mi perfil» guardado se ofrece");
 
+// Actividad por páginas de 50.
+Check(Paging.Pages(0) == 1 && Paging.Pages(50) == 1 && Paging.Pages(51) == 2 && Paging.Pages(2000) == 40, "las páginas que hacen falta");
+Check(Paging.Range(0, 0) == (0, 0) && Paging.Range(0, 7) == (1, 7) && Paging.Range(0, 120) == (1, 50)
+    && Paging.Range(1, 120) == (51, 100) && Paging.Range(2, 120) == (101, 120), "qué acciones entran en cada página");
+Check(Paging.Clamp(-1, 120) == 0 && Paging.Clamp(9, 120) == 2 && Paging.Range(9, 120) == (101, 120) && Paging.Clamp(3, 0) == 0,
+    "una página que ya no existe (se filtró o se borró) se queda en la última");
+
 // El riesgo queda a la vista mientras Muse actúe sin que nadie lo vea antes.
 Check(PermissionProfiles.Risk(new Dictionary<string, string>()) is null, "de fábrica todo se pregunta: no hay aviso de riesgo");
 Check(PermissionProfiles.Risk(new Dictionary<string, string> { ["system.run"] = "ask", ["screen.input"] = "ask", ["file.write"] = "allow" }) is null,

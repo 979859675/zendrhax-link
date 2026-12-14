@@ -12,7 +12,10 @@ public sealed partial class ActivityView : UserControl
 {
     private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private EngineClient? _engine;
+    // Lo que coincide con el filtro, de lo más reciente a lo más antiguo, y la página que se enseña.
+    private List<ActivityEntry> _matching = [];
     private ObservableCollection<ActivityEntry> _shown = new();
+    private int _page;
 
     // El filtro en uso: las palabras buscadas, el tipo, el resultado y el tramo de fechas (hora local).
     private string[] _words = [];
@@ -262,9 +265,55 @@ public sealed partial class ActivityView : UserControl
             "day" when DayPicker.Date is { } day => (day.LocalDateTime.Date, day.LocalDateTime.Date.AddDays(1)),
             _ => ((DateTime?)null, (DateTime?)null),
         };
-        _shown = new ObservableCollection<ActivityEntry>(_engine.Activity.Where(Matches));
+        _matching = _engine.Activity.Where(Matches).ToList();
+        _page = 0;
+        ShowPage();
+    }
+
+    /// <summary>Pone en la lista la página actual y dice cuál es.</summary>
+    private void ShowPage()
+    {
+        _page = Paging.Clamp(_page, _matching.Count);
+        var (first, last) = Paging.Range(_page, _matching.Count);
+        _shown = new ObservableCollection<ActivityEntry>(first == 0 ? [] : _matching.GetRange(first - 1, last - first + 1));
         List.ItemsSource = _shown;
+        ShowPager();
+    }
+
+    private void ShowPager()
+    {
+        var pages = Paging.Pages(_matching.Count);
+        foreach (var (pager, text, newer, older) in new[] { (PagerTop, PageTextTop, NewerTop, OlderTop), (PagerBottom, PageTextBottom, NewerBottom, OlderBottom) })
+        {
+            pager.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
+            text.Text = Loc.T("Página {0} de {1}", _page + 1, pages);
+            newer.IsEnabled = _page > 0;
+            older.IsEnabled = _page < pages - 1;
+        }
         ShowCount();
+    }
+
+    private void OnNewer(object sender, RoutedEventArgs e) => Turn(-1);
+
+    private void OnOlder(object sender, RoutedEventArgs e) => Turn(1);
+
+    private void Turn(int by)
+    {
+        var target = Paging.Clamp(_page + by, _matching.Count);
+        if (target == _page)
+        {
+            return;
+        }
+        if (target == 0)
+        {
+            Refresh();      // recoge también lo que llegó mientras se miraba otra página
+        }
+        else
+        {
+            _page = target;
+            ShowPage();
+        }
+        Scroller.ChangeView(null, 0, null, true);       // la página nueva se empieza por arriba
     }
 
     private bool Matches(ActivityEntry entry)
@@ -292,9 +341,12 @@ public sealed partial class ActivityView : UserControl
         var total = _engine?.Activity.Count ?? 0;
         var filtering = Filtering;
         EmptyText.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
-        NoMatchText.Visibility = total > 0 && _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoMatchText.Visibility = total > 0 && _matching.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearButton.Visibility = filtering ? Visibility.Visible : Visibility.Collapsed;
-        CountText.Text = filtering ? Loc.T("Mostrando {0} de {1}", _shown.Count, total) : "";
+        var (first, last) = Paging.Range(_page, _matching.Count);
+        CountText.Text = _matching.Count == 0 ? ""
+            : filtering ? Loc.T("{0}–{1} de {2} que coinciden ({3} en total)", first, last, _matching.Count, total)
+            : Loc.T("{0}–{1} de {2}", first, last, _matching.Count);
     }
 
     private void OnActivityChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -302,16 +354,31 @@ public sealed partial class ActivityView : UserControl
         // Lo normal es una acción nueva arriba o una vieja que sale por abajo: no hace falta rehacer la lista.
         if (e.Action == NotifyCollectionChangedAction.Add && e.NewStartingIndex == 0 && e.NewItems is [ActivityEntry added])
         {
-            if (Matches(added))
+            // En la primera página lo nuevo aparece arriba. En las demás espera, para no mover lo que se
+            // está leyendo: entra al volver a la primera.
+            if (_page == 0 && Matches(added))
             {
+                _matching.Insert(0, added);
                 _shown.Insert(0, added);
+                if (_shown.Count > Paging.Size)
+                {
+                    _shown.RemoveAt(_shown.Count - 1);
+                }
             }
-            ShowCount();
+            ShowPager();
         }
         else if (e.Action == NotifyCollectionChangedAction.Remove && e.OldItems is [ActivityEntry removed])
         {
+            _matching.Remove(removed);
             _shown.Remove(removed);
-            ShowCount();
+            if (_shown.Count == 0 && _matching.Count > 0)
+            {
+                ShowPage();
+            }
+            else
+            {
+                ShowPager();
+            }
         }
         else
         {

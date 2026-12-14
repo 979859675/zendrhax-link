@@ -1262,6 +1262,27 @@ public sealed class EngineClient
     }
 }
 
+/// <summary>Actividad se enseña por páginas: las cuentas de qué entra en cada una.</summary>
+public static class Paging
+{
+    public const int Size = 50;
+
+    public static int Pages(int count) => Math.Max(1, (count + Size - 1) / Size);
+
+    public static int Clamp(int page, int count) => Math.Clamp(page, 0, Pages(count) - 1);
+
+    /// <summary>El primero y el último de la página, contando desde 1; (0, 0) si no hay nada.</summary>
+    public static (int First, int Last) Range(int page, int count)
+    {
+        if (count <= 0)
+        {
+            return (0, 0);
+        }
+        page = Clamp(page, count);
+        return (page * Size + 1, Math.Min(count, (page + 1) * Size));
+    }
+}
+
 internal static class ActivityHistory
 {
     // El primer arranque tras actualizar puede encontrarse con un registro antiguo enorme.

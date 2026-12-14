@@ -85,14 +85,6 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Text="Cada tipo de acción tiene su interruptor: apagada, preguntándote cada vez o sin preguntar."
                            TextWrapping="Wrap" />
-                <controls:PermissionCard x:Name="RunCard"
-                                         AskDescription="Recomendado. Verás el comando exacto y tú decides si se ejecuta."
-                                         AskHeader="Preguntarme antes de cada comando"
-                                         Command="system.run"
-                                         Description="Abrir programas, buscar y ordenar archivos, cambiar ajustes. Es lo que más cosas le deja hacer a Muse."
-                                         Glyph="&#xE756;"
-                                         Header="Ejecutar comandos" />
-
                 <controls:PermissionCard x:Name="BrakeCard"
                                          CanAsk="False"
                                          Command="system.brake"
@@ -106,6 +98,14 @@
                                          Description="Para lo que Windows solo deja hacer a un administrador, como instalar programas. Muse te preguntará cada vez y después Windows te pedirá confirmación."
                                          Glyph="&#xE7EF;"
                                          Header="Actuar como administrador" />
+
+                <controls:PermissionCard x:Name="RunCard"
+                                         AskDescription="Recomendado. Verás el comando exacto y tú decides si se ejecuta."
+                                         AskHeader="Preguntarme antes de cada comando"
+                                         Command="system.run"
+                                         Description="Abrir programas, buscar y ordenar archivos, cambiar ajustes. Es lo que más cosas le deja hacer a Muse."
+                                         Glyph="&#xE756;"
+                                         Header="Ejecutar comandos" />
 
                 <controls:PermissionCard x:Name="ScreenCard"
                                          AskDescription="Recomendado. Sabrás cada vez que Muse mira tu pantalla y qué va a ver."
