@@ -17,6 +17,8 @@ Cómo se decide:
   ejecuta en la carpeta y no se ve en su texto nada de fuera (``stays_inside``). En la duda vale el
   permiso general.
 - Si un proyecto está dentro de otro, manda el más interior que tenga un nivel puesto.
+- Lo que un nivel manda preguntar se pregunta siempre: los «permitir siempre» de antes no valen ahí
+  (``Verdict.asks``).
 - Nada de esto abre ``system.admin``, ni quita el freno (``brake``), ni la pausa, ni la protección de los
   archivos de la app (``own_files``).
 
@@ -64,6 +66,7 @@ class Verdict:
     mode: str
     project: str = ""       # el nombre del proyecto que cambió la decisión; vacío si vale el permiso general
     outside: bool = False   # se ejecuta en un proyecto «sin preguntar», pero toca (o puede tocar) algo de fuera
+    asks: bool = False      # el nivel del proyecto manda preguntarlo: ningún «permitir siempre» lo cubre
 
 
 def _stricter(one: str, other: str) -> str:
@@ -268,13 +271,13 @@ def judge(name: str, params: dict, general: str, items: list[dict], home: str) -
     if item is not None:
         wanted = LEVELS[item["access"]][kind]
         if _stricter(wanted, general) == wanted or (really_inside(path, item["path"]) and not too_wide(item["path"], home)):
-            verdict = Verdict(wanted, item["name"])
+            verdict = Verdict(wanted, item["name"], asks=wanted == ASK)
     if name in ("file.glob", "file.grep"):
         # Buscar desde más arriba: en los cerrados no se entra (``text_files.closed``); los demás cuentan.
         for inner in projects:
             wanted = LEVELS[inner["access"]][kind]
-            if (wanted == ASK and verdict.mode == ALLOW and inner is not item and own_files.within(inner["path"], Path(path))):
-                verdict = Verdict(ASK, inner["name"])
+            if (wanted == ASK and verdict.mode != DENY and inner is not item and own_files.within(inner["path"], Path(path))):
+                verdict = Verdict(ASK, inner["name"], asks=True)
     return verdict
 
 
@@ -293,9 +296,9 @@ def _judge_command(name: str, params: dict, general: str, projects: list[dict], 
         if item is None:
             continue
         wanted = LEVELS[item["access"]]["system.run"]
-        if wanted != verdict.mode and _stricter(wanted, verdict.mode) == wanted:
-            verdict = Verdict(wanted, item["name"])
-    return Verdict(verdict.mode, verdict.project, outside and not verdict.project)
+        if _stricter(wanted, verdict.mode) == wanted and (wanted != verdict.mode or wanted == ASK and not verdict.asks):
+            verdict = Verdict(wanted, item["name"], asks=wanted == ASK)
+    return Verdict(verdict.mode, verdict.project, outside and not verdict.project, verdict.asks)
 
 
 def closed_folders(items: list[dict]) -> tuple[str, ...]:

@@ -369,13 +369,16 @@ public sealed class Project
     /// <summary>Qué significa, y hasta dónde llega de verdad.</summary>
     public static string AccessMeaning(string level) => level switch
     {
-        "ask" => Loc.T("Muse te pregunta antes de leer, cambiar un archivo o ejecutar un comando en esta carpeta, aunque en el resto del PC no lo haga."),
-        "edit" => Loc.T("Muse lee y cambia los archivos de esta carpeta sin preguntar. Los comandos te los pregunta."),
-        "free" => Loc.T("Muse lee, cambia archivos y ejecuta comandos en esta carpeta sin que los veas antes. Si en un comando se ve algo de fuera, o no está claro, te pregunta. Un programa o un script del proyecto puede tocar otras cosas por dentro: eso la app no lo ve."),
-        "read" => Loc.T("Muse lee los archivos de esta carpeta sin preguntar, pero no los cambia ni ejecuta comandos en ella."),
+        "ask" => Loc.T("Muse te pregunta antes de leer, cambiar un archivo o ejecutar un comando en esta carpeta, aunque en el resto del PC no lo haga. Tampoco valen aquí las veces que elegiste «No volver a preguntarme»."),
+        "edit" => Loc.T("Muse lee y cambia los archivos de esta carpeta sin preguntar. Los comandos te los pregunta siempre, aunque antes eligieras «No volver a preguntarme».") + Above,
+        "free" => Loc.T("Muse lee, cambia archivos y ejecuta comandos en esta carpeta sin que los veas antes. Si en un comando se ve algo de fuera, o no está claro, te pregunta. Un programa o un script del proyecto puede tocar otras cosas por dentro: eso la app no lo ve.") + Above,
+        "read" => Loc.T("Muse lee los archivos de esta carpeta sin preguntar, pero no los cambia ni ejecuta comandos en ella.") + Above,
         "closed" => Loc.T("Muse no lee, no cambia y no ejecuta nada en esta carpeta. Si en el resto del PC dejas los comandos sin preguntar, un comando que esconda la ruta podría llegar a ella."),
         _ => Loc.T("Valen los interruptores de la página Permisos."),
     };
+
+    /// <summary>Los niveles que dejan hacer algo sin preguntar mandan también sobre un «No permitir» general.</summary>
+    private static string Above => "\n\n" + Loc.T("Esto vale por encima de la página Permisos: aunque allí lo tengas en «No permitir», aquí Muse podrá hacerlo. Pausar a Muse lo para todo igualmente.");
 
     public string AccessText => Loc.T("Permisos aquí: {0}", AccessName(Access));
 

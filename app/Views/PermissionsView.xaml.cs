@@ -35,10 +35,12 @@ public sealed partial class PermissionsView : UserControl
         engine.StatusChanged += ShowAvailability;
         engine.PauseChanged += ShowPause;
         engine.ProfilesChanged += ShowProfile;
+        engine.Projects.CollectionChanged += (_, _) => ShowProjects();
         ShowModes();
         ShowProfile();
         ShowPause();
         ShowRulesHint();
+        ShowProjects();
     }
 
     /// <summary>
@@ -67,6 +69,14 @@ public sealed partial class PermissionsView : UserControl
         RiskBar.Title = risk?.Title ?? "";
         RiskBar.Message = risk?.Message ?? "";
         RiskBar.IsOpen = risk is not null;
+    }
+
+    /// <summary>Quien apaga algo aquí tiene que saber en qué carpetas sigue valiendo otra cosa.</summary>
+    private void ShowProjects()
+    {
+        var own = _engine.Projects.Where(project => project.Access != "general").Select(project => project.Name).ToList();
+        ProjectsBar.Message = own.Count > 0 ? Loc.T("Estos proyectos tienen permisos propios, que valen por encima de lo que elijas aquí: {0}.", string.Join(", ", own)) : "";
+        ProjectsBar.IsOpen = own.Count > 0;
     }
 
     private bool BrakeOn => !_engine.Permissions.TryGetValue("system.brake", out var brake) || brake == "allow";

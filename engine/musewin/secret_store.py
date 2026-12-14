@@ -203,6 +203,43 @@ def install(config) -> None:
     config.sdk_token, config.load_json, config.save_json = sdk_token, load_json, save_json
 
 
+def take_in(config, directory: Path, before: bytes | None) -> bool:
+    """Las claves que acaba de traer la vinculación: cifradas, o borradas si no se pudo. Nunca lanza.
+
+    ``before`` es lo que había en el archivo antes de vincular (``read_pairing``): si sigue igual no hay
+    nada nuevo, y lo que ya tuviera el dueño no se borra. Devuelve ``False`` si hubo que borrar las nuevas.
+    """
+    path = directory / config.PAIRING_FILE
+    try:
+        seal(config, directory)
+        now = read_pairing(config, directory)
+        if now is None or now == before:
+            return True
+        try:
+            saved = json.loads(now)
+            if isinstance(saved, dict) and isinstance(saved.get(FIELD), str):
+                return True
+        except ValueError:
+            pass            # a medio copiar: tampoco sirve
+        log.warning("credentials: the new pairing could not be encrypted; it is deleted")
+    except Exception as exc:        # noqa: BLE001 - pase lo que pase, en claro no se quedan
+        log.warning("credentials: could not check the new pairing (%s)", type(exc).__name__)
+        if read_pairing(config, directory) in (None, before):
+            return True
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        log.error("credentials: the new pairing is not encrypted and could not be deleted: %s", type(exc).__name__)
+    return False
+
+
+def read_pairing(config, directory: Path) -> bytes | None:
+    try:
+        return (directory / config.PAIRING_FILE).read_bytes()
+    except OSError:
+        return None
+
+
 def seal(config, directory: Path | None = None) -> list[str]:
     """Cifra lo que siga en claro. Devuelve qué archivos cambió. Nunca lanza."""
     directory = directory or config.state_dir()

@@ -118,6 +118,16 @@
                             </InfoBar.ActionButton>
                         </InfoBar>
 
+                        <!-- Quedó una copia de las claves en el Linux: se reintenta al arrancar, y se puede quitar entero. -->
+                        <InfoBar x:Name="CleanupBar"
+                                 IsClosable="False"
+                                 IsOpen="False"
+                                 Severity="Warning">
+                            <InfoBar.ActionButton>
+                                <Button Click="OnRemoveLinux" Content="Quitar el Linux de vinculación" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
+
                         <!-- Ya vinculado -->
                         <StackPanel x:Name="PairDonePanel" Spacing="8">
                             <TextBlock x:Name="PairDoneText" TextWrapping="Wrap" />

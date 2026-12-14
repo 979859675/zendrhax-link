@@ -18,8 +18,7 @@ internal static class Strings
             "File tools keep copies up to 100 MiB per file for up to 14 days, with a total limit of 1 GiB. Changes are cancelled if the backup fails. Terminal commands are excluded.",
         ["No se confirmó el permiso. Reintenta antes de cerrar. Al reiniciar se usarán los últimos permisos guardados."] =
             "The permission was not confirmed. Retry before closing. Restarting will restore the last saved permissions.",
-        ["No se pudo borrar la copia temporal de los datos de vinculación en Linux. Revisa la distribución antes de continuar."] =
-            "Could not remove temporary pairing data in Linux. Check the distribution before continuing.",
+        ["No se pudo borrar la copia de las claves que la vinculación dejó en su Linux. Pulsa «Quitar el Linux de vinculación» para borrarla entera."] = "Could not delete the copy of the keys that pairing left in its Linux. Press “Remove the pairing Linux” to delete all of it.",
         ["No se pudo verificar el adaptador original. Comprueba la conexión y vuelve a intentarlo."] =
             "Could not verify the original adapter. Check the connection and try again.",
         ["No se pudo verificar que este Linux pertenezca a Zendrhax Link. Se ha conservado."] =
@@ -117,14 +116,14 @@ internal static class Strings
         ["Leer y cambiar archivos sin preguntar"] = "Read and change files without asking",
         ["Muse lee los archivos de esta carpeta sin preguntar, pero no los cambia ni ejecuta comandos en ella."] =
             "Muse reads the files in this folder without asking, but does not change them or run commands in it.",
-        ["Muse lee y cambia los archivos de esta carpeta sin preguntar. Los comandos te los pregunta."] =
-            "Muse reads and changes the files in this folder without asking. It asks you about commands.",
+        ["Muse lee y cambia los archivos de esta carpeta sin preguntar. Los comandos te los pregunta siempre, aunque antes eligieras «No volver a preguntarme»."] =
+            "Muse reads and changes the files in this folder without asking. It always asks you about commands, even if you chose “Don't ask me again” before.",
         ["Muse lee, cambia archivos y ejecuta comandos en esta carpeta sin que los veas antes. Si en un comando se ve algo de fuera, o no está claro, te pregunta. Un programa o un script del proyecto puede tocar otras cosas por dentro: eso la app no lo ve."] =
             "Muse reads, changes files and runs commands in this folder without you seeing them first. If a command shows something outside it, or it is not clear, you are asked. A program or script in the project can touch other things on the inside: the app does not see that.",
         ["Muse no lee, no cambia y no ejecuta nada en esta carpeta. Si en el resto del PC dejas los comandos sin preguntar, un comando que esconda la ruta podría llegar a ella."] =
             "Muse does not read, change or run anything in this folder. If commands run without asking on the rest of the PC, a command that hides the path could still reach it.",
-        ["Muse te pregunta antes de leer, cambiar un archivo o ejecutar un comando en esta carpeta, aunque en el resto del PC no lo haga."] =
-            "Muse asks you before reading, changing a file or running a command in this folder, even if it does not on the rest of the PC.",
+        ["Muse te pregunta antes de leer, cambiar un archivo o ejecutar un comando en esta carpeta, aunque en el resto del PC no lo haga. Tampoco valen aquí las veces que elegiste «No volver a preguntarme»."] =
+            "Muse asks you before reading, changing a file or running a command in this folder, even if it does not on the rest of the PC. The times you chose “Don't ask me again” do not count here either.",
         ["No entrar"] = "Keep out",
         ["No lo permites en ese proyecto"] = "You do not allow it in that project",
         ["No se pudo guardar el cambio. Si ibas a quitar preguntas, se siguen haciendo."] =
@@ -134,6 +133,9 @@ internal static class Strings
         ["Qué puede hacer Muse en esta carpeta"] = "What Muse can do in this folder",
         ["Solo leer"] = "Read only",
         ["Trabajar sin preguntar"] = "Work without asking",
+        ["Esto vale por encima de la página Permisos: aunque allí lo tengas en «No permitir», aquí Muse podrá hacerlo. Pausar a Muse lo para todo igualmente."] =
+            "This takes priority over the Permissions page: even if it is set to “Don't allow” there, Muse can do it here. Pausing Muse still stops everything.",
+        ["Estos proyectos tienen permisos propios, que valen por encima de lo que elijas aquí: {0}."] = "These projects have their own permissions, which take priority over what you choose here: {0}.",
         ["Valen los interruptores de la página Permisos."] = "The switches on the Permissions page apply.",
         ["Es en un proyecto tuyo en el que pediste que esto se pregunte"] =
             "It is in a project of yours where you chose to be asked about this",

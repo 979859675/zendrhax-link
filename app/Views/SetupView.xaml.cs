@@ -68,11 +68,11 @@ public sealed partial class SetupView : UserControl
         // Paso 2
         var pairing = _engine.Pairing;
         var done = _engine.Paired;
-        if (done && !pairing.Busy && pairing.Bluetooth == "ok" && pairing.Problem.Length == 0)
+        if (done && !pairing.Busy && pairing.Bluetooth == "ok" && pairing.Problem is "" or "cleanup_failed")
         {
             _again = false;     // vinculado y sin nada a medias: vuelve la vista de «listo»
         }
-        var assistant = pairing.Problem is "linux_identity" or "cleanup_failed" || !done || _again || pairing.Busy || pairing.Bluetooth != "ok";
+        var assistant = pairing.Problem is "linux_identity" || !done || _again || pairing.Busy || pairing.Bluetooth != "ok";
         Badge(PairBadge, PairBadgeText, "2", done);
         PairDonePanel.Visibility = ShowIf(ready && !assistant);
         PairIdlePanel.Visibility = ShowIf(ready && assistant);
@@ -93,6 +93,8 @@ public sealed partial class SetupView : UserControl
         // También sin vincular: si el intento falló o se dejó a medias, sobra igual.
         Open(SharedBar, ready && pairing.Bluetooth == "ok"
                         && (unsharing || (!pairing.Busy && (pairing.Shared || _unshared))));
+        CleanupBar.Message = ProblemText(pairing);
+        Open(CleanupBar, ready && pairing.Problem == "cleanup_failed" && !pairing.Busy && pairing.Linux);
         PairDoneText.Text = _engine.State == LinkState.Connected
             ? Loc.T("Vinculado. {0}.", _engine.StatusText)
             : Loc.T("Este PC ya está vinculado con tu Muse.");
@@ -115,8 +117,8 @@ public sealed partial class SetupView : UserControl
             : "";
         Open(PhoneBar, phone);
 
-        var problem = _pairProblem.Length > 0 ? _pairProblem : pairing.Problem is "unshare_failed" or "unshare_declined" ? ""     // lo dice SharedBar
-            : (_asked || pairing.Problem is "linux_identity" or "cleanup_failed") ? ProblemText(pairing) : "";
+        var problem = _pairProblem.Length > 0 ? _pairProblem : pairing.Problem is "unshare_failed" or "unshare_declined" or "cleanup_failed" ? ""     // lo dicen sus barras
+            : (_asked || pairing.Problem == "linux_identity") ? ProblemText(pairing) : "";
         PairProblem.Message = problem;
         PairProblem.Severity = pairing.Problem is "declined" or "cancelled" or "restart_needed" || _pairProblem.Length > 0
             ? InfoBarSeverity.Informational
@@ -256,7 +258,7 @@ public sealed partial class SetupView : UserControl
         "admin_failed" => Loc.T("No se pudo hacer este paso como administrador. Vuelve a intentarlo; si se repite, mira «Detalles técnicos»."),
         "linux_missing" => Loc.T("Windows dijo que había instalado el Linux de vinculación, pero no aparece. Reinicia el PC, abre esta app y pulsa «Continuar». Si sigue igual, mira «Detalles técnicos»."),
         "linux_unreadable" => Loc.T("El Linux de vinculación se descargó, pero Windows no deja comprobar que es el de esta app. Reinicia el PC y pulsa «Continuar»: no se descargará otra vez. Si sigue igual, mira «Detalles técnicos»."),
-        "cleanup_failed" => Loc.T("No se pudo borrar la copia temporal de los datos de vinculación en Linux. Revisa la distribución antes de continuar."),
+        "cleanup_failed" => Loc.T("No se pudo borrar la copia de las claves que la vinculación dejó en su Linux. Pulsa «Quitar el Linux de vinculación» para borrarla entera."),
         "return_pending" => Loc.T("Primero hay que devolver el adaptador Bluetooth original."),
         "no_encryption" => Loc.T("Windows no puede cifrar las claves de la vinculación, y sin cifrar no se guardan. Reinicia el PC y vuelve a intentarlo."),
         "unshare_declined" => Loc.T("No aceptaste el aviso de administrador de Windows, así que el Bluetooth sigue compartido por la red local."),

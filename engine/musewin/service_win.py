@@ -759,11 +759,19 @@ def run(app: bool = False) -> int:
         cleaned = history.scrub()       # lo guardado por versiones que aún no ocultaban nada
         if cleaned:
             log.info("activity: %d saved line(s) had something that looked like a secret; hidden", cleaned)
+        approver = Approver(chat.ask if chat else ask_with_dialog, rules, permissions, grave=grave, scope=scope)
+
+        def forget(why: str) -> None:
+            """Los permisos de ahora son otros: lo aceptado a medias con los de antes se vuelve a preguntar."""
+            approver.forget()
+            if chat is not None:
+                chat.forget(why)
+
         service = WindowsService(
             identity=identity,
             executor=executor,
             sdk_token=sdk_token,
-            approver=Approver(chat.ask if chat else ask_with_dialog, rules, permissions, grave=grave, scope=scope),
+            approver=approver,
             chat_approvals=chat,
             activity=history,
             on_status=send,
@@ -794,8 +802,8 @@ def run(app: bool = False) -> int:
                     rules.remove(message.get("rule"))
                 elif message.get("op") == "set_permission":
                     saved = permissions.set(message.get("command"), message.get("mode"))
-                    if chat is not None:    # lo que esperaba un «sí» se pidió con otros permisos
-                        chat.forget("the owner changed a permission")
+                    # lo que esperaba un «sí» se pidió con otros permisos
+                    forget("the owner changed a permission")
                     link.send({"event": "permissions", "permissions": permissions.as_dict(),
                                "saved": saved, "request": message.get("request")})
                     link.send(presets.snapshot(permissions.as_dict()))
@@ -806,8 +814,7 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "set_profile":
                     chosen = presets.modes(message.get("profile"))
                     saved = chosen is not None and permissions.set_many(chosen)
-                    if chat is not None:
-                        chat.forget("the owner changed the permissions profile")
+                    forget("the owner changed the permissions profile")
                     if saved:
                         log.info("permissions: profile %s applied by the owner", message.get("profile"))
                     link.send({"event": "permissions", "permissions": permissions.as_dict(),
@@ -820,8 +827,8 @@ def run(app: bool = False) -> int:
                     saved = brake.set(message.get("paused") is True)
                     if brake.active:
                         cut = executor.interrupt()      # lo que estuviera a medias se corta ya
-                        if chat is not None:            # y ningún «sí» pendiente sobrevive a la pausa
-                            chat.forget("the owner paused Muse")
+                        # y ningún «sí» pendiente sobrevive a la pausa
+                        forget("the owner paused Muse")
                         link.deny_waiting()             # y nadie se queda esperando una respuesta
                         if cut:
                             log.info("pause: %d running command(s) cut off", cut)
@@ -877,19 +884,17 @@ def run(app: bool = False) -> int:
                     # Lo añade el dueño desde la app; Muse solo lee la lista.
                     problem = listed.add(message.get("path"), message.get("name"), message.get("note"),
                                          message.get("access"))
-                    if chat is not None:
-                        chat.forget("the owner changed the projects")
+                    forget("the owner changed the projects")
                     link.send({"event": "projects", "projects": listed.listing(), "problem": problem})
                 elif message.get("op") == "project_update":
                     problem = listed.update(message.get("id"), message.get("name"), message.get("note"),
                                             message.get("access"))
-                    if chat is not None:    # lo que esperaba un «sí» se pidió con otros permisos
-                        chat.forget("the owner changed the projects")
+                    # lo que esperaba un «sí» se pidió con otros permisos
+                    forget("the owner changed the projects")
                     link.send({"event": "projects", "projects": listed.listing(), "problem": problem})
                 elif message.get("op") == "project_remove":
                     listed.remove(message.get("id"))
-                    if chat is not None:
-                        chat.forget("the owner changed the projects")
+                    forget("the owner changed the projects")
                     link.send({"event": "projects", "projects": listed.listing()})
                 elif message.get("op") == "diagnose":
                     # Lo pide el dueño desde Diagnóstico. En un hilo: mirar la red y WSL tarda unos segundos.

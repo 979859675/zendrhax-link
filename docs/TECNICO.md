@@ -495,6 +495,15 @@ carpeta. Sin elegir nada, valen los permisos de siempre.
   variable, otro intérprete, `muse-session`, o un programa que actúa sobre el PC
   entero (`reg`, `winget`, `shutdown`...). En la duda vale el permiso general, y
   la ventana dice por qué se pregunta.
+- **Lo que un nivel manda preguntar se pregunta siempre,** aunque antes se
+  eligiera «No volver a preguntarme por esto mismo»: esas reglas no valen ahí, y
+  la ventana no ofrece guardar otra. Vale para «Preguntarme todo» y para los
+  comandos de «Leer y cambiar archivos sin preguntar». Hasta la 0.1.50 las reglas
+  de antes ganaban. Lo único que no se repite es seguir leyendo por partes un
+  archivo ya aceptado (10 minutos), y cambiar un permiso o un nivel lo corta.
+- **Lo que un nivel abre manda sobre la página Permisos,** también sobre un «No
+  permitir» general: es una elección del dueño para esa carpeta. Lo dicen el
+  cuadro del proyecto y un aviso en Permisos con los nombres de esos proyectos.
 - **Proyecto dentro de otro:** manda el más interior que tenga un nivel puesto.
 - **Lo que no cambia:** `system.admin` nunca se abre, y siguen el freno, la pausa
   y la protección de los archivos de la app.
@@ -1401,6 +1410,14 @@ el usuario pulsa el botón:
   Si no se puede comprobar el estado se conserva la marca para reintentar.
 - **Si no vuelve,** la app lo dice: prestado todavía (botón para devolverlo) o
   devuelto pero sin arrancar (apagar del todo; ver "Problemas conocidos").
+- **Las claves se cifran lo primero.** El Linux deja `pairing.json` en claro en la
+  carpeta de datos. En cuanto acaba se cifra, antes de devolver el Bluetooth y de
+  limpiar el Linux, y se repasa después por si llegó tarde: que eso falle ya no
+  las deja sin cifrar (hasta la 0.1.50, sí, hasta el siguiente arranque). Si
+  Windows no puede cifrarlas, se borran. Siguen en claro los segundos que tarda
+  el script del Linux en copiarlas y salir. La copia que hay dentro del Linux se
+  borra al acabar; si no se puede, queda apuntado (`linux-copy.pending`), se
+  reintenta en cada arranque y la app ofrece quitar ese Linux entero.
 - **Deja de compartirse.** `usbipd bind` no caduca: el servicio de usbipd
   ofrece el adaptador a la red local (puerto 3240, que su instalador abre en
   el cortafuegos) también tras reiniciar. Hasta la 0.1.47 la app no lo retiraba.

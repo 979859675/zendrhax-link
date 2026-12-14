@@ -2631,6 +2631,49 @@ class ProjectAccessTest(unittest.TestCase):
         self.assertIs(self.run_in("echo hola", str(self.root / "otro")), Decision.AUTO)
         self.assertIs(self.run_in(f"dir {self.secret}-viejo", str(self.root / "otro")), Decision.AUTO)   # otra carpeta
 
+    def test_what_a_project_asks_for_is_asked_even_if_it_was_allowed_for_good(self) -> None:
+        rules = Rules(self.root / "data" / "always-allow.json")
+        approver = Approver(self.approver._ask, rules, self.permissions, scope=self.approver._scope)
+        inside, root = os.path.join(self.web, "src", "x.js"), str(self.root)
+        wanted = {
+            "run": ("system.run", {"command": "npm test", "cwd": self.web}),
+            "from outside": ("system.run", {"command": f"type {inside}", "cwd": str(self.root / "otro")}),
+            "read": ("file.read", {"path": inside}), "text": ("file.text", {"path": inside}),
+            "search": ("file.grep", {"path": self.web, "pattern": "x"}), "from above": ("file.grep", {"path": root, "pattern": "x"}),
+        }
+        for name, params in wanted.values():
+            rules.add(approvals.rule_for(name, params))
+        for general in ("ask", "allow"):
+            for kind in ("system.run", "file.read"):
+                self.permissions.set(kind, general)
+            self.level("general")
+            for label, (name, params) in wanted.items():
+                self.assertTrue(approver.check(name, params).allowed, label)
+            self.level("ask")
+            for label, (name, params) in wanted.items():
+                asked = len(self.asked)
+                self.assertIs(approver.check(name, params), Decision.DENY, label)
+                self.assertEqual(len(self.asked), asked + 1, label)         # preguntó de verdad
+                self.assertIsNone(self.asked[-1].rule, label)               # y no ofrece «no volver a preguntarme»
+                self.assertIn(approvals._ASK_HERE_HINT, self.asked[-1].hints, label)
+            self.level("edit")
+            self.assertIs(approver.check(*wanted["run"]), Decision.DENY)    # ahí los comandos se preguntan
+            self.assertTrue(approver.check(*wanted["read"]).allowed)
+        # Fuera del proyecto, lo permitido para siempre sigue valiendo.
+        away = {"command": "npm test", "cwd": str(self.root / "otro")}
+        self.permissions.set("system.run", "ask")
+        rules.add(approvals.rule_for("system.run", away))
+        self.assertIs(approver.check("system.run", away), Decision.RULE)
+
+    def test_changing_a_level_forgets_what_was_half_read(self) -> None:
+        answers = [Decision.ALLOW]
+        approver = Approver(lambda request: answers.pop() if answers else Decision.DENY, None, self.permissions)
+        path = {"path": os.path.join(self.web, "grande.bin")}
+        self.assertTrue(approver.check("file.read", path).allowed)
+        self.assertTrue(approver.check("file.read", {**path, "offset": 5}).allowed)
+        approver.forget()
+        self.assertFalse(approver.check("file.read", {**path, "offset": 9}).allowed)
+
     def test_working_without_asking_stops_at_the_edge_of_the_folder(self) -> None:
         self.level("free")
         for command in ("npm run build -- --mode=dev", "git add -A; git commit -m 'arregla a/b'", "git log main..dev",
@@ -3790,7 +3833,8 @@ class ChatApprovalTest(unittest.TestCase):
         source = Path(service_win.__file__).read_text(encoding="utf-8")
         for why in ("the owner changed a permission", "the owner changed the permissions profile",
                     "the owner paused Muse"):
-            self.assertIn(f'chat.forget("{why}")', source)
+            self.assertIn(f' forget("{why}")', source)
+        self.assertRegex(source, r'def forget\(why: str\)[^@]{0,200}approver\.forget\(\)\s+if chat is not None:\s+chat\.forget\(why\)')
 
     def test_if_the_owner_writes_something_else_a_later_yes_is_not_for_this(self) -> None:
         self.chat.ask(self.request)
@@ -4056,6 +4100,8 @@ class FakePairTools:
         self.setup_code = 0
         self.outcome = "paired"
         self.paired = False
+        self.leaves = None                # lo que el Linux hace en la carpeta de estado al vincular
+        self.linux_breaks = False         # limpiar el Linux revienta, ya vinculado
         self.cancel_at_pair = None        # el asistente, si el dueño cancela con el móvil delante
         self.awake = False                # el Linux de vinculación, en marcha
         self.boots = True                 # ¿arranca? (no, si Windows aún debe reiniciar)
@@ -4106,6 +4152,10 @@ class FakePairTools:
     def run(self, argv, timeout_s=60):
         line = " ".join(argv)
         self.calls.append(line)
+        if "pkill" in argv and self.linux_breaks:
+            raise subprocess.TimeoutExpired(argv, timeout_s)
+        if "rm" in argv and self.linux_breaks == "rm" and self.paired:
+            return 1, ""
         if argv[:2] == ["wsl.exe", "--list"] and "--running" in argv:
             return 0, pair_assistant.DISTRO if self.awake else "There are no running distributions."
         if argv[:2] == ["wsl.exe", "--terminate"]:
@@ -4163,6 +4213,8 @@ class FakePairTools:
                 self.cancel_at_pair.cancel()
             if stop.is_set():
                 raise pair_assistant.Stopped()
+            if self.leaves is not None:
+                self.leaves()
             on_line(f"Resultado: {self.outcome}")
             self.paired = self.outcome == "paired"
             return 0 if self.paired else 1
@@ -4416,10 +4468,88 @@ class PairAssistantTest(unittest.TestCase):
         self.assertEqual(state["problem"]["code"], "no_encryption")
         self.assertEqual((self.called("ADMIN"), self.called("attach"), state["shared"]), ([], [], False))
 
+    def test_the_new_keys_are_encrypted_even_if_cleaning_up_fails(self) -> None:
+        keys = {"access_token": "inventado-a", "refresh_token": "inventado-r"}
+        for breaks in ("rm", "pkill"):
+            for encrypts in (True, False):
+                with self.subTest(breaks=breaks, encrypts=encrypts):
+                    self.setUp()
+                    self.tools.shared, self.tools.linux_breaks = False, breaks if breaks == "rm" else True
+                    state_dir = self.folder / "state"
+                    state_dir.mkdir(parents=True)
+                    path = state_dir / config.PAIRING_FILE
+                    self.tools.leaves = lambda: path.write_text(json.dumps(keys), encoding="utf-8")
+                    broken = mock.patch.object(secret_store, "protect", side_effect=secret_store.protect if encrypts
+                                               else OSError(5, "no"))
+                    with mock.patch.object(secret_store, "works", return_value=True), broken:
+                        state = self.go(lend=True)
+                    expected = "cleanup_failed" if breaks == "rm" else None if encrypts else "no_encryption"
+                    self.assertEqual((state["problem"] or {}).get("code"), expected)
+                    self.assertTrue(self.called("rm -rf"))          # la copia del Linux se borra igual
+                    self.assertEqual((state["just_paired"], self.told), (encrypts, int(encrypts)))
+                    self.assertFalse(self.tools.lent)
+                    self.assertFalse(state["shared"])
+                    if encrypts:
+                        self.assertNotIn("inventado", path.read_text(encoding="utf-8"))
+                        self.assertEqual(config.load_json(config.PAIRING_FILE, state_dir), keys)
+                    else:
+                        self.assertFalse(path.exists())
+
+    def test_a_copy_left_in_the_linux_is_deleted_on_the_next_start(self) -> None:
+        copy = self.folder / pair_assistant.COPY
+        self.tools.linux_breaks = "rm"
+        self.assertEqual(self.go(lend=True)["problem"]["code"], "cleanup_failed")
+        self.assertTrue(copy.exists())
+        self.assistant = self.make()            # la app reinicia el motor tras vincular
+        self.assertTrue(self.assistant.recover())
+        self.assistant.wait(20)
+        self.assertEqual(self.assistant.snapshot()["problem"]["code"], "cleanup_failed")       # sigue sin poder: lo dice
+        self.tools.linux_breaks = False
+        self.assistant = self.make()
+        self.assertTrue(self.assistant.recover())
+        self.assistant.wait(20)
+        self.assertIsNone(self.assistant.snapshot()["problem"])
+        self.assertFalse(copy.exists())
+        self.assertFalse(self.tools.awake)
+        self.assertFalse(self.make().recover())
+        copy.touch()
+        self.tools.distros.remove(pair_assistant.DISTRO)        # el dueño quitó el Linux: no hay nada que borrar
+        self.assistant = self.make()
+        self.assertTrue(self.assistant.recover())
+        self.assistant.wait(20)
+        self.assertFalse(copy.exists())
+
+    def test_the_keys_are_encrypted_before_the_bluetooth_goes_back(self) -> None:
+        state_dir = self.folder / "state"
+        state_dir.mkdir(parents=True)
+        path, seen = state_dir / config.PAIRING_FILE, []
+        self.tools.leaves = lambda: path.write_text('{"access_token": "inventado"}', encoding="utf-8")
+        real = self.tools.run
+
+        def run(argv, timeout_s=60):
+            if "detach" in argv or "pkill" in argv:
+                seen.append("inventado" in path.read_text(encoding="utf-8"))
+            return real(argv, timeout_s)
+
+        self.tools.run = run
+        self.assertTrue(self.go(lend=True)["just_paired"])
+        self.assertEqual(seen, [False, False])
+
+    def test_a_failed_new_pairing_does_not_touch_the_one_there_was(self) -> None:
+        state_dir = self.folder / "state"
+        state_dir.mkdir(parents=True)
+        path = state_dir / config.PAIRING_FILE
+        path.write_text('{"access_token": "inventado"}', encoding="utf-8")
+        self.tools.outcome = "window_closed"
+        with mock.patch.object(secret_store, "works", return_value=True), \
+                mock.patch.object(secret_store, "protect", side_effect=OSError(5, "no")):
+            self.assertEqual(self.go(lend=True, force=True)["problem"]["code"], "window_closed")
+        self.assertTrue(path.exists())
+
     def test_keys_that_cannot_be_encrypted_at_the_end_are_not_kept(self) -> None:
         state_dir = self.folder / "state"
         state_dir.mkdir(parents=True)
-        (state_dir / config.PAIRING_FILE).write_text('{"access_token": "inventado"}', encoding="utf-8")
+        self.tools.leaves = lambda: (state_dir / config.PAIRING_FILE).write_text('{"access_token": "inventado"}', encoding="utf-8")
         with mock.patch.object(secret_store, "works", return_value=True), \
                 mock.patch.object(secret_store, "protect", side_effect=OSError(5, "no")):
             state = self.go(lend=True)

@@ -454,7 +454,6 @@ class Approver:
         if name == "device.guide":      # la guía del dispositivo: texto fijo, sin datos del usuario
             return Decision.AUTO
         mode = self._permissions.mode(name) if self._permissions is not None else modes.default_mode(name)
-        general = mode
         verdict = self._scope(name, params, mode) if self._scope is not None else project_access.Verdict(mode)
         mode = verdict.mode
         if mode == modes.DENY:
@@ -472,18 +471,19 @@ class Approver:
             offset = 0
         if key is not None and offset > 0 and self._continues(key):
             return Decision.ALLOW
-        asked_always = guarded or grave is not None      # ningún «permitir siempre» lo cubre
+        # Ningún «permitir siempre» lo cubre, tampoco uno de antes de que el proyecto pidiera preguntar.
+        asked_always = guarded or grave is not None or verdict.asks
         rule = rule_for(name, params) if self._rules is not None and not asked_always else None
         if rule is not None and self._rules.allows(rule):
             return Decision.RULE
         title, detail = describe(name, params)
-        shown = presentation(name, params)
+        shown = {"hints": (), **presentation(name, params)}
         sees = self._permissions.mode("screen.capture") if self._permissions is not None else modes.ASK
         if name == "screen.input" and sees != modes.DENY:
             shown["hints"] = (*shown["hints"], _INPUT_READ_HINT)
         if verdict.outside:
             shown["hints"] = (_OUTSIDE_HINT, *shown["hints"])
-        elif verdict.project and mode == modes.ASK and general == modes.ALLOW:
+        elif verdict.asks:
             shown["hints"] = (_ASK_HERE_HINT, *shown["hints"])
         if grave is not None:
             shown["hints"] = (_GRAVE_HINTS.get(grave, _GRAVE_HINTS[brake.DELETE]), *shown["hints"])
@@ -506,6 +506,11 @@ class Approver:
                 else:
                     self._continuations.pop(key, None)
         return decision
+
+    def forget(self) -> None:
+        """Los permisos cambiaron: seguir leyendo un archivo ya aceptado vuelve a preguntarse."""
+        with self._lock:
+            self._continuations.clear()
 
     def _continues(self, key: tuple[str, str]) -> bool:
         with self._lock:

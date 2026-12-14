@@ -87,7 +87,8 @@ es cuánto puede hacer sin que lo veas antes.
 - **Cada proyecto puede tener sus permisos:** trabajar sin preguntar en uno,
   solo leer en otro, no entrar en un tercero.
 - **Un borde verde rodea la pantalla** mientras Muse la mira o usa el ratón y
-  el teclado.
+  el teclado con las herramientas de la app. Un script o un programa que Muse
+  abra con un comando podría usar la pantalla sin encenderlo.
 - **Lo que la app no promete.** Ese freno lee el texto del comando: para
   errores, no un script que esconda lo que hace. La app protege sus propios
   ajustes y te avisa si cambian por fuera, pero no es una caja fuerte frente a

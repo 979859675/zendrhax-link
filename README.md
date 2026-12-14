@@ -85,7 +85,8 @@ first.
 - **Each project can have its own permissions:** work without asking in one,
   read only in another, keep out of a third.
 - **A green border surrounds the screen** while Muse looks at it or uses the
-  mouse and keyboard.
+  mouse and keyboard with the app's own tools. A script or program that Muse
+  starts with a command could use the screen without turning it on.
 - **What the app does not promise.** That brake reads the text of the command:
   it stops mistakes, not a script that hides what it does. The app protects
   its own settings and tells you if they change from outside, but it is not a

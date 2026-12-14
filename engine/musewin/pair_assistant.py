@@ -55,6 +55,8 @@ WINGET_ID = "dorssel.usbipd-win"
 STEPS = ("wsl", "linux", "usbipd", "share", "pair")
 OWNER = "wsl-managed.json"
 MARKER = "bluetooth-lent.json"
+# Dentro del Linux puede haber una copia de las claves: se borra al acabar y, si no se pudo, al arrancar.
+COPY = "linux-copy.pending"
 # usbipd comparte un dispositivo hasta que se le diga lo contrario, también tras reiniciar, y su servicio
 # escucha en la red local. Si el permiso lo dio esta app, lo retira al acabar de vincular.
 SHARED = "bluetooth-shared.json"
@@ -602,9 +604,9 @@ class Assistant:
         return self._begin_task(self._stop_sharing)
 
     def recover(self) -> bool:
-        """Al arrancar: si el motor murió con el Bluetooth prestado, lo devuelve."""
+        """Al arrancar: si el motor murió con el Bluetooth prestado, lo devuelve; y borra lo que quedara en el Linux."""
         if self._marker() is None:
-            return False
+            return (self.folder / COPY).exists() and self._begin_task(self._clean_linux)
         return self._begin_task(self._return_now)
 
     def cancel(self, closing: bool = False) -> None:
@@ -877,6 +879,7 @@ class Assistant:
             {"busid": adapter["busid"], "instance": adapter["instance"], "name": adapter["name"]}), encoding="utf-8")
         os.replace(pending, self.folder / MARKER)
         outcome, awake = "", None
+        before, kept = secret_store.read_pairing(config, self.state_dir), True
         try:
             self._stage, self._bluetooth = "lending", "lent"
             self._emit()
@@ -900,6 +903,7 @@ class Assistant:
             self._check_stop()
 
             self._clear_state()
+            (self.folder / COPY).touch()
 
             def on_line(line: str) -> None:
                 nonlocal outcome
@@ -924,17 +928,20 @@ class Assistant:
             self._just_paired = True
             log.info("pairing assistant: paired")
         finally:
-            self._stage = "returning"
-            self._emit()
-            self._finish_return(awake)
-        secret_store.seal(config, self.state_dir)       # el Linux las deja en claro
-        if secret_store.state(config, self.state_dir) in (secret_store.PLAIN, secret_store.WAITING):
-            # Windows cifraba hace unos minutos y ya no: en claro no se quedan.
-            config.delete_json(config.PAIRING_FILE, self.state_dir)
-            self._just_paired = False
+            # El Linux deja las claves en claro: lo primero es cifrarlas, antes de nada que pueda fallar o tardar.
+            kept = secret_store.take_in(config, self.state_dir, before)
+            try:
+                self._stage = "returning"
+                self._emit()
+                self._finish_return(awake)
+            finally:
+                # Y otra vez con el Linux ya parado: si se canceló, pudo dejarlas después.
+                kept = secret_store.take_in(config, self.state_dir, before) and kept
+                if self._just_paired and kept and self.on_paired is not None:
+                    self.on_paired()        # vinculado, aunque limpiar o devolver el Bluetooth fallara
+                self._just_paired = self._just_paired and kept
+        if not kept:        # Windows cifraba hace unos minutos y ya no
             raise Problem("no_encryption")
-        if self.on_paired is not None:
-            self.on_paired()
 
     def _token_for_linux(self) -> dict[str, str]:
         """El token guardado está cifrado para Windows: el Linux no puede leerlo y lo recibe así."""
@@ -1020,14 +1027,30 @@ class Assistant:
 
     def _clear_state(self) -> None:
         code, _ = self.tools.run(self._in_linux("rm", "-rf", LINUX_STATE), 60)
+        if code:        # ahí hay una copia de las claves: se intenta otra vez antes de darlo por perdido
+            self.tools.sleep(2)
+            code, _ = self.tools.run(self._in_linux("rm", "-rf", LINUX_STATE), 60)
         if code:
             raise Problem("cleanup_failed")
+        (self.folder / COPY).unlink(missing_ok=True)
+
+    def _clean_linux(self) -> None:
+        """Al arrancar: la copia de las claves que la última vez no se pudo borrar."""
+        if not self.look()["linux"]:
+            (self.folder / COPY).unlink(missing_ok=True)        # ya no está el Linux, ni la copia
+            return
+        try:
+            self._clear_state()
+            log.info("pairing assistant: the copy left in the Linux is now deleted")
+        finally:
+            self._rest_linux()
 
     def _finish_return(self, held=None) -> None:
         # Incluso si la limpieza falla, se intenta devolver el dispositivo original.
         try:
             if self._owned():
-                self.tools.run(self._in_linux("pkill", "-f", "pair_wsl.py"), 30)
+                with contextlib.suppress(OSError, subprocess.SubprocessError):      # parado o no, se borra su copia
+                    self.tools.run(self._in_linux("pkill", "-f", "pair_wsl.py"), 30)
                 self._clear_state()
             elif self._marker():
                 raise Problem("linux_identity")
@@ -1090,4 +1113,5 @@ class Assistant:
         self._say(out)
         if code:
             raise Problem("linux_failed")
+        (self.folder / COPY).unlink(missing_ok=True)
         self._owner.unlink(missing_ok=True)
