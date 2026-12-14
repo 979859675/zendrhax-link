@@ -711,7 +711,7 @@ qué falla y cómo se arregla, y ofrece el botón que lo arregla.
 | Internet y servidor de Muse | el motor | se llega; sin Internet; falla el DNS; algo corta la conexión; falla la conexión segura; reloj desajustado |
 | Conexión con Muse | el motor | conectado; conectando; reintentando; credenciales rechazadas; dispositivo quitado; no le deja ahora |
 | Pausa, permisos, carpeta de datos | el motor | en pausa; todo en «No permitir»; no se puede escribir |
-| Bluetooth y herramientas para vincular | el motor, con el asistente de vinculación | prestado al Linux, no arranca, no hay; qué falta por instalar |
+| Bluetooth, virtualización y herramientas para vincular | el motor, con el asistente de vinculación | prestado al Linux, no arranca, no hay; virtualización apagada en Windows o en la BIOS; qué falta por instalar |
 | Navegador del chat, versión | la app | falta WebView2; hay una versión nueva |
 
 Cómo lo sabe el motor:
@@ -1164,6 +1164,33 @@ el usuario pulsa el botón:
   si no existe, apunta que no había ninguna. A partir de ahí, una distribución
   con ese nombre cuya identidad no coincida se conserva y se usa un nombre
   nuevo con sufijo. Eliminar desde la app requiere que la identidad coincida.
+- **La virtualización.** WSL 2 es una máquina virtual: sin el componente
+  «Plataforma de máquina virtual», sin el hipervisor de Windows en marcha o
+  con la virtualización apagada en la BIOS/UEFI, el Linux no llega a crearse
+  (le pasó a un usuario el 2026-12-13, y el mensaje que vio no decía por
+  qué). El asistente lo mira sin administrador (`Tools.virtual_machine`: si
+  hay hipervisor en marcha y, solo si no lo hay, el estado del componente y
+  lo que dice el procesador de la BIOS) y lo decide `vm_problem`. Es parte
+  del paso 1, antes de descargar nada:
+  - componente apagado: lo activa con DISM (aviso de administrador) y pide
+    reiniciar; sin reiniciar, «Continuar» no vuelve a pedir administrador;
+  - `vm_firmware_off`: la virtualización está apagada en la BIOS/UEFI. Eso
+    solo puede cambiarlo el dueño; el mensaje dice dónde;
+  - `vm_not_running`: está activada pero el hipervisor no arrancó. Falta
+    reiniciar o está desactivado en el arranque; «Detalles técnicos» da la
+    orden de `bcdedit` para volver a activarlo. La app no toca el arranque;
+  - si no se pudo saber, no se bloquea nada.
+
+  Con el hipervisor en marcha se da por bueno. Si aun así WSL responde que
+  no puede arrancar (se reconoce por `HCS_E_HYPERV_NOT_INSTALLED`,
+  `0x80370102` o el nombre del componente, que no cambian con el idioma), se
+  cuenta esa causa en vez de «no se pudo descargar»: con el componente
+  apagado, «Continuar» vuelve al paso 1 y lo activa; si no se ve el motivo
+  (`vm_unavailable`, lo típico en un Windows que es a su vez una máquina
+  virtual), no se bloquea el asistente. Diagnóstico tiene su línea,
+  «Virtualización de Windows», mientras el PC no esté vinculado. Probado con
+  un PC simulado y, solo leyendo, en un PC donde todo está bien; activar el
+  componente no se ha probado en un PC real.
 - **Al crearla.** Antes de `wsl --install` se apunta el nombre como pendiente
   (solo si ese nombre no existe todavía). Al acabar se espera hasta 20 s a que
   Windows apunte su identidad. Si no llega, se mira la lista de `wsl` y se dice

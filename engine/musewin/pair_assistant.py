@@ -5,7 +5,8 @@ la vinculación se hace una vez con el SDK oficial dentro de WSL, prestándole
 el adaptador Bluetooth unos minutos. Antes eran cinco pasos a mano en una
 terminal; esto los da por el usuario, comprobando cada uno:
 
-1. ``wsl``: WSL instalado y al día (administrador; la primera vez pide reiniciar).
+1. ``wsl``: WSL instalado y al día, y Windows capaz de arrancar su máquina
+   virtual (administrador; la primera vez pide reiniciar).
 2. ``linux``: un Ubuntu propio, ``MuseVincular``, que no toca los del usuario.
 3. ``usbipd``: usbipd-win, que es quien presta dispositivos USB a WSL.
 4. ``share``: permiso para prestar el adaptador Bluetooth (administrador).
@@ -92,6 +93,46 @@ exit $code
 # La última línea dice cómo queda el componente de Windows que WSL necesita: «Enabled» es que ya
 # funciona; «EnablePending», que falta reiniciar. Cualquier otra cosa se trata como pendiente.
 _VM_STATE = re.compile(r"MUSE_VMP=(\w+)")
+
+# WSL 2 es una máquina virtual: sin el componente «Plataforma de máquina virtual», sin el hipervisor
+# de Windows en marcha o con la virtualización apagada en la BIOS, el Linux no llega a crearse (visto
+# el 2026-12-13 en el PC de un usuario). Esto solo mira, sin administrador. Con el hipervisor en
+# marcha no hace falta saber más; el resto (unos segundos) solo se pregunta si no lo está o si se pide.
+_VM_LOOK = (
+    "$all = %s; $f = 0; $c = $null; "
+    "$s = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }; "
+    "$h = if ($s) { [bool]$s.HypervisorPresent } else { $null }; "
+    "if ($all -or $h -ne $true) { "
+    "$f = try { [int](Get-CimInstance Win32_OptionalFeature -Filter ('Name=' + [char]39 + 'VirtualMachinePlatform' "
+    "+ [char]39) -ErrorAction Stop).InstallState } catch { 0 }; "
+    "$c = try { Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch { $null } }; "
+    "ConvertTo-Json -Compress @{ feature = $f; hypervisor = $h; "
+    "firmware = if ($c) { [bool]$c.VirtualizationFirmwareEnabled } else { $null } }")
+_VM_FEATURE = {1: "enabled", 2: "disabled", 3: "absent"}
+# Activar el componente, como administrador. DISM devuelve 3010 cuando queda pendiente de reiniciar.
+_ENABLE_VM = "dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart; exit $LASTEXITCODE"
+_VM_ENABLED = (0, 3010)
+# Lo que WSL escribe, en cualquier idioma, cuando no puede arrancar su máquina virtual.
+_NO_VM = re.compile(r"HCS_E_HYPERV_NOT_INSTALLED|0x80370102|VirtualMachinePlatform", re.IGNORECASE)
+VM_PROBLEMS = {"feature_off": "vm_feature_off", "firmware_off": "vm_firmware_off",
+               "not_running": "vm_not_running", "unavailable": "vm_unavailable"}
+
+
+def vm_problem(vm: dict, refused: bool = False) -> str:
+    """Por qué Windows no puede arrancar la máquina virtual de WSL 2; vacío si puede.
+
+    Se da por bueno salvo que el hipervisor no esté en marcha (entonces es seguro que no puede) o
+    que el propio WSL lo haya rechazado (``refused``). ``firmware`` solo significa algo sin
+    hipervisor: con él en marcha, Windows siempre dice que no.
+    """
+    feature, hypervisor = vm.get("feature"), vm.get("hypervisor")
+    if hypervisor is not False and not refused:
+        return ""
+    if feature == "disabled":
+        return "feature_off"            # lo activa la app, con permiso de administrador
+    if hypervisor is False and feature != "absent":
+        return "firmware_off" if vm.get("firmware") is False else "not_running"
+    return "unavailable"
 
 LOG_LINES = 400
 # Firmware que se sabe que pide cada adaptador (VID:PID), para no recargar el controlador de más.
@@ -277,6 +318,20 @@ class Tools:
         quoted = instance.replace("'", "''")
         return self._powershell(f"\"$((Get-PnpDevice -InstanceId '{quoted}' -ErrorAction SilentlyContinue).Status)\"").strip()
 
+    def virtual_machine(self, full: bool = False) -> dict:
+        """Lo que WSL 2 necesita para arrancar: ``feature`` (el componente de Windows: ``enabled``,
+        ``disabled``, ``absent`` o ``unknown``), ``hypervisor`` y ``firmware`` (o ``None`` si no se supo).
+        Con el hipervisor en marcha, lo demás solo se pregunta con ``full``."""
+        try:
+            found = json.loads(self._powershell(_VM_LOOK % ("$true" if full else "$false")).strip() or "{}")
+        except ValueError:
+            found = {}
+        if not isinstance(found, dict):
+            found = {}
+        return {"feature": _VM_FEATURE.get(found.get("feature"), "unknown"),
+                "hypervisor": found.get("hypervisor") if isinstance(found.get("hypervisor"), bool) else None,
+                "firmware": found.get("firmware") if isinstance(found.get("firmware"), bool) else None}
+
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
 
@@ -320,6 +375,9 @@ class Assistant:
         self._phone_name = ""
         self._bluetooth = "ok"
         self._just_paired = False
+        self._vm: dict | None = None        # lo último que se vio de la virtualización de Windows
+        self._vm_refused = False            # WSL dijo que no podía arrancar, y el componente está apagado
+        self._said = 0
         self.distro = DISTRO
         self._owner = self.folder / OWNER
         self._return_instance = ""
@@ -350,6 +408,7 @@ class Assistant:
             "busy": self._busy, "stage": self._stage, "ready": self._ready, "problem": self._problem,
             "phone_name": self._phone_name, "adapter": adapter.get("name") or "",
             "restart": self._restart, "bluetooth": self._bluetooth, "linux": bool(facts.get("linux")),
+            "wsl_current": bool(facts.get("wsl", {}).get("current")), "vm": facts.get("vm", {}).get("cause", ""),
             "paired": bool(facts.get("paired")), "just_paired": self._just_paired,
         }
 
@@ -381,6 +440,7 @@ class Assistant:
         if not lines:
             return
         self.log.extend(lines)
+        self._said += len(lines)
         if self.on_log is not None:
             self.on_log(lines)
 
@@ -444,8 +504,14 @@ class Assistant:
             if code == 0:
                 with contextlib.suppress(ValueError, AttributeError, TypeError):
                     devices = [device for device in json.loads(out).get("Devices", []) if isinstance(device, dict)]
+        if self._vm is None:
+            self._vm = tools.virtual_machine(full=self._vm_refused)
+        cause = vm_problem(self._vm, self._vm_refused)
+        current = version is not None and version >= MIN_WSL
         facts = {
-            "wsl": {"installed": version is not None, "ok": version is not None and version >= MIN_WSL},
+            # «ok» es el paso entero: WSL al día y Windows capaz de arrancar su máquina virtual.
+            "wsl": {"installed": version is not None, "current": current, "ok": current and not cause},
+            "vm": {**self._vm, "cause": cause},
             "linux": linux, "usbipd": usbipd,
             "adapter": self._adapter(tools.radios(), devices),
             "token": self.has_token(), "paired": self.paired(),
@@ -498,7 +564,7 @@ class Assistant:
 
     def refresh(self) -> None:
         """Vuelve a mirar y se lo cuenta a la app."""
-        if not self._begin_task(lambda: None):
+        if not self._begin_task(self._forget_vm):
             self._emit()
 
     def start(self, lend: bool = False, force: bool = False) -> bool:
@@ -553,9 +619,15 @@ class Assistant:
 
     # ------------------------------------------------------------ los pasos
 
+    def _forget_vm(self) -> None:
+        # Lo que estaba bien no cambia sin reiniciar el PC; lo que estaba mal se vuelve a mirar.
+        if self._vm is not None and vm_problem(self._vm, self._vm_refused):
+            self._vm = None
+
     def _work(self, lend: bool, force: bool) -> None:
         self._problem, self._failed, self._ready, self._just_paired = None, None, False, False
         self._phone_name = ""
+        self._forget_vm()
         self._emit()
         try:
             facts = self.look()
@@ -601,19 +673,58 @@ class Assistant:
             raise Stopped()
 
     def _do_wsl(self) -> None:
-        installed = self._facts["wsl"]["installed"]
-        code, out = self.tools.admin("wsl.exe --update" if installed else _INSTALL_WSL, 3600)
-        found = _VM_STATE.search(out)
-        state = found.group(1) if found else ""
-        self._say(_VM_STATE.sub("", out))
-        # Que el instalador diga que acabó no basta: se mira si WSL está de verdad.
-        if not self.tools.wsl_installed() or (code != 0 and (installed or state not in ("Enabled", "EnablePending"))):
-            raise Problem("wsl_failed", self._tail(4))
-        if not installed and state != "Enabled":
-            # Windows termina de activar sus componentes al reiniciar: hasta entonces WSL no arranca.
-            # Solo se pide si lo tiene pendiente (o no se sabe): en muchos PC ya estaban activos.
+        if not self._facts["wsl"]["current"]:
+            installed = self._facts["wsl"]["installed"]
+            code, out = self.tools.admin("wsl.exe --update" if installed else _INSTALL_WSL, 3600)
+            found = _VM_STATE.search(out)
+            state = found.group(1) if found else ""
+            self._say(_VM_STATE.sub("", out))
+            # Que el instalador diga que acabó no basta: se mira si WSL está de verdad.
+            if not self.tools.wsl_installed() or (
+                    code != 0 and (installed or state not in ("Enabled", "EnablePending"))):
+                raise Problem("wsl_failed", self._tail(4))
+            if not installed and state != "Enabled":
+                # Windows termina de activar sus componentes al reiniciar: hasta entonces WSL no arranca.
+                # Solo se pide si lo tiene pendiente (o no se sabe): en muchos PC ya estaban activos.
+                self._restart = True
+                raise Problem("restart_needed")
+            self._vm = self.tools.virtual_machine(full=self._vm_refused)
+        self._need_vm()
+
+    def _need_vm(self) -> None:
+        """WSL está: falta que Windows pueda arrancar su máquina virtual. Activa el componente; lo demás lo dice."""
+        vm = self._vm or {}
+        cause = vm_problem(vm, self._vm_refused)
+        if not cause:
+            return
+        self._say(f"Windows virtualization: platform feature {vm.get('feature')}, hypervisor running: "
+                  f"{vm.get('hypervisor')}" + ("" if vm.get("hypervisor") is not False
+                                               else f", enabled in the firmware: {vm.get('firmware')}") + ".")
+        if cause == "feature_off":
+            if not self._restart:       # si ya se activó en esta sesión, solo falta reiniciar
+                code, out = self.tools.admin(_ENABLE_VM, 1800)
+                self._say(out)
+                if code not in _VM_ENABLED:
+                    raise Problem("vm_failed", self._tail(4))
             self._restart = True
+            if vm.get("hypervisor") is False and vm.get("firmware") is False:
+                raise Problem("vm_firmware_off")        # activado el componente, queda la BIOS
             raise Problem("restart_needed")
+        if cause == "not_running":
+            self._say("If restarting does not fix it, the Windows hypervisor may be turned off at boot. "
+                      "As administrator: bcdedit /set hypervisorlaunchtype auto, then restart.")
+        raise Problem(VM_PROBLEMS[cause])
+
+    def _vm_refusal(self, mark: int) -> None:
+        """Si WSL acaba de decir que no puede arrancar su máquina virtual, se cuenta esa causa y no otra."""
+        count = min(self._said - mark, len(self.log))
+        if count <= 0 or not _NO_VM.search("\n".join(list(self.log)[-count:])):
+            return
+        self._vm = self.tools.virtual_machine(full=True)
+        cause = vm_problem(self._vm, refused=True)
+        # Con el componente apagado, «Continuar» vuelve al paso 1, que lo activa.
+        self._vm_refused = cause == "feature_off"
+        raise Problem(VM_PROBLEMS[cause], self._tail(4))
 
     def _listed(self) -> set[str]:
         code, out = self.tools.run(["wsl.exe", "--list", "--quiet"], 30)
@@ -638,6 +749,7 @@ class Assistant:
         return ""
 
     def _do_linux(self) -> None:
+        mark = self._said
         listed = self._listed()
         if self._pending() and self.distro.lower() in listed:
             # Un intento anterior la descargó (ese nombre no existía antes) y falló al leer su
@@ -652,6 +764,7 @@ class Assistant:
             code = self.tools.stream(["wsl.exe", "--install", UBUNTU, "--name", self.distro, "--no-launch"], 3600,
                                      self._say, self._stop)
             if code != 0:
+                self._vm_refusal(mark)
                 raise Problem("linux_failed", self._tail())
         registration = None
         for _ in range(IDENTITY_WAIT_S):    # Windows puede tardar un momento en apuntarla
@@ -665,11 +778,13 @@ class Assistant:
             self._say(f"wsl.exe said it finished, but '{self.distro}' is " + (
                 "listed with no readable identity in the registry (HKCU Lxss)." if present
                 else "not in the list of distributions: nothing was installed."))
+            self._vm_refusal(mark)
             raise Problem("linux_unreadable" if present else "linux_missing", self._tail(4))
         self._record({"name": self.distro, "id": registration})
         code, out = self.tools.run(self._in_linux("true"), 300)
         if code != 0:
             self._say(out)
+            self._vm_refusal(mark)
             raise Problem("linux_failed", self._tail())
 
     def _do_usbipd(self) -> None:
@@ -776,9 +891,11 @@ class Assistant:
                 return held
             self.tools.sleep(1)
         # No arranca (lo típico: Windows aún no ha reiniciado tras instalar WSL). Que se vea por qué.
+        mark = self._said
         code, out = self.tools.run(self._in_linux("true"), 120)
         self._say(out)
         self.tools.release(held)
+        self._vm_refusal(mark)
         raise Problem("linux_asleep", self._tail(4))
 
     def _rest_linux(self, held=None) -> None:

@@ -94,6 +94,7 @@ var known = new (string Id, string[] Codes)[]
     ("permissions", ["set", "all_denied"]),
     ("data", ["writable", "not_writable"]),
     ("bluetooth", ["working", "unknown", "busy", "lent", "broken", "unsure", "none"]),
+    ("virtual", ["ready", "feature_off", "firmware_off", "not_running", "unavailable"]),
     ("tools", ["ready", "not_needed", "missing"]),
     ("webview", ["installed", "missing"]),
     ("update", ["current", "available"]),

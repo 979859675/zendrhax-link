@@ -192,7 +192,7 @@ public sealed partial class SetupView : UserControl
     private static (string Title, string Detail) StepText(string id, PairingState pairing) => id switch
     {
         "wsl" => (Loc.T("Preparar Windows"),
-                  Loc.T("Instala o actualiza WSL, el Linux integrado de Windows. Pide permiso de administrador y, si Windows lo necesita, reiniciar el PC.")),
+                  Loc.T("Instala o actualiza WSL, el Linux integrado de Windows, y activa la virtualización de Windows si le falta. Pide permiso de administrador y, si Windows lo necesita, reiniciar el PC.")),
         "linux" => (Loc.T("Descargar un Linux pequeño"),
                     Loc.T("Un Ubuntu aparte, solo para vincular: no toca tus archivos ni otros Linux que tengas. Es una descarga de varios cientos de MB.")),
         "usbipd" => (Loc.T("Instalar usbipd"),
@@ -229,6 +229,11 @@ public sealed partial class SetupView : UserControl
         "cancelled" => Loc.T("Cancelado."),
         "restart_needed" => Loc.T("Windows tiene que reiniciarse para terminar de instalar su Linux integrado. Reinicia el PC, abre esta app y pulsa «Continuar»."),
         "wsl_failed" => Loc.T("No se pudo instalar o actualizar WSL, el Linux integrado de Windows. Mira «Detalles técnicos»."),
+        "vm_feature_off" => Loc.T("A Windows le falta activar «Plataforma de máquina virtual», que su Linux integrado necesita para arrancar. Pulsa «Continuar»: la app la activa (pide permiso de administrador) y después habrá que reiniciar el PC."),
+        "vm_firmware_off" => Loc.T("La virtualización está apagada en la BIOS/UEFI de este PC, y el Linux integrado de Windows la necesita. Reinicia, entra en la configuración de la BIOS/UEFI y actívala (suele llamarse Intel VT-x, AMD-V o SVM). Después abre esta app y pulsa «Continuar»."),
+        "vm_not_running" => Loc.T("Windows tiene la virtualización activada, pero no la ha puesto en marcha. Reinicia el PC, abre esta app y pulsa «Continuar». Si ya reiniciaste y sigue igual, puede que el hipervisor de Windows esté desactivado (algunos juegos y emuladores lo piden): mira «Detalles técnicos»."),
+        "vm_unavailable" => Loc.T("El Linux integrado de Windows dice que este equipo no puede arrancar máquinas virtuales. Comprueba que la virtualización está activada en la BIOS/UEFI; si este Windows es a su vez una máquina virtual, activa en ella la virtualización anidada. Mira «Detalles técnicos»."),
+        "vm_failed" => Loc.T("No se pudo activar «Plataforma de máquina virtual». Actívala a mano en «Activar o desactivar las características de Windows», reinicia el PC y pulsa «Continuar»."),
         "linux_identity" => Loc.T("No se pudo verificar que este Linux pertenezca a Zendrhax Link. Se ha conservado."),
         "admin_failed" => Loc.T("No se pudo hacer este paso como administrador. Vuelve a intentarlo; si se repite, mira «Detalles técnicos»."),
         "linux_missing" => Loc.T("Windows dijo que había instalado el Linux de vinculación, pero no aparece. Reinicia el PC, abre esta app y pulsa «Continuar». Si sigue igual, mira «Detalles técnicos»."),

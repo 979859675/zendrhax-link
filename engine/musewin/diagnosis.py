@@ -40,6 +40,9 @@ OK, WARN, FAIL, INFO = "ok", "warn", "fail", "info"
 # Lo que Muse puede llegar a hacer; si todo está en «no permitir», conecta pero no sirve de nada.
 ACTING = ("system.run", "file.read", "file.write", "screen.capture", "screen.input")
 MAX_CLOCK_SKEW_S = 300
+# Por qué Windows no puede arrancar la máquina virtual de WSL, y cómo de grave es: lo que activa el
+# asistente es un aviso; lo que tiene que hacer el dueño (la BIOS), un fallo.
+VIRTUAL = {"": OK, "feature_off": INFO, "not_running": WARN, "firmware_off": FAIL, "unavailable": FAIL}
 PROBE_TIMEOUT_S = 6.0
 # Plantillas del SDK oficial que dicen cómo acabó un intento de conexión. Se compara la plantilla, no el
 # texto ya formado: así nunca se guarda un dato del dueño. Si el SDK las cambia, solo se pierde el detalle.
@@ -270,6 +273,12 @@ def checks(facts: dict) -> list[dict]:
         found.append(_check("bluetooth", OK, "working"))
     steps = {str(step.get("id")): step.get("state") for step in pairing.get("steps") or [] if isinstance(step, dict)}
     missing = [name for name in ("wsl", "linux", "usbipd") if steps.get(name) != "done"]
+    vm = pairing.get("vm")
+    if not paired and vm in VIRTUAL:
+        # WSL 2 es una máquina virtual: si Windows no puede arrancarla, el Linux de vinculación no se crea.
+        found.append(_check("virtual", VIRTUAL[vm], vm or "ready"))
+        if vm and pairing.get("wsl_current") and "wsl" in missing:
+            missing.remove("wsl")       # WSL está; lo que falta ya lo dice la línea de arriba
     if paired:
         found.append(_check("tools", INFO, "not_needed"))
     elif missing:

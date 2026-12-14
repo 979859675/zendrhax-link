@@ -3536,7 +3536,17 @@ class FakePairTools:
         self.boots = True                 # ¿arranca? (no, si Windows aún debe reiniciar)
         self.wsl_installs = True          # ¿instala algo el instalador de WSL?
         self.vm_state = "EnablePending"   # el componente de Windows, tras instalar WSL
+        self.vm = {"feature": "enabled", "hypervisor": True, "firmware": False}   # un PC donde WSL 2 arranca
+        self.vm_looks = 0
+        self.install_says = ""            # lo que escribe wsl.exe si no puede crear el Linux
+        self.enable_code = 3010           # DISM: activado, falta reiniciar
         self.held = 0
+
+    def virtual_machine(self, full: bool = False) -> dict:
+        self.vm_looks += 1
+        if self.vm["hypervisor"] is True and not full:      # como el de verdad: lo lento, solo si hace falta
+            return {"feature": "unknown", "hypervisor": True, "firmware": None}
+        return dict(self.vm)
 
     def distro_id(self, name):
         return "simulated-guid" if name in self.distros else None
@@ -3609,6 +3619,9 @@ class FakePairTools:
         line = " ".join(argv)
         self.calls.append(line)
         if argv[:2] == ["wsl.exe", "--install"]:
+            if self.install_says:
+                on_line(self.install_says)
+                return 1
             self.distros.append(argv[argv.index("--name") + 1])
             return 0
         if argv[0] == "winget":
@@ -3641,6 +3654,8 @@ class FakePairTools:
             self.wsl = (2, 6, 1)
         elif " bind " in command:
             self.shared = True
+        elif "/enable-feature" in command:
+            return self.enable_code, "Enabling feature(s)"
         return 0, "ok"
 
 
@@ -3969,9 +3984,121 @@ class PairAssistantTest(unittest.TestCase):
         source = (ENGINE / "musewin" / "pair_assistant.py").read_text(encoding="utf-8")
         shown = (ENGINE.parent / "app" / "Views" / "SetupView.xaml.cs").read_text(encoding="utf-8")
         codes = set(re.findall(r'Problem\(\s*"([a-z_]+)"', source)) | {"linux_unreadable", "linux_missing"}
-        self.assertGreater(len(codes), 15)
+        codes |= set(pair_assistant.VM_PROBLEMS.values())
+        self.assertGreater(len(codes), 20)
         for code in sorted(codes):
             self.assertIn(f'"{code}" => Loc.T(', shown, code)
+
+    # --- Windows tiene que poder arrancar la máquina virtual de WSL 2
+
+    REFUSED = "Error code: Wsl/Service/RegisterDistro/CreateVm/HCS/HCS_E_HYPERV_NOT_INSTALLED"
+
+    def test_why_windows_cannot_start_the_wsl_virtual_machine(self):
+        why = pair_assistant.vm_problem
+        self.assertEqual(why({"feature": "enabled", "hypervisor": True, "firmware": False}), "")
+        self.assertEqual(why({"feature": "unknown", "hypervisor": None, "firmware": None}), "")   # no se supo: no se bloquea
+        self.assertEqual(why({"feature": "disabled", "hypervisor": True, "firmware": False}), "")
+        self.assertEqual(why({"feature": "disabled", "hypervisor": False, "firmware": True}), "feature_off")
+        self.assertEqual(why({"feature": "disabled", "hypervisor": False, "firmware": False}), "feature_off")
+        self.assertEqual(why({"feature": "enabled", "hypervisor": False, "firmware": False}), "firmware_off")
+        self.assertEqual(why({"feature": "enabled", "hypervisor": False, "firmware": True}), "not_running")
+        self.assertEqual(why({"feature": "absent", "hypervisor": False, "firmware": True}), "unavailable")
+        # Si WSL lo rechazó, algo falta aunque el hipervisor esté en marcha.
+        self.assertEqual(why({"feature": "disabled", "hypervisor": True, "firmware": False}, True), "feature_off")
+        self.assertEqual(why({"feature": "enabled", "hypervisor": True, "firmware": False}, True), "unavailable")
+        self.assertEqual(set(pair_assistant.VM_PROBLEMS), {
+            "feature_off", "firmware_off", "not_running", "unavailable"})
+
+    def test_a_pc_that_can_start_it_is_asked_once(self):
+        self.go()
+        self.go()
+        self.assertEqual(self.tools.vm_looks, 1)
+        self.assertEqual(self.assistant.snapshot()["vm"], "")
+        self.assertTrue(self.assistant.snapshot()["wsl_current"])
+
+    def test_the_missing_windows_feature_is_turned_on_before_downloading_anything(self):
+        self.fresh_pc()
+        self.tools.vm = {"feature": "disabled", "hypervisor": False, "firmware": True}
+        state = self.go()
+        self.assertEqual(state["problem"]["code"], "restart_needed")
+        self.assertTrue(state["restart"])
+        self.assertEqual((self.steps(state)["wsl"], state["vm"], state["wsl_current"]), ("todo", "feature_off", True))
+        self.assertEqual(len(self.called("ADMIN dism.exe /online /enable-feature /featurename:VirtualMachinePlatform")), 1)
+        self.assertFalse(self.called("--update"))                       # WSL estaba bien: no se toca
+        self.assertFalse(self.called("wsl.exe --install"))              # y no se descarga un Linux que no arrancaría
+        # Sin reiniciar, «Continuar» no vuelve a pedir administrador: solo recuerda que falta reiniciar.
+        state = self.go()
+        self.assertEqual(state["problem"]["code"], "restart_needed")
+        self.assertEqual(len(self.called("ADMIN ")), 1)
+        # Tras reiniciar (otro motor), con el componente ya en marcha, sigue con el Linux.
+        self.tools.vm = {"feature": "enabled", "hypervisor": True, "firmware": False}
+        self.assistant = self.make()
+        state = self.go()
+        self.assertIsNone(state["problem"])
+        self.assertEqual(self.steps(state)["linux"], "done")
+
+    def test_the_feature_that_could_not_be_turned_on_is_said(self):
+        self.tools.vm = {"feature": "disabled", "hypervisor": False, "firmware": True}
+        self.tools.enable_code = 50
+        state = self.go()
+        self.assertEqual((state["problem"]["code"], self.steps(state)["wsl"]), ("vm_failed", "failed"))
+        self.assertFalse(state["restart"])
+        self.tools.decline, self.tools.calls = True, []
+        self.assertEqual(self.go()["problem"]["code"], "declined")
+
+    def test_virtualization_off_in_the_firmware_is_for_the_owner_to_turn_on(self):
+        self.fresh_pc()
+        self.tools.vm = {"feature": "enabled", "hypervisor": False, "firmware": False}
+        state = self.go()
+        self.assertEqual((state["problem"]["code"], state["vm"]), ("vm_firmware_off", "firmware_off"))
+        self.assertFalse(self.called("ADMIN "))                         # no hay nada que la app pueda cambiar
+        self.assertFalse(self.called("wsl.exe --install"))
+        # Con el componente apagado además: se activa, y se dice lo de la BIOS, que es lo que queda.
+        self.tools.vm = {"feature": "disabled", "hypervisor": False, "firmware": False}
+        state = self.go()
+        self.assertEqual(state["problem"]["code"], "vm_firmware_off")
+        self.assertEqual(len(self.called("/enable-feature")), 1)
+        self.assertTrue(state["restart"])
+
+    def test_a_hypervisor_that_is_not_running_is_said_with_its_way_out(self):
+        self.tools.vm = {"feature": "enabled", "hypervisor": False, "firmware": True}
+        state = self.go()
+        self.assertEqual(state["problem"]["code"], "vm_not_running")
+        self.assertFalse(self.called("ADMIN "))
+        self.assertIn("hypervisorlaunchtype", " ".join(self.assistant.log))
+
+    def test_when_wsl_itself_says_it_cannot_start_that_is_the_cause_told(self):
+        # El hipervisor está (por otro componente), pero falta el de WSL: solo se ve cuando WSL lo dice.
+        self.fresh_pc()
+        self.tools.vm = {"feature": "disabled", "hypervisor": True, "firmware": False}
+        self.tools.install_says = self.REFUSED
+        state = self.go()
+        self.assertEqual((state["problem"]["code"], state["problem"]["step"]), ("vm_feature_off", "linux"))
+        self.assertIn("HCS_E_HYPERV_NOT_INSTALLED", state["problem"]["detail"])
+        self.assertEqual((state["vm"], self.steps(state)["wsl"]), ("feature_off", "todo"))
+        self.assertFalse(self.called("ADMIN "))
+        # «Continuar» vuelve al paso 1, que lo activa.
+        state = self.go()
+        self.assertEqual(state["problem"]["code"], "restart_needed")
+        self.assertEqual(len(self.called("/enable-feature")), 1)
+        self.assertEqual(len(self.called("wsl.exe --install")), 1)      # no lo intenta otra vez antes de reiniciar
+
+    def test_a_refusal_with_no_visible_cause_does_not_lock_the_assistant(self):
+        self.fresh_pc()
+        self.tools.install_says = self.REFUSED          # p. ej. un Windows que es a su vez una máquina virtual
+        state = self.go()
+        self.assertEqual(state["problem"]["code"], "vm_unavailable")
+        self.assertEqual((state["vm"], self.steps(state)["wsl"]), ("", "done"))
+        self.tools.install_says = ""
+        state = self.go()                                # arreglado por fuera: «Continuar» sigue
+        self.assertIsNone(state["problem"])
+        self.assertEqual(self.steps(state)["linux"], "done")
+
+    def test_another_failure_of_the_download_is_not_blamed_on_virtualization(self):
+        self.fresh_pc()
+        self.tools.install_says = "Error: 0x80072ee7 The server name or address could not be resolved"
+        self.assertEqual(self.go()["problem"]["code"], "linux_failed")
+        self.assertEqual(self.tools.vm_looks, 1)
 
     def test_a_linux_that_appears_later_is_not_adopted(self):
         (self.folder / pair_assistant.OWNER).unlink()
@@ -4687,6 +4814,26 @@ class DiagnosisTest(unittest.TestCase):
                          ("info", "missing", {"wsl": False, "linux": True, "usbipd": True}))
         facts["pairing"]["steps"] = self.GOOD["pairing"]["steps"]
         self.assertEqual(self.found(paired=False)["tools"], ("ok", "ready"))
+
+    def test_windows_virtualization_is_checked_while_it_is_needed(self) -> None:
+        self.assertNotIn("virtual", self.found(pairing={"vm": "firmware_off"}))      # ya vinculado: no hace falta
+        self.assertNotIn("virtual", self.found(paired=False))                        # un motor que no lo dice
+        self.assertEqual(self.found(paired=False, pairing={"vm": ""})["virtual"], ("ok", "ready"))
+        for cause, state in (("feature_off", "info"), ("not_running", "warn"), ("firmware_off", "fail"),
+                             ("unavailable", "fail")):
+            self.assertEqual(self.found(paired=False, pairing={"vm": cause})["virtual"], (state, cause))
+        self.assertNotIn("virtual", self.found(paired=False, pairing={"vm": "algo nuevo"}))
+        # WSL está y solo falla la virtualización: no se dice que falte instalar WSL.
+        facts = json.loads(json.dumps(self.GOOD))
+        facts["paired"] = False
+        facts["pairing"].update(vm="firmware_off", wsl_current=True, steps=[
+            {"id": "wsl", "state": "todo"}, {"id": "linux", "state": "todo"}, {"id": "usbipd", "state": "done"}])
+        found = {check["id"]: check for check in self.diagnosis.checks(facts)}
+        self.assertEqual(found["tools"]["args"], {"wsl": False, "linux": True, "usbipd": False})
+        self.assertLess(list(found).index("virtual"), list(found).index("tools"))
+        facts["pairing"]["wsl_current"] = False                                      # falta WSL de verdad
+        found = {check["id"]: check for check in self.diagnosis.checks(facts)}
+        self.assertTrue(found["tools"]["args"]["wsl"])
 
     def test_the_network_is_looked_at_without_guessing(self) -> None:
         look = self.diagnosis.look_at_network

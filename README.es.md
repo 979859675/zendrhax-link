@@ -80,6 +80,9 @@ permites.
 - Tu propio token del SDK de dispositivos, de
   <https://gadgets.muse.ai/settings/sdk-tokens>.
 - Un adaptador Bluetooth USB (el interno suele serlo), solo para vincular.
+- La virtualización activada en la BIOS/UEFI del PC (casi todos la traen
+  activada), solo para vincular. La app lo comprueba, activa el componente de
+  Windows que hace falta y te avisa si lo que falta es el ajuste de la BIOS.
 
 ## Instalar
 

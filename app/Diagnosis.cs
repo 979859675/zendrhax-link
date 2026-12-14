@@ -77,6 +77,7 @@ public static class Diagnosis
         "permissions" => Loc.T("Permisos"),
         "data" => Loc.T("Carpeta de datos"),
         "bluetooth" => Loc.T("Bluetooth"),
+        "virtual" => Loc.T("Virtualización de Windows"),
         "tools" => Loc.T("Herramientas para vincular"),
         "webview" => Loc.T("Navegador del chat"),
         "update" => Loc.T("Versión de la app"),
@@ -209,6 +210,12 @@ public static class Diagnosis
                 ? (Loc.T("Este PC no tiene Bluetooth."),
                    Loc.T("Para vincular hace falta un adaptador Bluetooth; uno USB sirve."), "")
                 : (Loc.T("Ahora mismo no hay Bluetooth, pero este PC ya está vinculado y no lo necesita."), "", ""),
+
+            ("virtual", "ready") => (Loc.T("Activada: el Linux integrado de Windows puede arrancar."), "", ""),
+            ("virtual", "feature_off") => (Loc.T("A Windows le falta activar «Plataforma de máquina virtual», que su Linux integrado necesita."), Loc.T("El asistente de Primeros pasos la activa por ti; después hay que reiniciar el PC."), "setup"),
+            ("virtual", "firmware_off") => (Loc.T("La virtualización está apagada en la BIOS/UEFI de este PC. Sin ella no se puede vincular."), Loc.T("Reinicia, entra en la configuración de la BIOS/UEFI y actívala (suele llamarse Intel VT-x, AMD-V o SVM)."), ""),
+            ("virtual", "not_running") => (Loc.T("Windows tiene la virtualización activada, pero no la ha puesto en marcha."), Loc.T("Reinicia el PC. Si sigue igual, puede que el hipervisor de Windows esté desactivado: el asistente de Primeros pasos dice cómo volver a activarlo en «Detalles técnicos»."), "setup"),
+            ("virtual", "unavailable") => (Loc.T("Este Windows no puede arrancar máquinas virtuales, y la vinculación las necesita."), Loc.T("Si este Windows es a su vez una máquina virtual, activa en ella la virtualización anidada."), ""),
 
             ("tools", "ready") => (Loc.T("WSL, el Linux de vinculación y usbipd están listos."), "", ""),
             ("tools", "not_needed") => (Loc.T("Solo hacen falta para vincular, y este PC ya está vinculado."), "", ""),

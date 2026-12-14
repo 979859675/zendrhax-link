@@ -77,6 +77,9 @@ and control the mouse and keyboard, even as administrator if you allow it.
 - Your own device SDK token, from
   <https://gadgets.muse.ai/settings/sdk-tokens>.
 - A USB Bluetooth adapter (the built-in one usually is), only for pairing.
+- Virtualization turned on in the PC's BIOS/UEFI (most PCs ship with it on),
+  only for pairing. The app checks it, turns on the Windows feature it needs
+  and tells you if the BIOS setting is the one missing.
 
 ## Install
 

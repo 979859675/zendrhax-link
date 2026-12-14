@@ -25,6 +25,37 @@ internal static class Strings
         ["No se pudo verificar que este Linux pertenezca a Zendrhax Link. Se ha conservado."] =
             "Could not verify that this Linux distribution belongs to Zendrhax Link. It has been kept.",
         ["Primero hay que devolver el adaptador Bluetooth original."] = "Return the original Bluetooth adapter first.",
+        // La virtualización que WSL necesita
+        ["A Windows le falta activar «Plataforma de máquina virtual», que su Linux integrado necesita para arrancar. Pulsa «Continuar»: la app la activa (pide permiso de administrador) y después habrá que reiniciar el PC."] =
+            "Windows still needs “Virtual Machine Platform” turned on; its built-in Linux cannot start without it. Press “Continue”: the app turns it on (it asks for administrator permission) and then the PC has to be restarted.",
+        ["La virtualización está apagada en la BIOS/UEFI de este PC, y el Linux integrado de Windows la necesita. Reinicia, entra en la configuración de la BIOS/UEFI y actívala (suele llamarse Intel VT-x, AMD-V o SVM). Después abre esta app y pulsa «Continuar»."] =
+            "Virtualization is turned off in this PC's BIOS/UEFI, and the Linux built into Windows needs it. Restart, open the BIOS/UEFI setup and turn it on (it is usually called Intel VT-x, AMD-V or SVM). Then open this app and press “Continue”.",
+        ["Windows tiene la virtualización activada, pero no la ha puesto en marcha. Reinicia el PC, abre esta app y pulsa «Continuar». Si ya reiniciaste y sigue igual, puede que el hipervisor de Windows esté desactivado (algunos juegos y emuladores lo piden): mira «Detalles técnicos»."] =
+            "Windows has virtualization turned on, but has not started it. Restart the PC, open this app and press “Continue”. If you already restarted and nothing changed, the Windows hypervisor may be disabled (some games and emulators ask for that): see “Technical details”.",
+        ["El Linux integrado de Windows dice que este equipo no puede arrancar máquinas virtuales. Comprueba que la virtualización está activada en la BIOS/UEFI; si este Windows es a su vez una máquina virtual, activa en ella la virtualización anidada. Mira «Detalles técnicos»."] =
+            "The Linux built into Windows says this computer cannot start virtual machines. Check that virtualization is turned on in the BIOS/UEFI; if this Windows is itself a virtual machine, turn on nested virtualization for it. See “Technical details”.",
+        ["No se pudo activar «Plataforma de máquina virtual». Actívala a mano en «Activar o desactivar las características de Windows», reinicia el PC y pulsa «Continuar»."] =
+            "“Virtual Machine Platform” could not be turned on. Turn it on by hand in “Turn Windows features on or off”, restart the PC and press “Continue”.",
+        ["Virtualización de Windows"] =
+            "Windows virtualization",
+        ["Activada: el Linux integrado de Windows puede arrancar."] =
+            "On: the Linux built into Windows can start.",
+        ["A Windows le falta activar «Plataforma de máquina virtual», que su Linux integrado necesita."] =
+            "Windows still needs “Virtual Machine Platform” turned on; its built-in Linux needs it.",
+        ["El asistente de Primeros pasos la activa por ti; después hay que reiniciar el PC."] =
+            "The Getting started assistant turns it on for you; then the PC has to be restarted.",
+        ["La virtualización está apagada en la BIOS/UEFI de este PC. Sin ella no se puede vincular."] =
+            "Virtualization is turned off in this PC's BIOS/UEFI. Pairing is not possible without it.",
+        ["Reinicia, entra en la configuración de la BIOS/UEFI y actívala (suele llamarse Intel VT-x, AMD-V o SVM)."] =
+            "Restart, open the BIOS/UEFI setup and turn it on (it is usually called Intel VT-x, AMD-V or SVM).",
+        ["Windows tiene la virtualización activada, pero no la ha puesto en marcha."] =
+            "Windows has virtualization turned on, but has not started it.",
+        ["Reinicia el PC. Si sigue igual, puede que el hipervisor de Windows esté desactivado: el asistente de Primeros pasos dice cómo volver a activarlo en «Detalles técnicos»."] =
+            "Restart the PC. If nothing changes, the Windows hypervisor may be disabled: the Getting started assistant says how to turn it back on under “Technical details”.",
+        ["Este Windows no puede arrancar máquinas virtuales, y la vinculación las necesita."] =
+            "This Windows cannot start virtual machines, and pairing needs them.",
+        ["Si este Windows es a su vez una máquina virtual, activa en ella la virtualización anidada."] =
+            "If this Windows is itself a virtual machine, turn on nested virtualization for it.",
         ["No se pudo hacer este paso como administrador. Vuelve a intentarlo; si se repite, mira «Detalles técnicos»."] =
             "This step could not be done as administrator. Try again; if it happens again, see “Technical details”.",
         ["Windows dijo que había instalado el Linux de vinculación, pero no aparece. Reinicia el PC, abre esta app y " +
@@ -557,8 +588,8 @@ internal static class Strings
         ["Continuar"] = "Continue",
         ["Preparar este PC"] = "Set up this PC",
         ["Preparar Windows"] = "Get Windows ready",
-        ["Instala o actualiza WSL, el Linux integrado de Windows. Pide permiso de administrador y, si Windows lo necesita, reiniciar el PC."] =
-            "Installs or updates WSL, the Linux built into Windows. It asks for administrator permission and, if Windows needs it, a restart.",
+        ["Instala o actualiza WSL, el Linux integrado de Windows, y activa la virtualización de Windows si le falta. Pide permiso de administrador y, si Windows lo necesita, reiniciar el PC."] =
+            "Installs or updates WSL, the Linux built into Windows, and turns on Windows virtualization if it is missing. It asks for administrator permission and, if Windows needs it, a restart.",
         ["Descargar un Linux pequeño"] = "Download a small Linux",
         ["Un Ubuntu aparte, solo para vincular: no toca tus archivos ni otros Linux que tengas. Es una descarga de varios cientos de MB."] =
             "A separate Ubuntu, only for pairing: it does not touch your files or any other Linux you have. It is a download of several hundred MB.",
