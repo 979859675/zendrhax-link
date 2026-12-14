@@ -388,6 +388,8 @@ class WindowsExecutor(base.Executor):
         self.pointer = None
         # Lo pone el servicio: el idioma de la app, para la línea de las capturas que el dueño ve en el chat.
         self.language = None
+        # La huella de lo último que Muse leyó entero en cada ventana, hasta que toca algo (``window_watch``).
+        self._last_marks: dict[int, str] = {}
         # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
         self.may_notify = None
         # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
@@ -569,6 +571,7 @@ class WindowsExecutor(base.Executor):
         env["MUSEWIN_SHELL"] = self.shell
         env["MUSEWIN_WATCH_TOOL"] = str(WATCH_TOOL)
         env["MUSEWIN_WATCHES_DIR"] = str(watches_dir())
+        env["MUSEWIN_WATCH_SCREEN"] = "on" if self.may_send_screen is not None and self.may_send_screen() else "off"
         env["MUSEWIN_WATCH"] = "off" if self.may_notify is not None and not self.may_notify() else "on"
         return {
             "env": env,
@@ -767,8 +770,13 @@ class WindowsExecutor(base.Executor):
             return nothing + f"The window could not be read now ({problem}); use screen.read or screen.capture, then send your steps again."
         return nothing + "Use screen.capture to see it now, then send your steps again."
 
+    def last_read(self, handle: int) -> str:
+        """La huella de lo último que Muse leyó en esa ventana, o "" si no la leyó o tocó algo después."""
+        return self._last_marks.get(handle, "")
+
     def screen_input(self, params: dict) -> dict:
         """Clics y teclas en los programas del dueño, con las coordenadas de la última foto."""
+        self._last_marks.clear()        # lo que cambie ahora lo cambia él
         try:
             steps = desktop_input.parse(params.get("steps"))
             done = desktop_input.perform(steps, desktop_input.window_of(params), self._desktop())
@@ -826,6 +834,9 @@ class WindowsExecutor(base.Executor):
             return error(str(exc))
         if whole:       # sin números: los de la última lista siguen valiendo, y se comprueban al pulsar
             log.info("screen.read: whole text, %d characters, %s", len(reading.text), reading.state)
+            if len(self._last_marks) > 50:
+                self._last_marks.clear()
+            self._last_marks[reading.handle] = reading.mark
             return ok({"window": reading.title, "text": screen_text.render_page(reading, find)})
         desktop_input.remember_reading(reading)
         log.info("screen.read: %d elements", len(reading.elements))
@@ -964,7 +975,9 @@ class _All(_Head):
 _ANSWER_COMES = (
     " This was read right after you sent, too soon for an answer. Judge whether one is coming now. Another AI or a "
     "live chat where they are there: do not end your turn, call screen.read with `full_text`: true, `wait`: 60 and "
-    "`find`: a few words of what you wrote, then read it to the owner or go on. A person who may take a while: look "
+    "`find`: a few words of what you wrote, then read it to the owner or go on. If it takes minutes (an agent at work), leave "
+    "`muse-watch window '<title>' '<note>'` in system.run and end your turn: this PC tells you when it is done. "
+    "A person who may take a while: look "
     "once that way, and if there is nothing tell the owner. A forum, a post, an email, a search or a form: nobody "
     "answers on the spot, so do not wait; just check that it went through.")
 

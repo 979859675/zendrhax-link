@@ -123,7 +123,7 @@ _HINTS = [
      "Abre un programa o una ventana"),
     (r"\bmuse-session\s+(start|send|run)\b",
      "Usa una terminal que sigue abierta en segundo plano"),
-    (r"\bmuse-watch\s+(in|at|session|process|file|battery|disk|back|away)\b",
+    (r"\bmuse-watch\s+(in|at|session|process|window|file|battery|disk|back|away)\b",
      "Deja al PC pendiente de algo, para que avise a Muse cuando ocurra"),
 ]
 

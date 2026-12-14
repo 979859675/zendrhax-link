@@ -52,7 +52,8 @@ KEEP_UNSENT_S = 24 * 3600   # un aviso que no pudo salir en un día ya no intere
 MAX_TIMER_S = 366 * 24 * 3600
 MAX_FOLDER_NAMES = 5000
 BACK_S = 30                 # menos que esto sin tocar el PC: el dueño está delante
-ONCE_ONLY = ("in", "session", "process")
+MAX_WINDOWS = 3             # encargos de ventana a la vez: cada uno tiene su lector en marcha
+ONCE_ONLY = ("in", "session", "process", "window")
 _PARTIAL = (".crdownload", ".part", ".partial", ".download", ".tmp")
 # PowerShell lee 30s y 1d como números (les quita la letra): por eso las unidades largas.
 _DURATION = re.compile(r"(\d+)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hours?|d|days?)\Z", re.IGNORECASE)
@@ -66,6 +67,9 @@ muse-watch: have this PC message you when something happens.
   muse-watch at <HH:mm> '<note>'            also 'yyyy-MM-dd HH:mm'
   muse-watch session <name> '<note>'        what runs in that muse-session ends
   muse-watch process <name|pid> '<note>'    that program closes
+  muse-watch window <title> '<note>'        what that window says changed and has
+                                            been still for 10 seconds: someone
+                                            answered. Part of its title is enough
   muse-watch file <path> '<note>'           it appears, changes or is deleted;
                                             a folder: something new in it
   muse-watch battery <percent> '<note>'     on battery, at or below that
@@ -78,7 +82,8 @@ muse-watch: have this PC message you when something happens.
 
 When it happens you get a chat message from this PC with your note, so write
 in the note what you will want to do then. It tells you once; add -Repeat to
-keep watching (at HH:mm then means every day; not for in, session, process).
+keep watching (at HH:mm then means every day; not for in, session, process,
+window).
 The owner sees these in the app and can remove any. They survive a restart.
 """
 
@@ -157,8 +162,9 @@ class _ProcessEntry(ctypes.Structure):
 class Probes:
     """El PC de verdad. Las pruebas ponen otro."""
 
-    def __init__(self, sessions_root: Path | None = None) -> None:
+    def __init__(self, sessions_root: Path | None = None, windows=None) -> None:
         self.sessions_root = sessions_root
+        self.windows = windows      # ``window_watch.Windows``; solo en el motor
 
     def now(self) -> float:
         return time.time()
@@ -215,6 +221,29 @@ class Probes:
             return int(target) in processes
         name = target.lower()
         return any(exe in (name, name + ".exe") for exe in processes.values())
+
+    def titled(self, title: str) -> str:
+        """El título entero de una ventana a la vista que contiene ese texto, o ""."""
+        user32 = ctypes.WinDLL("user32")
+        found: list[str] = []
+
+        def visit(window, _data) -> int:
+            if user32.IsWindowVisible(wintypes.HWND(window)):
+                text = ctypes.create_unicode_buffer(512)
+                user32.GetWindowTextW(wintypes.HWND(window), text, 512)
+                if title.lower() in text.value.lower():
+                    found.append(text.value)
+            return 1
+        user32.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(visit), None)
+        return found[0] if found else ""
+
+    def window(self, watch_id: str, title: str, state: dict) -> str:
+        """Cómo acabó de cambiar esa ventana, o "" si todavía nada."""
+        return self.windows.look(watch_id, title, state) if self.windows is not None else ""
+
+    def keep_windows(self, wanted: set[str]) -> None:
+        if self.windows is not None:
+            self.windows.keep(wanted)
 
     def signature(self, path: str) -> list | None:
         try:
@@ -301,6 +330,15 @@ def happened(watch: dict, probes: Probes) -> str | None:
     if kind == "process":
         return None if probes.running(target) else Fact(
             f"the program {target!r} is no longer running", "closed", target=target)
+    if kind == "window":
+        how = probes.window(watch["id"], target, state)
+        if not how:
+            return None
+        if how == "gone":
+            return Fact(f"the window {target!r} is not open, or it cannot be read", "window_gone", target=target)
+        return Fact(f"what the window {target!r} says changed" + (
+            " and has been still for a while" if how == "still" else " and is still changing after half an hour"),
+            "window_still" if how == "still" else "window_moving", target=target)
     if kind == "file":
         seen = probes.signature(target)
         if "base" not in state:
@@ -391,7 +429,10 @@ class Watcher:
         """Una pasada. Devuelve los encargos con un aviso por salir, el más antiguo primero."""
         waiting: list[dict] = []
         now = self.probes.now()
-        for watch in load(self.directory):
+        watching = load(self.directory)
+        self.probes.keep_windows({watch["id"] for watch in watching
+                                  if watch.get("kind") == "window" and not watch.get("notice")})
+        for watch in watching:
             before = json.dumps(watch, sort_keys=True)
             notice = watch.get("notice")
             if notice and now - notice.get("at", now) > KEEP_UNSENT_S:
@@ -417,6 +458,10 @@ class Watcher:
                 waiting.append(watch)
         return sorted(waiting, key=lambda watch: watch["notice"]["at"])
 
+    def rest(self) -> None:
+        """No se puede avisar ahora (la pausa, o el dueño lo apagó): tampoco se mira nada."""
+        self.probes.keep_windows(set())
+
     def sent(self, watch: dict) -> None:
         """El aviso salió: un encargo de una vez se acaba; uno que se repite, sigue."""
         if not watch.get("repeat"):
@@ -441,6 +486,7 @@ def _describe(watch: dict) -> str:
         "at": lambda: "at " + time.strftime("%Y-%m-%d %H:%M", time.localtime(watch["due"])),
         "session": lambda: f"when session {target!r} finishes",
         "process": lambda: f"when {target!r} closes",
+        "window": lambda: f"when what the window {target!r} says changes and then stays still",
         "file": lambda: f"when {target} changes",
         "battery": lambda: f"when the battery is at {amount}% or less",
         "disk": lambda: f"when drive {target}: has less than {amount} GB free",
@@ -512,6 +558,13 @@ def build(kind: str, values: list[str], repeat: bool, probes: Probes) -> dict:
         if not probes.running(first):
             raise Problem(f"no program called {first!r} is running now")
         watch["target"] = first
+    elif kind == "window":
+        title = " ".join(first.split())
+        if not title:
+            raise Problem("say part of the window's title")
+        if not probes.titled(title):
+            raise Problem(f"no open window has {title!r} in its title")
+        watch["target"] = title
     elif kind == "file":
         path = os.path.abspath(os.path.expandvars(os.path.expanduser(first)))
         if not os.path.isdir(os.path.dirname(path)):
@@ -534,7 +587,8 @@ def build(kind: str, values: list[str], repeat: bool, probes: Probes) -> dict:
     return watch
 
 
-def command(args: list[str], out, directory: Path, probes: Probes, allowed: bool = True) -> int:
+def command(args: list[str], out, directory: Path, probes: Probes, allowed: bool = True,
+            may_look: bool = True) -> int:
     repeat = any(arg.lower() == "-repeat" for arg in args)
     everything = any(arg.lower() == "-all" for arg in args)
     args = [arg for arg in args if arg.lower() not in ("-repeat", "-all")]
@@ -555,18 +609,26 @@ def command(args: list[str], out, directory: Path, probes: Probes, allowed: bool
                 raise Problem(f"there is no {watch_id!r}; see `muse-watch list`")
         out.write(f"Cancelled: {', '.join(chosen) if chosen else 'nothing was being watched'}.\n")
         return 0
-    if verb not in ("in", "at", "session", "process", "file", "battery", "disk", "back", "away"):
+    if verb not in ("in", "at", "session", "process", "window", "file", "battery", "disk", "back", "away"):
         raise Problem(f"unknown: {verb!r}; see `muse-watch help`")
     if not allowed:
         raise Problem("the owner has turned off messages from this PC to you (Permissions in the app); "
                       "tell them instead of trying again")
     if len(watches) >= MAX_WATCHES:
         raise Problem(f"there are already {MAX_WATCHES}; cancel one first (`muse-watch list`)")
+    if verb == "window":
+        if not may_look:
+            raise Problem("watching a window needs `See the screen` set to without asking (Permissions in the "
+                          "app), and only the owner changes it; use `muse-watch in 2min` and look then")
+        if sum(watch.get("kind") == "window" for watch in watches) >= MAX_WINDOWS:
+            raise Problem(f"there are already {MAX_WINDOWS} windows being watched; cancel one first")
     watch = build(verb, args[1:], repeat, probes)
     taken = {item["id"] for item in watches}
     watch["id"] = next(f"w{number}" for number in range(1, 10000) if f"w{number}" not in taken)
     _write(directory, watch, new=True)
-    out.write(f"Watching: {_describe(watch)}\nYou will get a chat message from this PC when it happens.\n")
+    out.write(f"Watching: {_describe(watch)}\nYou will get a chat message from this PC when it happens.\n"
+              + ("Leave that window in view: a browser that is minimized or completely covered stops updating, and "
+                 "the message waits until it can be seen again.\n" if verb == "window" else ""))
     return 0
 
 
@@ -587,7 +649,8 @@ def main(argv: list[str]) -> int:
     sessions_root = os.environ.get("MUSEWIN_SESSIONS_DIR")
     probes = Probes(Path(sessions_root) if sessions_root else None)
     try:
-        return command(argv, sys.stdout, Path(directory), probes, os.environ.get("MUSEWIN_WATCH") != "off")
+        return command(argv, sys.stdout, Path(directory), probes, os.environ.get("MUSEWIN_WATCH") != "off",
+                       os.environ.get("MUSEWIN_WATCH_SCREEN") == "on")
     except Problem as problem:
         print(f"muse-watch: {problem}", file=sys.stderr)
         return 1

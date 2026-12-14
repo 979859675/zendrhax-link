@@ -376,6 +376,7 @@ internal static class Strings
         ["Cada día a las {0}"] = "Every day at {0}",
         ["El {0}"] = "On {0}",
         ["Cuando termine lo que corre en la terminal «{0}»"] = "When what runs in the terminal “{0}” ends",
+        ["Cuando cambie lo que pone la ventana «{0}»"] = "When what the window “{0}” says changes",
         ["Cuando se cierre el programa «{0}»"] = "When the program “{0}” closes",
         ["Cuando cambie «{0}»"] = "When “{0}” changes",
         ["Cuando la batería baje al {0} %"] = "When the battery drops to {0}%",

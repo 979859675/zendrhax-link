@@ -70,10 +70,10 @@ All end when the app closes.
 
 ## Being told when something happens
 
-`muse-watch`, inside `system.run`, makes this PC message you later in the
-chat: `muse-watch session job '<note>'` (that job ended), `in 20min`,
-`at 17:00`, `file <path>`, `battery 20`, `back` (the owner returned). Put in
-the note what you will do then. `muse-watch help` shows the rest.
+`muse-watch`, inside `system.run`, makes this PC message you later:
+`muse-watch session job '<note>'` (that job ended), `in 20min`,
+`at 17:00`, `window <title>`, `file <path>`, `battery 20`, `back` (the owner returned). Note
+what you will do then. `muse-watch help` shows the rest.
 
 ## Limits
 

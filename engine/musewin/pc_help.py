@@ -266,8 +266,11 @@ a chat), without getting lost.
 - Wait only where an answer is coming now. Another AI answers within seconds or a minute: wait for
   it. A person in a chat may be there or not: wait once, and if nothing comes tell the owner and go
   on with something else. A forum, a post, a comment or an email is answered in hours or never:
-  check that it was sent and finish; look again later only if the owner wants. Nothing new after two
-  waits in a row means stop waiting and say so.
+  check that it was sent and finish; look again later only if the owner wants.
+- The other side takes minutes (an agent that runs commands, such as Claude Code)? Do not keep
+  waiting: `muse-watch window '<title>' 'read the answer with full_text and go on with ...'` inside
+  `system.run`, say you will be back, and end your turn. This PC messages you when that window has
+  changed and gone quiet. Then read it: if they were only pausing, leave the same watch again.
 - To keep a conversation with another AI going: write and send with `screen.input`, read the answer as above, write
   the next message, and so on in the same turn. Do not stop after each message to ask whether to go
   on, if the owner already asked you to carry on. Stop when the goal is reached, after the number of
@@ -291,6 +294,10 @@ Having this PC message you later, in the chat: `muse-watch`, inside `system.run`
 - `muse-watch session job '<note>'`: when that background job ends.
 - `muse-watch in 20min '<note>'`, `muse-watch at 17:00 '<note>'`.
 - `muse-watch process <name|pid> '<note>'`: when that program closes.
+- `muse-watch window '<part of its title>' '<note>'`: when what that window says has changed and then
+  been still for 10 seconds, for example another AI that finished answering. What the owner types
+  there does not count. It needs to see the screen without asking, and the window in view: minimized
+  or completely covered by another, it waits until it can be seen.
 - `muse-watch file <path> '<note>'`, `muse-watch battery 20 '<note>'`, `muse-watch back '<note>'`
   (the owner returned to the PC). `muse-watch list` and `muse-watch cancel <id>` manage them.
 Put in the note what you will do then. `muse-watch help` shows the rest. Separately, the PC

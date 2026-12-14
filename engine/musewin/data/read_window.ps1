@@ -12,7 +12,11 @@
 #
 # Con -Page no da elementos: da el texto de la página o del documento, entero y en orden, también lo
 # que hay que bajar para ver. Con -WaitMs espera a que cambie y se quede quieto (alguien está
-# contestando). Sale el texto y una última línea: "#", si se recortó y cómo acabó la espera.
+# contestando). Sale el texto y una última línea: "#", si se recortó, cómo acabó la espera y la huella
+# de lo que pone (sin contar los campos donde se escribe).
+#
+# Con -Watch no sale ningún texto: se queda mirando una ventana hasta que lo que pone deja de tener la
+# huella -Base y lleva un rato quieto, y entonces lo dice y acaba. También acaba si muere -Parent.
 #
 # La lectura va en C# y no en PowerShell por tres motivos, los tres vistos en pruebas:
 # - En PowerShell, $true -eq <cualquier objeto> da verdadero, y al comparar con NotSupported
@@ -26,7 +30,10 @@ param(
     [int]$MaxMs = 5000,
     [switch]$Follow,
     [switch]$Page,
-    [int]$WaitMs = 0
+    [int]$WaitMs = 0,
+    [switch]$Watch,
+    [string]$Base = "",
+    [int]$Parent = 0
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -37,6 +44,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -163,6 +171,7 @@ namespace MuseWin
         private sealed class Sheet
         {
             public readonly StringBuilder Text = new StringBuilder();
+            public readonly StringBuilder Said = new StringBuilder();    // lo mismo, sin los campos donde se escribe
             public int Nodes;
             public bool Cut;
             public Stopwatch Watch = Stopwatch.StartNew();
@@ -170,8 +179,16 @@ namespace MuseWin
             private Rect last = Rect.Empty;
             private bool lastCell;
 
-            public void Add(string text, Rect box, bool cell)
+            // La huella de lo que pone. Que el dueño escriba en la casilla no es que le hayan contestado.
+            public string Mark()
             {
+                using (var sha = SHA256.Create())
+                    return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes((Said.Length > 0 ? Said : Text).ToString()))).Replace("-", "");
+            }
+
+            public void Add(string text, Rect box, bool cell, bool field)
+            {
+                if (!field) Said.Append(text).Append('\n');
                 if (Text.Length > 0)
                 {
                     if (!Beside(box)) Text.Append('\n');
@@ -230,14 +247,15 @@ namespace MuseWin
         }
 
         // True si salió algo de él o de lo que lleva dentro. De una contraseña no sale nada.
-        private static bool Collect(AutomationElement element, Sheet sheet, int depth)
+        private static bool Collect(AutomationElement element, Sheet sheet, int depth, bool field)
         {
             if (Is(element, AutomationElement.IsPasswordProperty, true)) return false;
             if (depth > 200 || ++sheet.Nodes > sheet.MaxNodes || sheet.Watch.ElapsedMilliseconds > sheet.MaxMs) { sheet.Cut = true; return false; }
             var any = false;
-            foreach (var child in Inside(element)) any |= Collect(child, sheet, depth + 1);
-            if (any) return true;
             var kind = Kind(element);
+            field |= kind == "Edit";
+            foreach (var child in Inside(element)) any |= Collect(child, sheet, depth + 1, field);
+            if (any) return true;
             string text;
             if (kind == "Text" || kind == "Hyperlink" || kind == "ListItem" || kind == "DataItem" || kind == "HeaderItem" || kind == "TreeItem")
                 text = Cached(element, AutomationElement.NameProperty) as string;
@@ -246,7 +264,7 @@ namespace MuseWin
             else return false;
             if (string.IsNullOrWhiteSpace(text)) return false;
             var place = Cached(element, AutomationElement.BoundingRectangleProperty);
-            sheet.Add(text, place is Rect ? (Rect)place : Rect.Empty, kind == "DataItem" || kind == "HeaderItem");
+            sheet.Add(text, place is Rect ? (Rect)place : Rect.Empty, kind == "DataItem" || kind == "HeaderItem", field);
             return true;
         }
 
@@ -264,8 +282,8 @@ namespace MuseWin
             // En un navegador, la página; sus botones y su barra de direcciones no son lo que se lee.
             var pages = new List<AutomationElement>();
             foreach (var root in roots) Documents(root, pages, 0);
-            foreach (var page in pages) Collect(page, sheet, 0);
-            if (sheet.Text.Length == 0) foreach (var root in roots) Collect(root, sheet, 0);
+            foreach (var page in pages) Collect(page, sheet, 0, false);
+            if (sheet.Text.Length == 0) foreach (var root in roots) Collect(root, sheet, 0, false);
             return sheet;
         }
 
@@ -289,7 +307,7 @@ namespace MuseWin
                     Thread.Sleep(LookEveryMs);
                     var next = Whole(handles, maxNodes, maxMs);
                     if (next == null) { state = "gone"; break; }
-                    if (!next.Text.Equals(sheet.Text)) { changed = true; still.Restart(); }
+                    if (next.Mark() != sheet.Mark()) { changed = true; still.Restart(); }
                     sheet = next;
                     if (changed && still.ElapsedMilliseconds >= StillMs) { state = "still"; break; }
                     if (!changed && still.ElapsedMilliseconds >= NothingNewMs) { state = "same"; break; }
@@ -297,7 +315,46 @@ namespace MuseWin
                 if (state == "moving" && !changed) state = "same";
             }
             var text = sheet == null ? "" : sheet.Text.ToString();
-            return text + "\n#\t" + (sheet != null && sheet.Cut ? "cut" : "whole") + "\t" + state + "\n";
+            return text + "\n#\t" + (sheet != null && sheet.Cut ? "cut" : "whole") + "\t" + state + "\t" + (sheet == null ? "" : sheet.Mark()) + "\n";
+        }
+
+        [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+
+        private const int WatchEveryMs = 3000;
+        private const int WatchStillMs = 10000;              // quien trabaja despacio hace pausas más largas
+        private const int WatchMovingMs = 30 * 60 * 1000;    // cambia sin parar (un reloj, un vídeo): se avisa igual
+
+        private static bool Lives(int parent)
+        {
+            try { using (var process = Process.GetProcessById(parent)) return !process.HasExited; }
+            catch (Exception) { return false; }
+        }
+
+        // Dice primero la huella de partida y después, cuando llegue, cómo acabó: still, moving o gone.
+        public static void Wait(string handles, int maxNodes, int maxMs, string start, int parent, TextWriter answers)
+        {
+            RealPixels();
+            var window = new IntPtr(long.Parse(handles.Split(',')[0]));
+            var still = Stopwatch.StartNew();
+            Stopwatch moving = null;
+            var last = "";
+            for (var looks = 0; Lives(parent); Thread.Sleep(WatchEveryMs))
+            {
+                if (!IsWindow(window)) { answers.Write("gone\n"); return; }
+                if (IsIconic(window)) { still.Restart(); continue; }      // minimizada no cuenta lo que tiene
+                var sheet = Whole(handles, maxNodes, maxMs);
+                if (sheet == null || sheet.Text.Length == 0) continue;
+                if (looks++ == 0) continue;                               // la primera despierta a los navegadores
+                var mark = sheet.Mark();
+                if (start.Length == 0) start = mark;
+                if (last.Length == 0) { answers.Write("from " + start + "\n"); answers.Flush(); }
+                if (mark != last) { last = mark; still.Restart(); }
+                if (mark == start) { moving = null; continue; }
+                if (moving == null) moving = Stopwatch.StartNew();
+                if (still.ElapsedMilliseconds >= WatchStillMs) { answers.Write("still\n"); return; }
+                if (moving.ElapsedMilliseconds >= WatchMovingMs) { answers.Write("moving\n"); return; }
+            }
         }
 
         // Lo que hay ahora mismo en cada punto que se le pregunta, de dentro afuera.
@@ -368,5 +425,6 @@ namespace MuseWin
 }
 "@
 if ($Page) { [Console]::Out.Write([MuseWin.Reader]::Page($Handles, $MaxNodes, $MaxMs, $WaitMs)); exit }
+if ($Watch) { [MuseWin.Reader]::Wait($Handles, $MaxNodes, $MaxMs, $Base, $Parent, [Console]::Out); exit }
 if ($Follow) { [MuseWin.Reader]::Follow([Console]::In, [Console]::Out); exit }
 [Console]::Out.Write([MuseWin.Reader]::Read($Handles, $MaxElements, $MaxNodes, $MaxMs))

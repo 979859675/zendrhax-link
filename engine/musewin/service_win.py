@@ -36,7 +36,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import pointing, project_access, screen_use, secret_store, sessions, text_files, watches
+from musewin import pointing, project_access, screen_use, secret_store, sessions, text_files, watches, window_watch
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -507,7 +507,7 @@ async def watch_pc(service: WindowsService, watcher: watches.Watcher, allowed: C
     while True:
         await asyncio.sleep(poll_s)
         try:
-            waiting = await asyncio.to_thread(watcher.tick) if allowed() else []
+            waiting = await asyncio.to_thread(watcher.tick if allowed() else watcher.rest) or []
             listing = await asyncio.to_thread(watcher.listing)
             if listing != shown:
                 shown = listing
@@ -704,7 +704,8 @@ def run(app: bool = False) -> int:
     # El PC solo le escribe a Muse por su cuenta si el dueño lo deja.
     may_notify = lambda: permissions.mode("pc.notice") != "deny" and not brake.active     # noqa: E731
     executor.may_notify = may_notify
-    probes = watches.Probes(sessions_dir())
+    probes = watches.Probes(sessions_dir(), window_watch.Windows(
+        lambda: permissions.mode("screen.capture") == "allow", executor.last_read))
     # Lo que el PC le escribe a Muse sale en el chat: la frase para el dueño va en el idioma de la app.
     spoken = lambda: notices.language(config.state_dir().parent)     # noqa: E731
     executor.language = spoken

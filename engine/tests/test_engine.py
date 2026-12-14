@@ -48,7 +48,7 @@ from musewin.approvals import (  # noqa: E402
 )
 from musewin.executor_win import WindowsExecutor  # noqa: E402
 from musewin import (desktop_input, elevated, first_setup, pointing, screen, screen_text, sessions, terminal,  # noqa: E402
-                     senses, text_files, watches)
+                     senses, text_files, watches, window_watch)
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin import app_update, awake, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
 from musewin import brake, own_files, project_access, screen_use  # noqa: E402
@@ -1435,7 +1435,7 @@ class ReadTest(unittest.TestCase):
 class PageTest(unittest.TestCase):
     """``screen.read`` con ``full_text``: leer de verdad lo que pone, entero, y esperar a que acabe."""
 
-    TEXT = "Pregunta uno\nRespuesta vieja\n\nPregunta  dos\nRespuesta nueva,\nhasta el final\n#\twhole\tnow\n"
+    TEXT = "Pregunta uno\nRespuesta vieja\n\nPregunta  dos\nRespuesta nueva,\nhasta el final\n#\twhole\tnow\tAB12\n"
 
     def setUp(self) -> None:
         self.desktop = FakeDesktop()
@@ -1477,7 +1477,7 @@ class PageTest(unittest.TestCase):
     def test_waiting_says_how_it_ended(self) -> None:
         for state, expected in (("still", "probably finished"), ("same", "never report an earlier one as new"),
                                 ("moving", "call again before you report"), ("gone", "closed while waiting")):
-            self.output = f"hola\n#\twhole\t{state}\n"
+            self.output = f"hola\n#\twhole\t{state}\tAB12\n"
             self.assertIn(expected, self.text(wait=30))
         argv, seconds = self.ran[-1]
         self.assertEqual((argv[argv.index("-WaitMs") + 1], seconds), ("30000", screen_text.READ_TIMEOUT_S + 30))
@@ -1485,7 +1485,7 @@ class PageTest(unittest.TestCase):
     def test_a_very_long_text_comes_in_parts(self) -> None:
         words = " ".join(f"p{number}" for number in range(12000))
         for state, first in (("now", "p0 "), ("still", None)):
-            self.output = f"{words}\n#\twhole\t{state}\n"
+            self.output = f"{words}\n#\twhole\t{state}\tAB12\n"
             notes, text = self.text().split("\n---\n")
             self.assertEqual(len(text), screen_text.MAX_TEXT)
             self.assertTrue(text.startswith(first) if first else text.endswith("p11999"))      # si esperaba algo, está al final
@@ -1501,7 +1501,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("too long", self.read()["error"])
         self.late, self.code = False, 1
         self.assertIn("reader failed", self.read()["error"])
-        self.code, self.output = 0, "\n#\twhole\tnow\n"
+        self.code, self.output = 0, "\n#\twhole\tnow\tAB12\n"
         self.assertIn("Use screen.capture", self.text())
 
     def test_the_owner_sees_that_it_reads_everything(self) -> None:
@@ -1526,6 +1526,71 @@ class PageTest(unittest.TestCase):
         with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
             self.assertIn("Judge whether one is coming", self.executor.run("screen.input", {"steps": [write, enter]})["payload"]["note"])
             self.assertNotIn("Judge whether one is coming", self.executor.run("screen.input", {"steps": [write]})["payload"]["note"])
+
+    def test_what_muse_read_last_is_the_starting_point_until_it_touches_something(self) -> None:
+        self.assertEqual(self.executor.last_read(7), "")
+        self.text()
+        self.assertEqual(self.executor.last_read(7), "AB12")
+        self.executor.run("screen.input", {"steps": [{"do": "wait", "seconds": 0}]})
+        self.assertEqual(self.executor.last_read(7), "")
+
+
+class WindowWatchTest(unittest.TestCase):
+    """``muse-watch window``: cuándo mira y cuándo no, con un lector de mentira."""
+
+    class Reader:
+        def __init__(self, handles, base):
+            self.handles, self.given, self.base, self.end, self.broken, self.closed = handles, base, base or "INICIO", "", False, False
+
+        def close(self): self.closed = True
+
+    def setUp(self) -> None:
+        self.desktop = FakeDesktop()
+        self.allowed, self.read, self.readers = True, "", []
+
+        def start(handles, base):
+            self.readers.append(self.Reader(handles, base))
+            return self.readers[-1]
+        self.windows = window_watch.Windows(lambda: self.allowed, lambda handle: self.read, lambda: self.desktop, start)
+
+    def look(self, state: dict) -> str:
+        return self.windows.look("w1", "notas", state)
+
+    def test_it_tells_once_and_remembers_where_it_started(self) -> None:
+        state: dict = {}
+        self.assertEqual((self.look(state), self.look(state)), ("", ""))
+        self.assertEqual((len(self.readers), self.readers[0].handles, state), (1, [7, 8], {"base": "INICIO"}))
+        self.readers[0].end = "still"
+        self.assertEqual(self.look(state), "still")
+        self.assertTrue(self.readers[0].closed)
+
+    def test_it_starts_from_what_muse_read_last(self) -> None:
+        self.read = "LEIDO"
+        self.look({})
+        self.assertEqual(self.readers[0].given, "LEIDO")
+
+    def test_without_permission_or_paused_nobody_looks(self) -> None:
+        state: dict = {}
+        self.look(state), self.look(state)
+        self.allowed = False
+        self.assertEqual(self.look(state), "")
+        self.assertTrue(self.readers[0].closed)
+        self.allowed = True
+        self.look(state)
+        self.assertEqual(self.readers[1].given, "INICIO")       # lo que cambió mientras tanto también cuenta
+        self.windows.keep(set())
+        self.assertTrue(self.readers[1].closed)
+
+    def test_a_reader_that_dies_is_started_again(self) -> None:
+        self.look({})
+        self.readers[0].broken = True
+        self.assertEqual(self.look({}), "")
+        self.assertEqual(len(self.readers), 2)
+
+    def test_it_never_looks_at_the_app_itself(self) -> None:
+        self.desktop.info = lambda handle: WindowInfo(7, 70, "notas", "zendrhaxlink.exe")
+        self.assertEqual(self.look({}), "gone")
+        self.assertEqual(self.readers, [])
 
 
 class PointTest(unittest.TestCase):
@@ -1924,12 +1989,17 @@ class FakeProbes(watches.Probes):
         self.clock = 1_800_000_000.0
         self.sessions: dict[str, tuple[str, str]] = {}
         self.programs = {"notepad.exe"}
+        self.titles = ["Chat - Navegador"]
+        self.seen_window, self.kept = "", set()
         self.files: dict[str, list | None] = {}
         self.power: tuple[bool, int] | None = (True, 80)
         self.idle = 0.0
 
     def now(self): return self.clock
     def session(self, name): return self.sessions.get(name, ("gone", ""))
+    def titled(self, title): return next((name for name in self.titles if title.lower() in name.lower()), "")
+    def window(self, watch_id, title, state): return self.seen_window
+    def keep_windows(self, wanted): self.kept = wanted
     def running(self, target): return target.lower() in self.programs or target.lower() + ".exe" in self.programs
     def signature(self, path): return self.files.get(path)
     def battery(self): return self.power
@@ -1961,6 +2031,35 @@ class WatchesTest(unittest.TestCase):
     def deliver(self) -> None:
         for watch in self.watcher.tick():
             self.watcher.sent(watch)
+
+    def test_a_window_that_changed_and_went_quiet(self) -> None:
+        told = self.ask("window", "chat", "lee la respuesta")
+        self.assertIn("then stays still", told)
+        self.assertIn("Leave that window in view", told)
+        self.assertEqual((self.fired(), self.probes.kept), ([], {"w1"}))
+        self.probes.seen_window = "still"
+        self.assertEqual(self.fired(), ["what the window 'chat' says changed and has been still for a while"])
+        self.probes.seen_window = ""
+        self.deliver()
+        self.assertEqual((self.fired(), self.probes.kept, watches.load(self.folder)), ([], set(), []))
+        self.ask("window", "chat", "x")
+        self.probes.seen_window = "gone"
+        self.assertIn("is not open", self.fired()[0])
+        self.fired()
+        self.assertEqual(self.probes.kept, set())       # ya avisó: no se sigue mirando
+        self.ask("window", "chat", "y")
+        self.watcher.rest()
+        self.assertEqual(self.probes.kept, set())
+
+    def test_a_window_needs_permission_to_see_the_screen(self) -> None:
+        with self.assertRaises(watches.Problem) as caught:
+            watches.command(["window", "chat", "x"], io.StringIO(), self.folder, self.probes, True, False)
+        self.assertIn("only the owner changes it", str(caught.exception))
+        self.assertIn("no open window has", self.refused("window", "otra", "x"))
+        self.assertIn("does not apply", self.refused("window", "chat", "x", "-Repeat"))
+        for _ in range(watches.MAX_WINDOWS):
+            self.ask("window", "chat", "x")
+        self.assertIn("already 3 windows", self.refused("window", "chat", "x"))
 
     def test_a_timer_tells_muse_once_with_its_note(self) -> None:
         self.assertIn("Watching: w1", self.ask("in", "20m", "mira  el horno"))
@@ -3370,6 +3469,9 @@ class WatchToolTest(unittest.TestCase):
     def test_mistakes_and_the_owner_switch_are_told_to_muse(self) -> None:
         wrong = self.shell("muse-watch session nada 'x'")
         self.assertIn("muse-watch: there is no session called 'nada'", wrong["stderr"])
+        self.assertIn("needs `See the screen`", self.shell("muse-watch window x 'x'")["stderr"])
+        self.executor.may_send_screen = lambda: True
+        self.assertIn("no open window has", self.shell("muse-watch window 'no existe esta ventana' 'x'")["stderr"])
         self.executor.may_notify = lambda: False
         off = self.shell("muse-watch in 20m 'x'")
         self.assertIn("the owner has turned off", off["stderr"])

@@ -86,6 +86,8 @@ class Page:
     text: str
     cut: bool               # había más de lo que se leyó
     state: str              # now: sin esperar; still: cambió y paró; same: no cambió; moving: aún cambia; gone: se cerró
+    handle: int = 0
+    mark: str = ""          # la huella de lo que pone: para saber después si ha cambiado
 
 
 def parse(output: str) -> tuple[list[Element], bool]:
@@ -321,7 +323,7 @@ def _aim(window: str | None, desktop: Desktop) -> tuple[int, str, dict, list[int
 
 def page(window: str | None, wait: float, desktop: Desktop | None, run) -> Page:
     """El texto entero de una ventana. ``run`` lanza el lector: (orden, segundos) -> salida, código, si agotó el tiempo."""
-    _, title, _, handles = _aim(window, desktop or Desktop())
+    handle, title, _, handles = _aim(window, desktop or Desktop())
     output, code, late = run(
         _command("-Page", "-Handles", ",".join(str(handle) for handle in handles), "-WaitMs", str(int(wait * 1000))),
         READ_TIMEOUT_S + wait)
@@ -329,9 +331,9 @@ def page(window: str | None, wait: float, desktop: Desktop | None, run) -> Page:
         raise ReadError("reading the window took too long; use screen.capture for this one")
     text, _, end = output.decode("utf-8", "replace").replace("\r\n", "\n").rstrip("\n").rpartition("\n")
     fields = end.split("\t")
-    if code != 0 or len(fields) != 3 or fields[0] != "#":
+    if code != 0 or len(fields) != 4 or fields[0] != "#":
         raise ReadError("the window reader failed")
-    return Page(title, text, fields[1] == "cut", fields[2])
+    return Page(title, text, fields[1] == "cut", fields[2], handle, fields[3])
 
 
 def read(window: str | None = None, desktop: Desktop | None = None, run=_run_script) -> Reading:

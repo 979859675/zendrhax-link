@@ -446,6 +446,7 @@ public sealed class Watch
                 "in" or "at" => Loc.T("El {0}", Loc.DayAndTime(DueTime)),
                 "session" => Loc.T("Cuando termine lo que corre en la terminal «{0}»", Target),
                 "process" => Loc.T("Cuando se cierre el programa «{0}»", Target),
+                "window" => Loc.T("Cuando cambie lo que pone la ventana «{0}»", Target),
                 "file" => Loc.T("Cuando cambie «{0}»", Target),
                 "battery" => Loc.T("Cuando la batería baje al {0} %", Amount),
                 "disk" => Loc.T("Cuando en el disco {0} queden menos de {1} GB", Target, Amount),

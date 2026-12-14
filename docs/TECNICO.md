@@ -101,6 +101,7 @@ sustituye lo que depende de Linux:
 | `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
 | `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
 | `pointing.py` | No sustituye nada: añade `screen.point`, una marca en la pantalla del dueño alrededor de algo |
+| `window_watch.py` | No sustituye nada: los lectores de los encargos de ventana de `muse-watch` |
 | `watches.py` | No sustituye nada: añade `muse-watch`, encargos para que el PC le escriba a Muse cuando ocurre algo |
 | `pair_assistant.py` | No sustituye nada: el asistente que hace por el usuario los pasos de WSL para vincular (ver "Emparejado") |
 | `notices.py` | No sustituye nada: cómo se redacta lo que el PC le escribe a Muse (frase para el dueño, en su idioma, y bloque de instrucciones para Muse) |
@@ -684,6 +685,7 @@ dime si compiló").
 | `in 20min`, `at 17:00`, `at '2026-12-24 09:00'` | llega la hora |
 | `session <nombre>` | termina lo que corre en esa terminal de `muse-session` |
 | `process <nombre o pid>` | ese programa se cierra |
+| `window <título>` | cambia lo que pone esa ventana y lleva 10 s quieta: alguien contestó |
 | `file <ruta>` | aparece, cambia o se borra; en una carpeta, algo nuevo |
 | `battery <porcentaje>` | con batería y a ese nivel o menos |
 | `disk <unidad> <GB>` | queda menos espacio libre que ese |
@@ -706,6 +708,17 @@ dime si compiló").
 - `watches.py` es a la vez la herramienta (se ejecuta suelta con `python -I`,
   solo biblioteca estándar) y el vigilante que importa el motor, que mira
   cada 2 segundos.
+- **`window`** (`window_watch.py`) es para quien tarda minutos en contestar, como
+  otra IA que está trabajando. Un lector propio mira cada 3 segundos y solo
+  devuelve una huella del texto, nunca lo que pone. Parte de lo último que Muse
+  leyó en esa ventana, así que también cuenta lo que llegó justo después. Lo que
+  se escribe en una casilla no cuenta. Tres a la vez como mucho, y solo con «Ver la
+  pantalla» en «sin preguntar»: si no, estaría mirando sin que el dueño lo viera
+  pedir. Con la pausa deja de mirar y al reanudar sigue desde donde estaba. No
+  enciende el borde verde; se ve en la lista de encargos. Límites: si la otra parte
+  se para más de 10 s a mitad, avisa antes de tiempo. Y la ventana tiene que estar a
+  la vista: un navegador minimizado o tapado del todo deja de actualizar la página
+  (comprobado con Edge), y el aviso llega cuando vuelve a verse.
 - Trampa conocida: PowerShell lee `30s` y `1d` como números; por eso las
   unidades son `sec`, `min`, `h`, `day`.
 - Límite: con el PC apagado o suspendido no se mira nada; lo que tocaba
