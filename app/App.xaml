@@ -8,6 +8,79 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="LinkCanvas" Color="#101215" />
+                    <SolidColorBrush x:Key="LinkRail" Color="#16191E" />
+                    <SolidColorBrush x:Key="LinkSurface" Color="#1C2026" />
+                    <SolidColorBrush x:Key="LinkInset" Color="#242A32" />
+                    <SolidColorBrush x:Key="LinkStroke" Color="#30373F" />
+                    <SolidColorBrush x:Key="LinkAccent" Color="#55E6C4" />
+                    <SolidColorBrush x:Key="LinkTint" Color="#173831" />
+                    <SolidColorBrush x:Key="LinkBlue" Color="#94BFFF" />
+                    <SolidColorBrush x:Key="LinkBlueTint" Color="#222E40" />
+                    <SolidColorBrush x:Key="LinkWarn" Color="#FFC36D" />
+                    <SolidColorBrush x:Key="LinkWarnTint" Color="#302A23" />
+                    <SolidColorBrush x:Key="LinkRed" Color="#FF969B" />
+                    <SolidColorBrush x:Key="LinkRedTint" Color="#39272E" />
+                    <SolidColorBrush x:Key="LinkViolet" Color="#C1B0FF" />
+                    <SolidColorBrush x:Key="LinkVioletTint" Color="#302C40" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="LinkCanvas" Color="#F4F6F9" />
+                    <SolidColorBrush x:Key="LinkRail" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="LinkSurface" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="LinkInset" Color="#EFF3F7" />
+                    <SolidColorBrush x:Key="LinkStroke" Color="#DCE3EA" />
+                    <SolidColorBrush x:Key="LinkAccent" Color="#006C5B" />
+                    <SolidColorBrush x:Key="LinkTint" Color="#DCF6EF" />
+                    <SolidColorBrush x:Key="LinkBlue" Color="#205EA5" />
+                    <SolidColorBrush x:Key="LinkBlueTint" Color="#E6F0FF" />
+                    <SolidColorBrush x:Key="LinkWarn" Color="#854600" />
+                    <SolidColorBrush x:Key="LinkWarnTint" Color="#FFF5E5" />
+                    <SolidColorBrush x:Key="LinkRed" Color="#A31C36" />
+                    <SolidColorBrush x:Key="LinkRedTint" Color="#FDEBF0" />
+                    <SolidColorBrush x:Key="LinkViolet" Color="#654BAA" />
+                    <SolidColorBrush x:Key="LinkVioletTint" Color="#F1EDFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="LinkCanvas" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LinkRail" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LinkSurface" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LinkInset" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LinkStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="LinkAccent" Color="{ThemeResource SystemColorHotlightColor}" />
+                    <SolidColorBrush x:Key="LinkTint" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LinkBlue" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="LinkBlueTint" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LinkWarn" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="LinkWarnTint" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LinkRed" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="LinkRedTint" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LinkViolet" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="LinkVioletTint" Color="{ThemeResource SystemColorWindowColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <Style x:Key="LinkCard" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource LinkSurface}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource LinkStroke}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="15" />
+                <Setter Property="Padding" Value="20,14" />
+            </Style>
+            <Style x:Key="LinkAction" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Background" Value="{ThemeResource LinkAccent}" />
+                <Setter Property="Foreground" Value="{ThemeResource LinkCanvas}" />
+                <Setter Property="CornerRadius" Value="9" />
+                <Setter Property="Padding" Value="16,10" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+            <Style x:Key="LinkTextButton" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource LinkAccent}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Padding" Value="8,5" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

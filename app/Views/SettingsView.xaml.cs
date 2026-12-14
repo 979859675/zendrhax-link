@@ -21,13 +21,15 @@ public sealed partial class SettingsView : UserControl
         Loc.Apply(Content);
     }
 
-    /// <summary>El usuario quiere abrir «Primeros pasos».</summary>
+    /// <summary>El usuario quiere abrir «Conexión».</summary>
     public event Action? SetupRequested;
 
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
         _showing = true;
+        ShowTheme();
+        AppSettings.ThemeChanged += ShowTheme;
         StartupSwitch.IsOn = AppSettings.StartWithWindows;
         TraySwitch.IsOn = AppSettings.KeepInTray;
         NotifySwitch.IsOn = AppSettings.NotifyMessages;
@@ -56,6 +58,15 @@ public sealed partial class SettingsView : UserControl
         ShowConnection();
         Updater.Changed += () => DispatcherQueue.TryEnqueue(ShowUpdate);
         ShowUpdate();
+    }
+
+    private void ShowTheme() => ThemeBox.SelectedItem = ThemeBox.Items.OfType<ComboBoxItem>()
+        .First(item => (string)item.Tag == AppSettings.Theme);
+
+    private void OnThemeChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (ThemeBox.SelectedItem is ComboBoxItem { Tag: string theme } && theme != AppSettings.Theme)
+            AppSettings.Theme = theme;
     }
 
     /// <summary>Qué versión hay, si existe una más nueva y qué hace el botón.</summary>
@@ -155,7 +166,7 @@ public sealed partial class SettingsView : UserControl
             CloseButtonText = Loc.T("Más tarde"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || PairingInProgress)
+        if (await dialog.ShowThemed() != ContentDialogResult.Primary || PairingInProgress)
         {
             return;
         }
@@ -248,7 +259,7 @@ public sealed partial class SettingsView : UserControl
             CloseButtonText = Loc.T("Cancelar"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await dialog.ShowThemed() == ContentDialogResult.Primary)
         {
             _engine.Unpair();
         }
@@ -314,7 +325,7 @@ public sealed partial class SettingsView : UserControl
             CloseButtonText = Loc.T("Más tarde"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await dialog.ShowThemed() == ContentDialogResult.Primary)
         {
             ((App)Application.Current).RestartApp();
         }
@@ -369,7 +380,7 @@ public sealed partial class SettingsView : UserControl
             CloseButtonText = Loc.T("Cancelar"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await dialog.ShowThemed() == ContentDialogResult.Primary)
         {
             ((App)Application.Current).Quit();
         }

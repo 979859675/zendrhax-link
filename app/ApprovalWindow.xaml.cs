@@ -7,7 +7,7 @@ namespace MuseWindows;
 /// <summary>
 /// La pregunta al usuario, para alguien que no sabe leer un comando: qué quiere
 /// hacer Muse, para qué dice que lo quiere y de qué conviene estar avisado. Lo
-/// exacto (el comando entero) queda a un clic. Cerrar la ventana es no permitir.
+/// exacto (el comando entero) se muestra de entrada. Cerrar la ventana es no permitir.
 /// Si el tiempo se acaba, el motor la cierra.
 /// </summary>
 public sealed partial class ApprovalWindow : Window
@@ -17,6 +17,7 @@ public sealed partial class ApprovalWindow : Window
 
     private readonly DispatcherQueueTimer _clock;
     private readonly DateTimeOffset _deadline;
+    private DateTimeOffset _shown = DateTimeOffset.Now;
     private bool _answered;
     private int _height = 440;
 
@@ -26,6 +27,7 @@ public sealed partial class ApprovalWindow : Window
     public ApprovalWindow(AskRequest request)
     {
         InitializeComponent();
+        AppSettings.ApplyTheme(this);
         Title = Loc.T("Muse pide permiso");
         Loc.Apply(Content);
         Explain(request);
@@ -43,10 +45,9 @@ public sealed partial class ApprovalWindow : Window
 
         _clock = DispatcherQueue.CreateTimer();
         _clock.Interval = TimeSpan.FromMilliseconds(250);
-        var opened = DateTimeOffset.Now;
         _clock.Tick += (_, _) =>
         {
-            if (!AllowButton.IsEnabled && DateTimeOffset.Now - opened >= ArmDelay)
+            if (!AllowButton.IsEnabled && DateTimeOffset.Now - _shown >= ArmDelay)
             {
                 AllowButton.IsEnabled = true;
             }
@@ -63,6 +64,9 @@ public sealed partial class ApprovalWindow : Window
     public void Present()
     {
         Win32.ResizeAndCenter(this, 620, _height);
+        // También al volver a ella con «Revisar solicitud»: un doble clic allí no debe acabar en «Permitir».
+        AllowButton.IsEnabled = false;
+        _shown = DateTimeOffset.Now;
         _clock.Start();
         Activate();
         Win32.SetForegroundWindow(Win32.Handle(this));
@@ -132,7 +136,7 @@ public sealed partial class ApprovalWindow : Window
         ReasonText.Text = explained ? request.Reason : Loc.T("Muse no ha explicado para qué lo quiere.");
         if (!explained)
         {
-            ReasonText.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+            ReasonText.Opacity = .8;
         }
 
         FileCard.Visibility = ShowIf(isFile);
@@ -214,12 +218,12 @@ public sealed partial class ApprovalWindow : Window
         DetailExpander.Header = isEdit ? Loc.T("Lo que cambia: se quita (-) y se pone (+)")
             : isCreate ? Loc.T("Cómo empieza el archivo")
             : Loc.T(isCommand ? "Ver el comando exacto" : "Ver los detalles");
-        DetailExpander.IsExpanded = isInput ? steps.Count == 0 : !isCommand || !explained;
+        DetailExpander.IsExpanded = !isInput || steps.Count == 0;
         DetailText.Text = isCommand ? request.Text : isCreate ? beginning : request.Detail;
 
         var changed = showsText ? Math.Min(DetailText.Text.Split('\n').Length, 12) : 0;
         _height = 400 + (admin ? 90 : 0) + (isScreen || isSearch ? 20 : 0) + (showsText ? 150 + 18 * changed : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)
-                  + (isCommand && !explained ? 80 : 0) + (request.CanRemember ? 30 : 0)
+                  + (isCommand ? 142 : 0) + (request.CanRemember ? 30 : 0)
                   + (steps.Count > 0 ? 20 + 26 * Math.Min(steps.Count, 8) : 0) + (isInput ? 40 : 0);
     }
 
@@ -244,6 +248,9 @@ public sealed partial class ApprovalWindow : Window
         step.Where.Length > 0 ? Loc.T("{0} en «{1}»", action, step.Where) : action;
 
     private static Visibility ShowIf(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnRememberChanged(object sender, RoutedEventArgs e) =>
+        AllowButton.Content = RememberBox.IsChecked == true ? Loc.T("Permitir siempre") : Loc.T("Permitir una vez");
 
     private void OnAllow(object sender, RoutedEventArgs e) =>
         AnswerAndClose(RememberBox.Visibility == Visibility.Visible && RememberBox.IsChecked == true ? "always" : "allow");

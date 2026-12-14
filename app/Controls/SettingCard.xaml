@@ -6,29 +6,36 @@
     <!-- Una fila de ajustes como las de Windows 11: icono, título, explicación y, a la derecha, el control. -->
     <Border MinHeight="68"
             Padding="16,12,16,12"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            Background="{ThemeResource LinkSurface}"
+            BorderBrush="{ThemeResource LinkStroke}"
             BorderThickness="1"
-            CornerRadius="6">
-        <Grid ColumnSpacing="16">
+            CornerRadius="12">
+        <Grid ColumnSpacing="14" SizeChanged="OnLayout">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <FontIcon x:Name="Icon"
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border x:Name="Tile" Width="36" Height="36" CornerRadius="10"
+                    Background="{ThemeResource LinkTint}" VerticalAlignment="Center">
+                <FontIcon x:Name="Icon" Foreground="{ThemeResource LinkAccent}"
                       VerticalAlignment="Center"
-                      FontSize="20"
+                      FontSize="18"
                       Glyph="{x:Bind Glyph, Mode=OneWay}" />
+            </Border>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                <TextBlock Text="{x:Bind Header, Mode=OneWay}" TextWrapping="Wrap" />
+                <TextBlock FontWeight="SemiBold" Text="{x:Bind Header, Mode=OneWay}" TextWrapping="Wrap" />
                 <TextBlock x:Name="DescriptionText"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}"
                            Text="{x:Bind Description, Mode=OneWay}"
                            TextWrapping="Wrap" />
             </StackPanel>
-            <ContentPresenter Grid.Column="2"
+            <ContentPresenter x:Name="ActionHost" Grid.Column="2"
                               VerticalAlignment="Center"
                               Content="{x:Bind ActionContent, Mode=OneWay}" />
         </Grid>

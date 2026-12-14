@@ -725,7 +725,7 @@ def run(app: bool = False) -> int:
     chat = ChatApprovals(link, lambda: permissions.mode("chat.approve") == "allow", identity.node_id,
                          admin=lambda: permissions.mode("chat.approve.admin") == "allow") if link else None
 
-    # El asistente de vinculación: lo maneja el dueño desde Primeros pasos.
+    # El asistente de vinculación: lo maneja el dueño desde Conexión.
     pairing = None
     if link is not None:
         pairing = pair_assistant.Assistant(

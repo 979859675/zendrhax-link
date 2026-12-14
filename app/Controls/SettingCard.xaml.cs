@@ -54,9 +54,18 @@ public sealed partial class SettingCard : UserControl
     private static void OnTextChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) =>
         ((SettingCard)sender).HideEmptyParts();
 
+    private void OnLayout(object sender, SizeChangedEventArgs e)
+    {
+        var stacked = e.NewSize.Width < 620;
+        Grid.SetRow(ActionHost, stacked ? 1 : 0);
+        Grid.SetColumn(ActionHost, stacked ? 0 : 2);
+        Grid.SetColumnSpan(ActionHost, stacked ? 3 : 1);
+        ActionHost.Margin = stacked ? new Thickness(0, 10, 0, 0) : default;
+    }
+
     private void HideEmptyParts()
     {
-        Icon.Visibility = string.IsNullOrEmpty(Glyph) ? Visibility.Collapsed : Visibility.Visible;
+        Tile.Visibility = string.IsNullOrEmpty(Glyph) ? Visibility.Collapsed : Visibility.Visible;
         DescriptionText.Visibility = string.IsNullOrEmpty(Description) ? Visibility.Collapsed : Visibility.Visible;
     }
 }

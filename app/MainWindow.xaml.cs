@@ -23,11 +23,14 @@ public sealed partial class MainWindow : Window
     private WebView2? _web;
     private bool _closeForReal;
     private bool _setupOffered;
+    private int _pending;
+    public event Action? ReviewRequested;
 
     public MainWindow(EngineClient engine)
     {
         _engine = engine;
         InitializeComponent();
+        AppSettings.ApplyTheme(this);
         Loc.Apply(Content);
         _releaseTimer = DispatcherQueue.CreateTimer();
         _releaseTimer.Interval = ReleaseAfter;
@@ -38,9 +41,16 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon(Paths.Icon);
-        Win32.ResizeAndCenter(this, 1180, 820);
+        Win32.ResizeAndCenter(this, 1280, 850);
+        DeviceItem.Content = Environment.MachineName;
+        Shell.ActualThemeChanged += (_, _) => UpdateThemeButton();
+        UpdateThemeButton();
         AppWindow.Closing += OnClosing;
 
+        HomePage.Initialize(engine);
+        HomePage.PageRequested += Show;
+        HomePage.ReviewRequested += () => ReviewRequested?.Invoke();
+        HomePage.ProfileRequested += PermissionsPage.ChooseProfile;
         ActivityPage.Initialize(engine);
         PermissionsPage.Initialize(engine);
         ProjectsPage.Initialize(engine, this);
@@ -59,18 +69,65 @@ public sealed partial class MainWindow : Window
         engine.PauseChanged += ShowPause;
         ShowStatus();
         ShowPause();
-        Show("chat");
+        engine.Sessions.CollectionChanged += (_, _) => UpdateSessions();
+        UpdateSessions();
+        ShowPending(0);
+        Show("home");
     }
 
-    /// <summary>Abre una página: "chat", "setup", "activity", "permissions", "projects", "watch", "diagnosis" o "settings".</summary>
+    private void UpdateSessions() => SessionsItem.Content = _engine.Sessions.Count > 0
+        ? Loc.T("Terminales ({0})", _engine.Sessions.Count) : Loc.T("Terminales");
+
+    private void OnShellSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        var narrow = args.NewSize.Width < 760;
+        Brand.Visibility = ShowIf(args.NewSize.Width >= 522);
+        PauseLabel.Visibility = ShowIf(!narrow);
+        StatusBadge.Visibility = ShowIf(args.NewSize.Width >= 880);
+        AppTitleBar.Margin = new Thickness(0, 0, narrow ? 300 : 416, 0);
+        Nav.IsPaneToggleButtonVisible = args.NewSize.Width < 1000;
+    }
+
+    /// <summary>En una ventana estrecha el botón del menú flota sobre la página: se le deja su sitio para que no tape el título.</summary>
+    private void OnMenuModeChanged(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args) =>
+        Pages.Padding = new Thickness(0, args.DisplayMode == NavigationViewDisplayMode.Minimal ? 36 : 0, 0, 0);
+
+    private void UpdateThemeButton()
+    {
+        var dark = Shell.ActualTheme == ElementTheme.Dark;
+        ThemeIcon.Glyph = dark ? "\uE706" : "\uE708";
+        Describe(ThemeButton, dark ? Loc.T("Tema claro") : Loc.T("Tema oscuro"));
+    }
+
+    private static void Describe(Button button, string text)
+    {
+        ToolTipService.SetToolTip(button, text);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
+    }
+
+    private void ChangeTheme(object sender, RoutedEventArgs args) =>
+        AppSettings.Theme = Shell.ActualTheme == ElementTheme.Dark ? "light" : "dark";
+
+    public void ShowPending(int count)
+    {
+        _pending = count;
+        HomePage.ShowPending(count);
+        PendingDot.Visibility = ShowIf(count > 0);
+        Describe(Inbox, count > 0 ? Loc.T("Revisar solicitud") : Loc.T("Actividad reciente"));
+    }
+
+    private void Review(object sender, RoutedEventArgs args)
+    {
+        if (_pending > 0) ReviewRequested?.Invoke();
+        else Show("activity");
+    }
+
     public void Show(string page)
     {
-        if (page == "setup")
-        {
-            SetupItem.Visibility = Visibility.Visible;
-        }
         Nav.SelectedItem = page switch
         {
+            "home" => HomeItem,
+            "sessions" => SessionsItem,
             "setup" => SetupItem,
             "activity" => ActivityItem,
             "permissions" => PermissionsItem,
@@ -151,6 +208,7 @@ public sealed partial class MainWindow : Window
     public void ShowShutdown()
     {
         Nav.IsEnabled = false;
+        Tools.Visibility = Visibility.Collapsed;
         RetrySave.Visibility = Visibility.Collapsed;
         SaveNotice.Severity = InfoBarSeverity.Informational;
         SaveNotice.Message = Loc.T("Cerrando Zendrhax Link y finalizando las tareas pendientes…");
@@ -161,7 +219,16 @@ public sealed partial class MainWindow : Window
 
     private void ResumeMuse(object sender, RoutedEventArgs args) => _engine.SetPaused(false);
 
-    private void ShowPause() => PauseNotice.IsOpen = _engine.Paused;
+    private void TogglePause(object sender, RoutedEventArgs args) => _engine.SetPaused(!_engine.Paused);
+
+    private void ShowPause()
+    {
+        PauseNotice.IsOpen = _engine.Paused;
+        PauseIcon.Glyph = _engine.Paused ? "\uE768" : "\uE769";
+        PauseLabel.Text = _engine.Paused ? Loc.T("Reanudar a Muse") : Loc.T("Pausar a Muse");
+        Describe(PauseButton, PauseLabel.Text);
+        ShowStatus();
+    }
 
     private void ShowPermissionStatus()
     {
@@ -200,9 +267,11 @@ public sealed partial class MainWindow : Window
     private void OnSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         var page = (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "chat";
+        HomePage.Visibility = ShowIf(page == "home");
         WebHost.Visibility = ShowIf(page == "chat");
         ActivityPage.Visibility = ShowIf(page == "activity");
-        PermissionsPage.Visibility = ShowIf(page == "permissions");
+        PermissionsPage.Visibility = ShowIf(page is "permissions" or "sessions");
+        if (page is "permissions" or "sessions") PermissionsPage.Open(page == "sessions");
         ProjectsPage.Visibility = ShowIf(page == "projects");
         WatchPage.Visibility = ShowIf(page == "watch");
         SettingsPage.Visibility = ShowIf(page == "settings");
@@ -214,11 +283,9 @@ public sealed partial class MainWindow : Window
         ReloadItem.Visibility = ShowIf(page == "chat");
         SetupPage.Visibility = ShowIf(page == "setup");
         GuidePage.Visibility = Visibility.Collapsed;
-        // «Primeros pasos» solo ocupa sitio en el menú mientras hace falta o está abierta.
-        SetupItem.Visibility = ShowIf(page == "setup" || _engine.NeedsSetup);
     }
 
-    /// <summary>La guía para vincular ocupa el sitio de «Primeros pasos» mientras se lee.</summary>
+    /// <summary>La guía para vincular ocupa el sitio de «Conexión» mientras se lee.</summary>
     private void ShowGuide(bool shown)
     {
         if (shown)
@@ -233,7 +300,6 @@ public sealed partial class MainWindow : Window
     {
         if (_engine.NeedsSetup)
         {
-            SetupItem.Visibility = Visibility.Visible;
             if (!_setupOffered)
             {
                 // Un PC sin configurar empieza por aquí, no por un chat que aún no puede usarlo.
@@ -245,6 +311,9 @@ public sealed partial class MainWindow : Window
 
     private void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
+        if (ReferenceEquals(args.InvokedItemContainer, DeviceItem)) Show("setup");
+        if (ReferenceEquals(args.InvokedItemContainer, SetupItem) && GuidePage.Visibility == Visibility.Visible)
+            ShowGuide(false);
         if (ReferenceEquals(args.InvokedItemContainer, ReloadItem))
         {
             // Recién creado, el navegador aún no está listo y recargar lanza: ya está cargando, no hay nada que hacer.
@@ -265,7 +334,9 @@ public sealed partial class MainWindow : Window
 
     private void ShowStatus()
     {
+        PauseButton.IsEnabled = _engine.State is not (LinkState.Starting or LinkState.EngineMissing or LinkState.Stopped);
         StatusText.Text = _engine.StatusText;
+        ToolTipService.SetToolTip(StatusBadge, StatusText.Text);
         StatusDot.Fill = new SolidColorBrush(_engine.State switch
         {
             LinkState.Connected when _engine.Paused => Colors.Goldenrod,

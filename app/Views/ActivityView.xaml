@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:app="using:MuseWindows">
     <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
-        <StackPanel MaxWidth="820" Padding="32,24,32,40" Spacing="8">
+        <StackPanel MaxWidth="1150" Padding="32,18,32,40" Spacing="8">
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Actividad" />
             <TextBlock Margin="0,0,0,12"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -104,10 +104,10 @@
                     <DataTemplate x:DataType="app:ActivityEntry">
                         <Border Margin="0,0,0,4"
                                 Padding="16,12,16,12"
-                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                Background="{ThemeResource LinkSurface}"
+                                BorderBrush="{ThemeResource LinkStroke}"
                                 BorderThickness="1"
-                                CornerRadius="6">
+                                CornerRadius="12">
                             <Grid ColumnSpacing="14">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />

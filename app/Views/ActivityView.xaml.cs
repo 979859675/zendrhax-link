@@ -121,7 +121,7 @@ public sealed partial class ActivityView : UserControl
         ContentDialogResult answer;
         try
         {
-            answer = await dialog.ShowAsync();
+            answer = await dialog.ShowThemed();
         }
         catch (Exception)       // ya hay otro diálogo abierto
         {
@@ -142,7 +142,7 @@ public sealed partial class ActivityView : UserControl
     {
         Text = text,
         TextWrapping = TextWrapping.Wrap,
-        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        Opacity = .8,
         Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
     };
 

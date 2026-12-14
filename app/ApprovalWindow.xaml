@@ -8,7 +8,7 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid Padding="24,22,24,20" RowSpacing="16">
+    <Grid Background="{ThemeResource LinkSurface}" Padding="24,22,24,20" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -25,11 +25,11 @@
             <Border Width="44"
                     Height="44"
                     VerticalAlignment="Top"
-                    Background="{ThemeResource AccentFillColorDefaultBrush}"
-                    CornerRadius="22">
+                    Background="{ThemeResource LinkWarnTint}"
+                    CornerRadius="12">
                 <FontIcon x:Name="KindIcon"
                           FontSize="20"
-                          Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                          Foreground="{ThemeResource LinkWarn}" />
             </Border>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                 <TextBlock x:Name="TitleText"
@@ -53,10 +53,10 @@
                 <!-- Para qué lo quiere, con las palabras de Muse. -->
                 <Border x:Name="ReasonCard"
                         Padding="16,14,16,14"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        Background="{ThemeResource LinkCanvas}"
+                        BorderBrush="{ThemeResource LinkStroke}"
                         BorderThickness="1"
-                        CornerRadius="6">
+                        CornerRadius="10">
                     <StackPanel Spacing="4">
                         <TextBlock x:Name="ReasonCaption"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -72,10 +72,10 @@
                 <!-- Un archivo (su nombre y dónde está) o lo que se va a ver de la pantalla. -->
                 <Border x:Name="FileCard"
                         Padding="16,14,16,14"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        Background="{ThemeResource LinkCanvas}"
+                        BorderBrush="{ThemeResource LinkStroke}"
                         BorderThickness="1"
-                        CornerRadius="6"
+                        CornerRadius="10"
                         Visibility="Collapsed">
                     <Grid ColumnSpacing="14">
                         <Grid.ColumnDefinitions>
@@ -107,10 +107,10 @@
                                Style="{StaticResource CaptionTextBlockStyle}"
                                Text="Lo que va a hacer, en este orden" />
                     <Border Padding="16,10,16,10"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            Background="{ThemeResource LinkCanvas}"
+                            BorderBrush="{ThemeResource LinkStroke}"
                             BorderThickness="1"
-                            CornerRadius="6">
+                            CornerRadius="10">
                         <ItemsControl x:Name="StepsList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="x:String">
@@ -171,6 +171,7 @@
 
         <CheckBox x:Name="RememberBox"
                   Grid.Row="2"
+                  Checked="OnRememberChanged" Unchecked="OnRememberChanged"
                   Content="No volver a preguntarme por esto mismo" />
 
         <Grid Grid.Row="3" ColumnSpacing="8">
@@ -193,8 +194,8 @@
                     Grid.Column="2"
                     MinWidth="120"
                     Click="OnAllow"
-                    Content="Permitir"
-                    Style="{StaticResource AccentButtonStyle}" />
+                    Content="Permitir una vez"
+                    Style="{StaticResource LinkAction}" />
         </Grid>
     </Grid>
 </Window>

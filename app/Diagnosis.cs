@@ -89,7 +89,7 @@ public static class Diagnosis
 
     private static string ActionLabel(string action) => action switch
     {
-        "setup" => Loc.T("Abrir Primeros pasos"),
+        "setup" => Loc.T("Abrir Conexión"),
         "permissions" => Loc.T("Abrir Permisos"),
         "settings" => Loc.T("Abrir Configuración"),
         "resume" => Loc.T("Reanudar"),
@@ -129,10 +129,10 @@ public static class Diagnosis
 
             ("token", "saved") => (Loc.T("Hay un token guardado."), "", ""),
             ("token", "missing") => (
-                Loc.T("No hay ningún token guardado."), Loc.T("Créalo en Muse y pégalo en Primeros pasos."), "setup"),
+                Loc.T("No hay ningún token guardado."), Loc.T("Créalo en Muse y pégalo en Conexión."), "setup"),
             ("token", "not_a_token") => (
                 Loc.T("Lo que hay guardado no tiene el formato de un token de Muse."),
-                Loc.T("Crea uno nuevo en Muse y pégalo en Primeros pasos."), "setup"),
+                Loc.T("Crea uno nuevo en Muse y pégalo en Conexión."), "setup"),
 
             ("credentials", "encrypted") => (Loc.T("Las claves se guardan cifradas con Windows."), "", ""),
             ("credentials", "plain") => (
@@ -147,10 +147,10 @@ public static class Diagnosis
             ("paired", "paired") => (Loc.T("Este PC está vinculado con tu Muse."), "", ""),
             ("paired", "not_paired") => (
                 Loc.T("Este PC todavía no está vinculado con tu Muse."),
-                Loc.T("Vincúlalo en Primeros pasos; se hace una sola vez."), "setup"),
+                Loc.T("Vincúlalo en Conexión; se hace una sola vez."), "setup"),
             ("paired", "pairing_broken") => (
                 Loc.T("La vinculación guardada está dañada o es de otro token."),
-                Loc.T("Vuelve a vincular en Primeros pasos."), "setup"),
+                Loc.T("Vuelve a vincular en Conexión."), "setup"),
 
             ("internet", "reachable") => (
                 check.Is("proxy") ? Loc.T("Se llega al servidor de Muse, a través del proxy del sistema.")
@@ -175,10 +175,10 @@ public static class Diagnosis
             ("link", "not_ready") => (Loc.T("Faltan los pasos de arriba; después se conecta solo."), "", ""),
             ("link", "removed") => (
                 Loc.T("Tu Muse ya no reconoce este PC: se quitó de su lista de dispositivos."),
-                Loc.T("Vuelve a vincularlo en Primeros pasos."), "setup"),
+                Loc.T("Vuelve a vincularlo en Conexión."), "setup"),
             ("link", "rejected") => (
                 Loc.T("Muse rechaza las credenciales de este PC."),
-                Loc.T("El token caducó o se revocó. Crea uno nuevo en Muse, pégalo en Primeros pasos y vuelve a vincular."), "setup"),
+                Loc.T("El token caducó o se revocó. Crea uno nuevo en Muse, pégalo en Conexión y vuelve a vincular."), "setup"),
             ("link", "forbidden") => (
                 Loc.T("Muse reconoce este PC, pero ahora no le deja conectarse."),
                 Loc.T("Mira en Muse que el dispositivo siga activo en tu cuenta y espera unos minutos: la app reintenta sola."), ""),
@@ -200,7 +200,7 @@ public static class Diagnosis
                 Loc.T("De lo que Muse puede hacer: {0} sin preguntar, {1} preguntándote y {2} sin permitir.",
                     allowed, asking, denied), "", ""),
             ("permissions", "all_denied") => (
-                Loc.T("Todo está en «No permitir»: Muse se conecta, pero no puede hacer nada."),
+                Loc.T("Todo está en «Bloquear»: Muse se conecta, pero no puede hacer nada."),
                 Loc.T("Elige en Permisos qué le dejas hacer."), "permissions"),
 
             ("data", "writable") => (Loc.T("La app puede guardar sus datos."), "", ""),
@@ -232,19 +232,19 @@ public static class Diagnosis
 
             ("linux_copy", "left") => (
                 Loc.T("No se pudo confirmar que se borró la copia de las claves que la vinculación dejó en su Linux."),
-                Loc.T("La app lo sigue intentando sola. Si no quieres esperar, quita ese Linux en Primeros pasos: la vinculación se conserva."), "setup"),
+                Loc.T("La app lo sigue intentando sola. Si no quieres esperar, quita ese Linux en Conexión: la vinculación se conserva."), "setup"),
 
             ("virtual", "ready") => (Loc.T("Activada: el Linux integrado de Windows puede arrancar."), "", ""),
-            ("virtual", "feature_off") => (Loc.T("A Windows le falta activar «Plataforma de máquina virtual», que su Linux integrado necesita."), Loc.T("El asistente de Primeros pasos la activa por ti; después hay que reiniciar el PC."), "setup"),
+            ("virtual", "feature_off") => (Loc.T("A Windows le falta activar «Plataforma de máquina virtual», que su Linux integrado necesita."), Loc.T("El asistente de Conexión la activa por ti; después hay que reiniciar el PC."), "setup"),
             ("virtual", "firmware_off") => (Loc.T("La virtualización está apagada en la BIOS/UEFI de este PC. Sin ella no se puede vincular."), Loc.T("Reinicia, entra en la configuración de la BIOS/UEFI y actívala (suele llamarse Intel VT-x, AMD-V o SVM)."), ""),
-            ("virtual", "not_running") => (Loc.T("Windows tiene la virtualización activada, pero no la ha puesto en marcha."), Loc.T("Reinicia el PC. Si sigue igual, puede que el hipervisor de Windows esté desactivado: el asistente de Primeros pasos dice cómo volver a activarlo en «Detalles técnicos»."), "setup"),
+            ("virtual", "not_running") => (Loc.T("Windows tiene la virtualización activada, pero no la ha puesto en marcha."), Loc.T("Reinicia el PC. Si sigue igual, puede que el hipervisor de Windows esté desactivado: el asistente de Conexión dice cómo volver a activarlo en «Detalles técnicos»."), "setup"),
             ("virtual", "unavailable") => (Loc.T("Este Windows no puede arrancar máquinas virtuales, y la vinculación las necesita."), Loc.T("Si este Windows es a su vez una máquina virtual, activa en ella la virtualización anidada."), ""),
 
             ("tools", "ready") => (Loc.T("WSL, el Linux de vinculación y usbipd están listos."), "", ""),
             ("tools", "not_needed") => (Loc.T("Solo hacen falta para vincular, y este PC ya está vinculado."), "", ""),
             ("tools", "missing") => (
                 Loc.T("Falta por instalar: {0}.", missing),
-                Loc.T("El asistente de Primeros pasos lo instala por ti."), "setup"),
+                Loc.T("El asistente de Conexión lo instala por ti."), "setup"),
 
             ("webview", "installed") => (Loc.T("WebView2 {0}.", detail), "", ""),
             ("webview", "missing") => (

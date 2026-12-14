@@ -9,6 +9,42 @@ internal static class Strings
 {
     public static readonly Dictionary<string, string> English = new()
     {
+        ["1 proyecto con permisos propios"] = "1 project with custom permissions",
+        ["Abrir chat"] = "Open chat",
+        ["Actividad reciente"] = "Recent activity",
+        ["Apariencia"] = "Appearance",
+        ["Aquí aparecerán las acciones que Muse solicite en este PC."] = "Actions Muse requests on this PC will appear here.",
+        ["Bloqueado"] = "Blocked",
+        ["Bloquear"] = "Block",
+        ["Chat con Muse"] = "Chat with Muse",
+        ["Completa la vinculación para usar Muse en este equipo."] = "Finish pairing to use Muse on this PC.",
+        ["Comprueba los detalles antes de decidir."] = "Check the details before you decide.",
+        ["Conexión"] = "Connection",
+        ["Control"] = "Control",
+        ["Controla lo que Muse puede hacer en este equipo."] = "Control what Muse can do on this PC.",
+        ["Apagado"] = "Off",
+        ["Encendido"] = "On",
+        ["Este PC rechaza las solicitudes de Muse hasta que reanudes."] = "This PC will decline requests from Muse until you resume.",
+        ["Gestionar"] = "Manage",
+        ["Hay {0} solicitudes pendientes."] = "{0} requests are waiting.",
+        ["Inicio"] = "Home",
+        ["Muse en tu PC"] = "Muse on your PC",
+        ["Muse está en pausa"] = "Muse is paused",
+        ["Muse necesita tu permiso"] = "Muse needs your permission",
+        ["Perfil activo"] = "Active profile",
+        ["Permitido"] = "Allowed",
+        ["Permitir siempre"] = "Always allow",
+        ["Permitir una vez"] = "Allow once",
+        ["Preguntar"] = "Ask",
+        ["Revisar solicitud"] = "Review request",
+        ["Sistema"] = "System",
+        ["Tema claro"] = "Light theme",
+        ["Tema oscuro"] = "Dark theme",
+        ["Usar tema de Windows"] = "Use Windows theme",
+        ["Ver conexión"] = "View connection",
+        ["Ver proyectos"] = "View projects",
+        ["Ver todo"] = "View all",
+        ["{0} proyectos con permisos propios"] = "{0} projects with custom permissions",
         ["Cerrando Zendrhax Link y finalizando las tareas pendientes…"] = "Closing Zendrhax Link and finishing pending tasks…",
         ["Descarga cancelada."] = "Download cancelled.",
         ["Espera a que termine la vinculación para actualizar."] = "Wait for pairing to finish before updating.",
@@ -41,16 +77,16 @@ internal static class Strings
             "On: the Linux built into Windows can start.",
         ["A Windows le falta activar «Plataforma de máquina virtual», que su Linux integrado necesita."] =
             "Windows still needs “Virtual Machine Platform” turned on; its built-in Linux needs it.",
-        ["El asistente de Primeros pasos la activa por ti; después hay que reiniciar el PC."] =
-            "The Getting started assistant turns it on for you; then the PC has to be restarted.",
+        ["El asistente de Conexión la activa por ti; después hay que reiniciar el PC."] =
+            "The assistant in Connection turns it on for you; then the PC has to be restarted.",
         ["La virtualización está apagada en la BIOS/UEFI de este PC. Sin ella no se puede vincular."] =
             "Virtualization is turned off in this PC's BIOS/UEFI. Pairing is not possible without it.",
         ["Reinicia, entra en la configuración de la BIOS/UEFI y actívala (suele llamarse Intel VT-x, AMD-V o SVM)."] =
             "Restart, open the BIOS/UEFI setup and turn it on (it is usually called Intel VT-x, AMD-V or SVM).",
         ["Windows tiene la virtualización activada, pero no la ha puesto en marcha."] =
             "Windows has virtualization turned on, but has not started it.",
-        ["Reinicia el PC. Si sigue igual, puede que el hipervisor de Windows esté desactivado: el asistente de Primeros pasos dice cómo volver a activarlo en «Detalles técnicos»."] =
-            "Restart the PC. If nothing changes, the Windows hypervisor may be disabled: the Getting started assistant says how to turn it back on under “Technical details”.",
+        ["Reinicia el PC. Si sigue igual, puede que el hipervisor de Windows esté desactivado: el asistente de Conexión dice cómo volver a activarlo en «Detalles técnicos»."] =
+            "Restart the PC. If nothing changes, the Windows hypervisor may be disabled: the assistant in Connection says how to turn it back on under “Technical details”.",
         ["Este Windows no puede arrancar máquinas virtuales, y la vinculación las necesita."] =
             "This Windows cannot start virtual machines, and pairing needs them.",
         ["Si este Windows es a su vez una máquina virtual, activa en ella la virtualización anidada."] =
@@ -78,7 +114,6 @@ internal static class Strings
 
         // --- Ventana principal y bandeja ---
         ["Zendrhax Link"] = "Zendrhax Link",
-        ["Primeros pasos"] = "Getting started",
         ["Actividad"] = "Activity",
         ["Permisos"] = "Permissions",
         ["Vigilancia"] = "Monitoring",
@@ -133,10 +168,10 @@ internal static class Strings
         ["Qué puede hacer Muse en esta carpeta"] = "What Muse can do in this folder",
         ["Solo leer"] = "Read only",
         ["Trabajar sin preguntar"] = "Work without asking",
-        ["Esto vale por encima de la página Permisos: aunque allí lo tengas en «No permitir», aquí Muse podrá hacerlo. Pausar a Muse lo para todo igualmente."] =
-            "This takes priority over the Permissions page: even if it is set to “Don't allow” there, Muse can do it here. Pausing Muse still stops everything.",
+        ["Esto vale por encima de la página Permisos: aunque allí lo tengas en «Bloquear», aquí Muse podrá hacerlo. Pausar a Muse lo para todo igualmente."] =
+            "This takes priority over the Permissions page: even if it is set to “Block” there, Muse can do it here. Pausing Muse still stops everything.",
         ["Estos proyectos tienen permisos propios, que valen por encima de lo que elijas aquí: {0}."] = "These projects have their own permissions, which take priority over what you choose here: {0}.",
-        ["Valen los interruptores de la página Permisos."] = "The switches on the Permissions page apply.",
+        ["Se aplican los ajustes de la página Permisos."] = "The settings on the Permissions page apply.",
         ["Es en un proyecto tuyo en el que pediste que esto se pregunte"] =
             "It is in a project of yours where you chose to be asked about this",
         ["Es en un proyecto que trabaja sin preguntar, pero este comando puede tocar cosas de fuera: por eso se pregunta"] =
@@ -189,8 +224,8 @@ internal static class Strings
         ["Lo permitiste desde el chat"] = "You allowed it from the chat",
         ["Espera tu respuesta en el chat"] = "Waiting for your answer in the chat",
         ["Responder a los permisos desde el chat"] = "Answer permission requests from the chat",
-        ["Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. Para actuar como administrador hace falta además el interruptor de abajo."] =
-            "Muse asks you for permissions in the chat, instead of in a window on the PC, and you answer \u201Cyes\u201D or \u201Cno\u201D from wherever you are. Acting as administrator also needs the switch below.",
+        ["Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. Para actuar como administrador hace falta además el permiso de abajo."] =
+            "Muse asks you for permissions in the chat, instead of in a window on the PC, and you answer \u201Cyes\u201D or \u201Cno\u201D from wherever you are. Acting as administrator also needs the permission below.",
         ["Lo que el PC vigila por su cuenta"] = "What the PC watches by itself",
         ["Cuando pasa algo de lo que enciendas aquí, el PC se lo dice a Muse y Muse te lo cuenta en el chat. Necesita «Avisar a Muse de lo que pasa en el PC» encendido."] = "When something you turn on here happens, the PC tells Muse and Muse tells you in the chat. It needs \u201CTell Muse what happens on the PC\u201D turned on.",
         ["Discos casi llenos"] = "Drives almost full",
@@ -209,8 +244,8 @@ internal static class Strings
             "With this on, when the PC tells it about something Muse can sort it out without asking you: close programs, delete or move files, or whatever your permissions let it do. It will tell you afterwards what it did, and it is recorded in Activity.\n\n" +
             "It only affects the notices in this section. You can turn it off whenever you want.",
         ["Aprobar también administrador desde el chat"] = "Also approve administrator from the chat",
-        ["Tu «sí» en el chat vale también para lo que Muse pida como administrador. Solo funciona con el interruptor de arriba y «Actuar como administrador» encendidos."] =
-            "Your \u201Cyes\u201D in the chat also counts for what Muse asks to do as administrator. It only works with the switch above and \u201CAct as administrator\u201D turned on.",
+        ["Tu «sí» en el chat vale también para lo que Muse pida como administrador. Solo funciona con el permiso de arriba y «Actuar como administrador» encendidos."] =
+            "Your \u201Cyes\u201D in the chat also counts for what Muse asks to do as administrator. It only works with the permission above and \u201CAct as administrator\u201D turned on.",
         ["¿Aprobar también administrador desde el chat?"] = "Also approve administrator from the chat?",
         ["Como administrador, un comando puede cambiar cualquier cosa de este PC. Con esto encendido, " +
          "tu «sí» en el chat bastará para que se ejecute, sin la ventana de Muse en el PC.\n\n" +
@@ -227,12 +262,12 @@ internal static class Strings
          "Si tu siguiente mensaje es «sí» o «no», valdrá como pulsar el botón.\n\n" +
          "Aprobarás lo que Muse te cuente, con sus palabras: la app no puede comprobar que lo describa " +
          "bien, así que es menos seguro que responder en el PC. Lo que se ejecute queda en Actividad. " +
-         "Para actuar como administrador hay un interruptor aparte. Puedes apagarlo cuando quieras."] =
+         "Para actuar como administrador hay un permiso aparte. Puedes apagarlo cuando quieras."] =
             "When Muse needs a permission it will ask you in the chat, right away, and the window on the PC will not appear. " +
             "If your next message is \u201Cyes\u201D or \u201Cno\u201D, it counts as pressing the button.\n\n" +
             "You will be approving what Muse tells you, in its own words: the app cannot check that it describes " +
             "it well, so this is less safe than answering at the PC. What runs is recorded in Activity. " +
-            "Acting as administrator has its own switch. You can turn it off whenever you want.",
+            "Acting as administrator has its own permission. You can turn it off whenever you want.",
         ["Terminal «{0}»"] = "Terminal \u201C{0}\u201D",
         ["Trabajo en segundo plano «{0}»"] = "Background job \u201C{0}\u201D",
         ["Sesión «{0}»"] = "Session \u201C{0}\u201D",
@@ -575,7 +610,7 @@ internal static class Strings
         ["Zendrhax Link {0}. App de la comunidad para Muse; no es un producto oficial de Meta."] =
             "Zendrhax Link {0}. A community app for Muse; not an official Meta product.",
 
-        // --- Primeros pasos ---
+        // --- Conexión ---
         ["Un momento, la app está arrancando…"] = "One moment, the app is starting…",
         ["Dos pasos para que Muse pueda usar este PC. Solo se hacen una vez."] =
             "Two steps so Muse can use this PC. You only do them once.",
@@ -627,10 +662,13 @@ internal static class Strings
         ["Preparar Windows"] = "Get Windows ready",
         ["Instala o actualiza WSL, el Linux integrado de Windows, y activa la virtualización de Windows si le falta. Pide permiso de administrador y, si Windows lo necesita, reiniciar el PC."] =
             "Installs or updates WSL, the Linux built into Windows, and turns on Windows virtualization if it is missing. It asks for administrator permission and, if Windows needs it, a restart.",
-        ["Descargar un Linux pequeño"] = "Download a small Linux",
+        ["Devolver el Bluetooth a Windows"] = "Return Bluetooth to Windows",
+        ["Al terminar, la app devuelve el adaptador y retira el permiso que creó para compartirlo."] =
+            "When finished, the app returns the adapter and removes the sharing permission it created.",
+        ["Instalar Ubuntu en WSL"] = "Install Ubuntu in WSL",
         ["Un Ubuntu aparte, solo para vincular: no toca tus archivos ni otros Linux que tengas. Es una descarga de varios cientos de MB."] =
             "A separate Ubuntu, only for pairing: it does not touch your files or any other Linux you have. It is a download of several hundred MB.",
-        ["Instalar usbipd"] = "Install usbipd",
+        ["Instalar usbipd-win"] = "Install usbipd-win",
         ["El programa gratuito que presta dispositivos USB a ese Linux. Lo instala Windows y puede pedir permiso de administrador."] =
             "The free program that lends USB devices to that Linux. Windows installs it and may ask for administrator permission.",
         ["Permitir que se preste el Bluetooth"] = "Allow Bluetooth to be lent",
@@ -768,7 +806,7 @@ internal static class Strings
         // Diagnóstico
         ["Abrir Configuración"] = "Open Settings",
         ["Abrir Permisos"] = "Open Permissions",
-        ["Abrir Primeros pasos"] = "Open Getting started",
+        ["Abrir Conexión"] = "Open Connection",
         ["Abrir fecha y hora"] = "Open date and time",
         ["Activa la hora automática en Windows; con el reloj mal, Muse rechaza la conexión."] = "Turn on automatic time in Windows; with the wrong clock, Muse refuses the connection.",
         ["Actualiza en Configuración › Actualizaciones."] = "Update in Settings › Updates.",
@@ -783,8 +821,8 @@ internal static class Strings
         ["Comprueba la fecha y la hora del PC. Si están bien, un antivirus o un proxy está inspeccionando la conexión: excluye esta app."] = "Check this PC's date and time. If they are right, an antivirus or a proxy is inspecting the connection: exclude this app.",
         ["Conectado: Muse puede usar este PC."] = "Connected: Muse can use this PC.",
         ["Copiar informe"] = "Copy report",
-        ["Crea uno nuevo en Muse y pégalo en Primeros pasos."] = "Create a new one in Muse and paste it in Getting started.",
-        ["Créalo en Muse y pégalo en Primeros pasos."] = "Create it in Muse and paste it in Getting started.",
+        ["Crea uno nuevo en Muse y pégalo en Conexión."] = "Create a new one in Muse and paste it in Connection.",
+        ["Créalo en Muse y pégalo en Conexión."] = "Create it in Muse and paste it in Connection.",
         ["De lo que Muse puede hacer: {0} sin preguntar, {1} preguntándote y {2} sin permitir."] = "Of what Muse can do: {0} without asking, {1} asking you and {2} not allowed.",
         ["Desde que arrancó el motor: {0} conexiones, {1} avisos y {2} errores en su registro."] = "Since the engine started: {0} connections, {1} warnings and {2} errors in its log.",
         ["Bluetooth en la red local"] = "Bluetooth on the local network",
@@ -804,7 +842,7 @@ internal static class Strings
         ["Cifrado de las claves"] = "Key encryption",
         ["Copia de las claves en el Linux"] = "Copy of the keys in the Linux",
         ["No se pudo confirmar que se borró la copia de las claves que la vinculación dejó en su Linux."] = "Could not confirm that the copy of the keys pairing left in its Linux was deleted.",
-        ["La app lo sigue intentando sola. Si no quieres esperar, quita ese Linux en Primeros pasos: la vinculación se conserva."] = "The app keeps trying on its own. If you would rather not wait, remove that Linux in Getting started: the pairing is kept.",
+        ["La app lo sigue intentando sola. Si no quieres esperar, quita ese Linux en Conexión: la vinculación se conserva."] = "The app keeps trying on its own. If you would rather not wait, remove that Linux in Connection: the pairing is kept.",
         ["Las claves se guardan cifradas con Windows."] = "The keys are saved encrypted with Windows.",
         ["Hay claves guardadas sin cifrar: Windows no pudo cifrarlas."] = "Some keys are saved unencrypted: Windows could not encrypt them.",
         ["La app lo sigue intentando sola. Si dentro de un rato sigue igual, reinicia el PC."] = "The app keeps trying on its own. If it is still like this after a while, restart the PC.",
@@ -821,13 +859,13 @@ internal static class Strings
         ["Devuélvelo desde aquí o reinicia el PC."] = "Return it from here or restart the PC.",
         ["Diagnóstico"] = "Diagnostics",
         ["El Bluetooth sigue prestado al Linux de vinculación: Windows no lo tiene."] = "Bluetooth is still lent to the pairing Linux: Windows does not have it.",
-        ["El asistente de Primeros pasos lo instala por ti."] = "The assistant in Getting started installs it for you.",
+        ["El asistente de Conexión lo instala por ti."] = "The assistant in Connection installs it for you.",
         ["El motor está arrancando."] = "The engine is starting.",
         ["El motor no pudo terminar la comprobación."] = "The engine could not finish the check.",
         ["El motor no respondió a tiempo."] = "The engine did not answer in time.",
         ["El motor se detuvo y la app lo está reiniciando."] = "The engine stopped and the app is restarting it.",
         ["El reloj del PC está desajustado unos {0} minutos."] = "This PC's clock is off by about {0} minutes.",
-        ["El token caducó o se revocó. Crea uno nuevo en Muse, pégalo en Primeros pasos y vuelve a vincular."] = "The token expired or was revoked. Create a new one in Muse, paste it in Getting started and pair again.",
+        ["El token caducó o se revocó. Crea uno nuevo en Muse, pégalo en Conexión y vuelve a vincular."] = "The token expired or was revoked. Create a new one in Muse, paste it in Connection and pair again.",
         ["Elige en Permisos qué le dejas hacer."] = "Choose in Permissions what you let it do.",
         ["Espera unos segundos y vuelve a comprobar."] = "Wait a few seconds and check again.",
         ["Espera unos segundos y vuelve a comprobar. Si sigue igual, reinícialo."] = "Wait a few seconds and check again. If nothing changes, restart it.",
@@ -894,15 +932,15 @@ internal static class Strings
         ["Suele tardar menos de un minuto. Vuelve a comprobar."] = "It usually takes less than a minute. Check again.",
         ["Tienes la {0}."] = "You have {0}.",
         ["Todo en orden."] = "Everything is in order.",
-        ["Todo está en «No permitir»: Muse se conecta, pero no puede hacer nada."] = "Everything is set to \"Don't allow\": Muse connects, but cannot do anything.",
+        ["Todo está en «Bloquear»: Muse se conecta, pero no puede hacer nada."] = "Everything is set to \"Block\": Muse connects, but cannot do anything.",
         ["Tu Muse ya no reconoce este PC: se quitó de su lista de dispositivos."] = "Your Muse no longer knows this PC: it was removed from its device list.",
         ["Ver el informe que se copia"] = "See the report that gets copied",
         ["Versión de la app"] = "App version",
         ["Vinculación con Muse"] = "Pairing with Muse",
-        ["Vincúlalo en Primeros pasos; se hace una sola vez."] = "Pair it in Getting started; it is done only once.",
+        ["Vincúlalo en Conexión; se hace una sola vez."] = "Pair it in Connection; it is done only once.",
         ["Vuelve a instalar Zendrhax Link; instalar encima no borra tus datos."] = "Install Zendrhax Link again; installing over it does not delete your data.",
-        ["Vuelve a vincular en Primeros pasos."] = "Pair again in Getting started.",
-        ["Vuelve a vincularlo en Primeros pasos."] = "Pair it again in Getting started.",
+        ["Vuelve a vincular en Conexión."] = "Pair again in Connection.",
+        ["Vuelve a vincularlo en Conexión."] = "Pair it again in Connection.",
         ["WSL, el Linux de vinculación y usbipd están listos."] = "WSL, the pairing Linux and usbipd are ready.",
         ["WebView2 {0}."] = "WebView2 {0}.",
         ["Windows dice que este PC no tiene Internet."] = "Windows says this PC has no Internet.",
@@ -951,8 +989,8 @@ internal static class Strings
         ["Terminales ({0})"] = "Terminals ({0})",
         ["Ya aceptado"] = "Already accepted",
         ["Ya aceptado ({0})"] = "Already accepted ({0})",
-        ["Cada tipo de acción tiene su interruptor: apagada, preguntándote cada vez o sin preguntar."] =
-            "Each kind of action has its own switch: off, asking you every time, or without asking.",
+        ["Elige si quieres bloquear, revisar o permitir cada acción. Permitir significa que Muse puede actuar sin preguntarte."] =
+            "Choose whether to block, review or allow each action. Allow lets Muse act without asking you.",
         ["Para dar los permisos cuando no estás delante del PC. Viene apagado."] =
             "For giving permissions when you are away from the PC. It comes switched off.",
 

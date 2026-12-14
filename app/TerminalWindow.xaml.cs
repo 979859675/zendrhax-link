@@ -36,6 +36,7 @@ public sealed partial class TerminalWindow : Window
     private TerminalWindow(EngineClient engine, MuseSession session)
     {
         InitializeComponent();
+        AppSettings.ApplyTheme(this);
         _engine = engine;
         _name = session.Name;
         _terminal = session.IsTerminal;

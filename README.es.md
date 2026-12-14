@@ -8,16 +8,16 @@
 
 Zendrhax Link convierte tu PC con Windows en un dispositivo de
 [Muse](https://muse.ai). Le hablas a Muse como siempre, desde el móvil o desde
-la propia app, y Muse trabaja en tu PC. Tú decides qué puede hacer, con un
-interruptor por cada tipo de acción, y todo lo que hace queda registrado.
+la propia app, y Muse trabaja en tu PC. Tú decides qué puede hacer (bloquear,
+preguntar o permitir cada tipo de acción), y todo lo que hace queda registrado.
 
 No reemplaza a Muse: Muse sigue siendo el agente. Esta app solo le da las
 herramientas de tu PC.
 
-![Página de permisos: pausa, perfil y un interruptor por cada tipo de acción](media/capturas/02-permisos.png)
+![Página de inicio: la conexión, lo último que hizo Muse y los permisos en uso](media/capturas/12-inicio.png)
 
 **[Descargar el último instalador](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
-[Descargar el vídeo de demostración (1 min 20 s, 6 MB)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
+[Descargar el vídeo de demostración (1 min 20 s, 6 MB, con el diseño anterior)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
 
 ## Qué puede hacer Muse en tu PC
 
@@ -120,7 +120,7 @@ es cuánto puede hacer sin que lo veas antes.
    [Releases](https://github.com/rody8708/zendrhax-link/releases/latest) y
    ejecútalo. Se instala para tu usuario, sin administrador. El instalador
    no está firmado, así que Windows SmartScreen avisa la primera vez.
-2. Abre la app y sigue "Primeros pasos": pega tu token y vincula el PC.
+2. Abre la app y sigue "Conexión": pega tu token y vincula el PC.
 3. Elige tus permisos.
 
 La vinculación se hace una sola vez, por Bluetooth, con la app de Muse del
@@ -146,7 +146,7 @@ app lo hace a través de un Linux pequeño propio:
 
 | | |
 |---|---|
-| ![Primeros pasos: el asistente de vinculación y sus cinco pasos](media/capturas/00-primeros-pasos.png) | ![El asistente espera a que añadas el dispositivo desde la app de Muse](media/capturas/00b-vincular-movil.png) |
+| ![Conexión: el asistente de vinculación y sus pasos](media/capturas/00-primeros-pasos.png) | ![El asistente espera a que añadas el dispositivo desde la app de Muse](media/capturas/00b-vincular-movil.png) |
 
 Después la app vive junto al reloj, arranca con Windows si quieres y se
 actualiza desde Configuración cuando pulsas el botón.
@@ -160,9 +160,10 @@ pedir ayuda. El informe no lleva nombres, rutas, tokens ni conversaciones.
 
 | | |
 |---|---|
+| ![Permisos: el perfil, y bloquear, preguntar o permitir para cada tipo de acción](media/capturas/02-permisos.png) | ![Inicio con el tema claro](media/capturas/12b-inicio-claro.png) |
 | ![Actividad](media/capturas/01-actividad.png) | ![Proyectos](media/capturas/04-proyectos.png) |
 | ![Vigilancia](media/capturas/05-vigilancia.png) | ![Presencia y encargos](media/capturas/06-vigilancia-presencia-encargos.png) |
-| ![Permisos, pestaña Terminales: las terminales que Muse dejó abiertas](media/capturas/03-permisos-chat-terminales.png) | ![Configuración](media/capturas/07-configuracion.png) |
+| ![Terminales: las terminales que Muse dejó abiertas](media/capturas/03-permisos-chat-terminales.png) | ![Configuración](media/capturas/07-configuracion.png) |
 | ![Una terminal que Muse tiene abierta](media/capturas/11-terminal.png) | ![Muse pide ver la pantalla](media/capturas/10-permiso-ver-pantalla.png) |
 
 Todas las capturas y el vídeo salen de una copia de demostración con datos

@@ -37,8 +37,7 @@ quieres, y lo hace en tu máquina, con los permisos que tú decidas.
 
 **Tú mandas**
 
-- Cada tipo de acción tiene su interruptor: preguntar siempre, sin preguntar o
-  apagado. De fábrica, lo delicado pregunta y lo más arriesgado viene apagado.
+- Cada tipo de acción se bloquea, se pregunta o se permite, como tú elijas. De fábrica, lo delicado pregunta y lo más arriesgado viene apagado.
 - La ventana de permiso enseña qué quiere hacer Muse y para qué.
 - Puedes responder a los permisos desde el chat cuando no estás en el PC.
 - Todo queda en Actividad, con buscador y filtros.

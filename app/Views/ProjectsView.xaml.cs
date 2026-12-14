@@ -151,7 +151,7 @@ public sealed partial class ProjectsView : UserControl
             Text = path,
             TextWrapping = TextWrapping.Wrap,
             IsTextSelectionEnabled = true,
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            Opacity = .8,
         });
         panel.Children.Add(nameBox);
         panel.Children.Add(noteBox);
@@ -169,7 +169,7 @@ public sealed partial class ProjectsView : UserControl
             MaxWidth = 460,
             HorizontalAlignment = HorizontalAlignment.Left,
             MinHeight = 80,     // que el cuadro no salte al cambiar de opción
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            Opacity = .8,
         };
         levels.SelectionChanged += (_, _) =>
             meaning.Text = Project.AccessMeaning(Project.AccessLevels[Math.Max(0, levels.SelectedIndex)]);
@@ -184,7 +184,7 @@ public sealed partial class ProjectsView : UserControl
             CloseButtonText = Loc.T("Cancelar"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await dialog.ShowThemed() != ContentDialogResult.Primary)
         {
             return null;
         }

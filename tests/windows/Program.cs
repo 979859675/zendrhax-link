@@ -59,7 +59,16 @@ finally
     temp.Delete(recursive: true);
 }
 
+// La interfaz no da por devuelto el adaptador hasta que termina el préstamo.
+var pairing = new PairingState { Known = true, Busy = true, Stage = "returning", Bluetooth = "lent" };
+Check(pairing.ReturnState(false) == "running", "devolución de Bluetooth en curso");
+var paired = new PairingState { Known = true, Steps = new Dictionary<string,string> { ["pair"] = "done" } };
+Check(paired.ReturnState(false) == "done" && paired.ReturnState(true) == "todo", "nueva vinculación reinicia la devolución");
+Check(new PairingState { Known = true, Bluetooth = "unknown" }.ReturnState(false) == "failed", "adaptador sin verificar");
+Check(new PairingState { Known = true, Problem = "unshare_failed" }.ReturnState(false) == "failed", "compartición pendiente");
+
 var engine = new EngineClient(new());
+Check(!engine.CanChangePermissions, "no hay selector de permisos activo sin motor");
 var pending = new HashSet<string>();
 engine.Asked += question => pending.Add(question.Id);
 engine.ApprovalsInvalidated += pending.Clear;
@@ -68,7 +77,11 @@ Check(pending.Count == 1, "pregunta recibida");
 engine.Restart();
 Check(pending.Count == 0, "reinicio invalida las preguntas");
 engine.Handle("""{"event":"permissions","permissions":{"file.read":"ask"}}""");
+Check(!engine.CanChangePermissions, "los permisos por sí solos no indican que el motor esté listo");
+engine.Handle("""{"event":"status","state":"connected"}""");
+Check(engine.CanChangePermissions, "motor listo para cambiar permisos");
 engine.SetPermission("file.read", "allow");
+Check(!engine.CanChangePermissions, "todos los selectores esperan la confirmación del motor");
 engine.Handle("""{"event":"permissions","request":"old","saved":true,"permissions":{"file.read":"allow"}}""");
 Check(engine.SavingPermission && engine.Permissions["file.read"] == "ask", "ignora confirmación obsoleta");
 // Diagnóstico: lo que manda el motor se convierte en textos y en un informe sin datos personales.

@@ -19,7 +19,7 @@ public sealed partial class GuideView : UserControl
         Loc.Apply(Content);
     }
 
-    /// <summary>El usuario quiere volver a «Primeros pasos».</summary>
+    /// <summary>El usuario quiere volver a «Conexión».</summary>
     public event Action? BackRequested;
 
     public void Open()

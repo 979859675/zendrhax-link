@@ -8,16 +8,16 @@
 
 Zendrhax Link turns your Windows PC into a device for [Muse](https://muse.ai).
 You talk to Muse as usual, from your phone or from the app, and Muse works on
-your PC. You decide what it may do, one switch per kind of action, and
+your PC. You decide what it may do (block, ask or allow each kind of action), and
 everything it does is logged.
 
 It does not replace Muse: Muse is still the agent. This app only gives it the
 tools of your PC.
 
-![Permissions page: pause, profile and one switch per kind of action](media/screenshots/02-permissions.png)
+![Home page: the connection, the latest things Muse did and the permissions in use](media/screenshots/12-home.png)
 
 **[Download the latest installer](https://github.com/rody8708/zendrhax-link/releases/latest)** ·
-[Download the demo video (1 min 20 s, 6 MB, Spanish captions)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
+[Download the demo video (1 min 20 s, 6 MB, Spanish captions, earlier design)](https://github.com/rody8708/zendrhax-link/raw/main/media/zendrhax-link-demo.mp4)
 
 ## What Muse can do on your PC
 
@@ -118,7 +118,7 @@ first.
    [Releases](https://github.com/rody8708/zendrhax-link/releases/latest) and
    run it. It installs for your user, without administrator. The installer is
    not signed, so Windows SmartScreen warns the first time.
-2. Open the app and follow "Getting started": paste your token and pair the PC.
+2. Open the app and follow "Connection": paste your token and pair the PC.
 3. Pick your permissions.
 
 Pairing happens once, over Bluetooth, with the Muse app on your phone
@@ -144,7 +144,7 @@ small Linux of its own:
 
 | | |
 |---|---|
-| ![Getting started: the pairing assistant and its five steps](media/screenshots/00-getting-started.png) | ![The assistant waits for you to add the device from the Muse app](media/screenshots/00b-pair-phone.png) |
+| ![Connection: the pairing assistant and its steps](media/screenshots/00-getting-started.png) | ![The assistant waits for you to add the device from the Muse app](media/screenshots/00b-pair-phone.png) |
 
 After that the app lives in the tray, starts with Windows if you want, and
 updates itself from Settings when you press the button.
@@ -159,9 +159,10 @@ tokens or conversations.
 
 | | |
 |---|---|
+| ![Permissions: profile, and block, ask or allow for each kind of action](media/screenshots/02-permissions.png) | ![Home in the light theme](media/screenshots/12b-home-light.png) |
 | ![Activity](media/screenshots/01-activity.png) | ![Projects](media/screenshots/04-projects.png) |
 | ![Monitoring](media/screenshots/05-monitoring.png) | ![Presence and watches](media/screenshots/06-monitoring-presence-watches.png) |
-| ![Permissions, Terminals tab: the terminals Muse left open](media/screenshots/03-permissions-chat-terminals.png) | ![Settings](media/screenshots/07-settings.png) |
+| ![Terminals: the terminals Muse left open](media/screenshots/03-permissions-chat-terminals.png) | ![Settings](media/screenshots/07-settings.png) |
 | ![A terminal Muse has open](media/screenshots/11-terminal.png) | ![Muse asks to see the screen](media/screenshots/10-ask-see-screen.png) |
 
 All screenshots and the video come from a demo copy with made-up data. More

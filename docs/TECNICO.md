@@ -785,10 +785,10 @@ qué falla y cómo se arregla, y ofrece el botón que lo arregla.
 | Vinculación | el motor | vinculado, sin vincular, vinculación dañada |
 | Internet y servidor de Muse | el motor | se llega; sin Internet; falla el DNS; algo corta la conexión; falla la conexión segura; reloj desajustado |
 | Conexión con Muse | el motor | conectado; conectando; reintentando; credenciales rechazadas; dispositivo quitado; no le deja ahora |
-| Pausa, permisos, carpeta de datos | el motor | en pausa; todo en «No permitir»; no se puede escribir |
+| Pausa, permisos, carpeta de datos | el motor | en pausa; todo en «Bloquear»; no se puede escribir |
 | Bluetooth, virtualización y herramientas para vincular | el motor, con el asistente de vinculación | prestado al Linux, no arranca, no hay; virtualización apagada en Windows o en la BIOS; qué falta por instalar |
 | Bluetooth en la red local | el motor, con el asistente de vinculación | sin compartir; sigue compartido (botón «Dejar de compartirlo») |
-| Copia de las claves en el Linux | el motor, con el asistente de vinculación | solo sale si no se pudo confirmar que se borró (botón «Abrir Primeros pasos») |
+| Copia de las claves en el Linux | el motor, con el asistente de vinculación | solo sale si no se pudo confirmar que se borró (botón «Abrir Conexión») |
 | Navegador del chat, versión | la app | falta WebView2; hay una versión nueva |
 
 Cómo lo sabe el motor:
@@ -804,7 +804,7 @@ Cómo lo sabe el motor:
   credenciales, y lee su cabecera de hora: más de cinco minutos de diferencia
   es un aviso de reloj.
 - **Bluetooth y WSL**, preguntando al asistente de vinculación, que vuelve a
-  mirar como cuando se abre Primeros pasos.
+  mirar como cuando se abre Conexión.
 
 Dos reglas, con su prueba: **solo mira** (no reintenta, no devuelve el
 Bluetooth, no instala; los arreglos los pulsa el dueño) y **nada personal sale
@@ -862,14 +862,15 @@ menú de la bandeja no tiene prueba automática.
 
 ### La página Permisos, por secciones
 
-Arriba, siempre a la vista, van **Pausar a Muse** y **Perfil**. Debajo, cuatro
-pestañas, para que cada cosa se busque en su sitio y no en una lista larga:
+Arriba va **Perfil** y, al final de la página, **Pausar a Muse**, que también está
+en la barra de título de la ventana. En medio, cuatro pestañas, para que cada cosa
+se busque en su sitio y no en una lista larga:
 
 | Pestaña | Qué tiene |
 |---|---|
-| Qué puede hacer | Un interruptor por tipo de acción: comandos, administrador, ver la pantalla, ratón y teclado, leer y escribir archivos, estado del PC |
+| Qué puede hacer | «Bloquear», «Preguntar» o «Permitir» por tipo de acción: comandos, administrador, ver la pantalla, ratón y teclado, leer y escribir archivos, estado del PC |
 | Desde el chat | Responder a los permisos desde el chat, y si eso vale también para administrador |
-| Terminales (n) | Las terminales que Muse dejó abiertas: verlas, escribir en ellas o cerrarlas |
+| Terminales (n) | Las terminales que Muse dejó abiertas: verlas, escribir en ellas o cerrarlas. También tiene su entrada en el menú |
 | Ya aceptado (n) | Lo que se marcó con «No volver a preguntarme por esto mismo», para quitarlo |
 
 Las dos últimas dicen en su nombre cuántas cosas hay, para no tener que entrar
@@ -1185,15 +1186,17 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 - Idioma: español e inglés, a elegir en Configuración (por defecto, el de
   Windows). Cambiarlo reinicia la app. Las horas van en formato de 12 horas y
   las fechas en el orden del idioma.
-- Ventana principal, con menú a la izquierda: **Muse** (muse.ai en WebView2,
+- Ventana principal, con menú a la izquierda: **Inicio** (la conexión, lo que espera tu permiso, lo último que hizo Muse y el perfil, que se puede cambiar ahí con la misma confirmación), **Chat con Muse** (muse.ai en WebView2,
   sesión en `WebView2` dentro de la carpeta de datos), **Actividad** (qué
-  pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones; en páginas de 50, y lo que llega mientras miras una página antigua espera a que vuelvas a la primera), **Permisos** (un interruptor
-  por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
+  pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones; en páginas de 50, y lo que llega mientras miras una página antigua espera a que vuelvas a la primera), **Permisos** (un selector
+  «Bloquear / Preguntar / Permitir» por tipo de acción; quitar la pregunta pide
   confirmación; "Actuar como administrador" y "Usar el ratón y el teclado" vienen apagados; también las terminales que Muse
   tiene abiertas y lo aceptado para siempre), **Proyectos** (las carpetas donde trabajas, para que Muse sepa dónde está cada cosa, y qué puede hacer en cada una), **Vigilancia** (de qué se entera Muse sin que se lo digan: los
   avisos del PC, lo que vigila por su cuenta y lo que Muse le tiene encargado) y **Configuración** (iniciar con Windows, seguir en segundo
   plano, avisos de mensajes, idioma, volver a conectar, token y vinculación, desvincular, cerrar Muse).
-- **Primeros pasos**: aparece sola en un PC sin configurar. Paso 1, guardar el
+- Tema claro, oscuro o el de Windows, desde la barra de título o Configuración (`AppSettings.ApplyTheme`). Los avisos
+  no heredan el tema de la ventana: se abren siempre con `ShowThemed()`, y los colores propios se piden con `LinkBrush()`.
+- **Conexión**: está siempre en el menú y se abre sola en un PC sin configurar. Paso 1, guardar el
   token SDK (se pega en una casilla oculta; el motor lo valida y lo guarda, no
   se registra). Paso 2, la vinculación: un asistente enseña los cinco pasos
   (WSL, un Linux propio, usbipd, permiso para prestar el Bluetooth y vincular),
@@ -1204,7 +1207,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 - Iniciar con Windows escribe la app con `--tray` en la clave `Run` del
   usuario; no necesita administrador.
 - Ventana de permiso: siempre encima, explica la petición sin tecnicismos
-  (ver "La ventana de permiso"), con "No permitir" y "Permitir". Cerrarla es
+  (ver "La ventana de permiso"), con "No permitir" y "Permitir una vez" ("Permitir siempre" al marcar la casilla). Cerrarla es
   no permitir.
 
 | Archivo | Qué hace |
@@ -1212,8 +1215,8 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `Program.cs`, `App.xaml.cs` | Arranque, una sola instancia, bandeja y ventanas de permiso |
 | `EngineClient.cs` | Proceso del motor y sus mensajes |
 | `MainWindow.xaml` | Barra de título, menú lateral y el chat |
-| `Views/` | Las páginas Primeros pasos, la guía de vinculación, Actividad, Permisos, Proyectos, Vigilancia y Configuración |
-| `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con sus interruptores) |
+| `Views/` | Las páginas Inicio, Conexión, la guía de vinculación, Actividad, Permisos, Proyectos, Vigilancia y Configuración |
+| `Controls/` | `SettingCard` (una fila de ajustes) y `PermissionCard` (un permiso con su selector) |
 | `AppSettings.cs` | Inicio con Windows, segundo plano, avisos, idioma y actualizaciones |
 | `Updater.cs` | Actualizaciones: consulta la última versión publicada en GitHub, baja su instalador, comprueba su huella y lo ejecuta |
 | `Loc.cs`, `Strings.En.cs` | El idioma: los textos se escriben en español y `Strings.En.cs` los traduce |
@@ -1340,11 +1343,11 @@ la misma identidad y token que el motor de Windows:
    administrador, `usbipd unbind --busid <BUSID>` deja de compartirlo.
 
 La misma guía, escrita para el usuario, está en `docs/vincular.html` y se abre
-desde "Primeros pasos".
+desde "Conexión".
 
 ### El asistente de la app (`pair_assistant.py`)
 
-Esos pasos los da la app desde "Primeros pasos", comprobando cada uno. El
+Esos pasos los da la app desde "Conexión", comprobando cada uno. El
 motor mira qué hay ya en el PC (sin cambiar nada) y hace lo que falte cuando
 el usuario pulsa el botón:
 
@@ -1438,7 +1441,7 @@ el usuario pulsa el botón:
   las dos veces, también en cada reintento. Sigue compartido si el dueño dice
   que no a ese aviso, si el adaptador no vuelve a Windows, si la app se cierra
   a medias (no es momento de pedir permisos) o si ya lo estaba de antes. En
-  todos esos casos, con el PC vinculado o no, la app lo avisa en Primeros pasos
+  todos esos casos, con el PC vinculado o no, la app lo avisa en Conexión
   y en Diagnóstico, con un botón, y con un aviso de Windows al arrancar.
 - **Sin restos.** La copia de la identidad que la vinculación deja en el Linux
   se borra al terminar. El token no se escribe allí: está cifrado para Windows
@@ -1528,7 +1531,7 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
    interruptores y arranque con Windows. Hecho.
 5. Ventana de chat con muse.ai incrustado (WebView2). Hecho.
 6. Instalador, con Python y el motor dentro. Hecho.
-7. Primeros pasos dentro de la app: token y asistente de vinculación. Hecho.
+7. Conexión dentro de la app: token y asistente de vinculación. Hecho.
    La vinculación sigue pasando por WSL, pero la lleva la app. Falta probarla
    de principio a fin en un PC sin nada instalado y con otros adaptadores.
 8. Más capacidades para Muse: terminal persistente y terminal de verdad

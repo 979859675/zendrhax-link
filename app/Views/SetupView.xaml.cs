@@ -39,6 +39,7 @@ public sealed partial class SetupView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
+        ActualThemeChanged += (_, _) => ShowSteps(_engine.Pairing);
         engine.SetupChanged += OnSetupChanged;
         engine.StatusChanged += Show;
         engine.TokenSaved += OnTokenSaved;
@@ -159,9 +160,11 @@ public sealed partial class SetupView : UserControl
     private void ShowSteps(PairingState pairing)
     {
         StepList.Children.Clear();
-        foreach (var id in PairingState.StepIds)
+        foreach (var id in PairingState.StepIds.Append("return"))
         {
-            var state = pairing.Known ? pairing.Step(id) : "todo";
+            // La devolución forma parte de «pair» en el motor. No inferir éxito solo por estar vinculado.
+            var state = id == "return" ? pairing.ReturnState(_again)
+                : pairing.Known ? pairing.Step(id) : "todo";
             if (id == "pair" && _again && state == "done")
             {
                 state = "todo";         // vincular otra vez: este paso está por hacer
@@ -176,13 +179,10 @@ public sealed partial class SetupView : UserControl
                 {
                     FontSize = 16,
                     Glyph = state switch { "done" => "\uE73E", "failed" => "\uE783", _ => "\uEA3A" },
-                    Foreground = (Brush)Application.Current.Resources[state switch
-                    {
-                        "done" => "SystemFillColorSuccessBrush",
-                        "failed" => "SystemFillColorCriticalBrush",
-                        _ => "TextFillColorTertiaryBrush",
-                    }],
                 };
+            // Lo pendiente queda con el color del texto, más suave.
+            if (state is "done" or "failed") ((FontIcon)mark).Foreground = this.LinkBrush(state == "done" ? "Accent" : "Red");
+            else if (mark is FontIcon) mark.Opacity = .6;
             mark.VerticalAlignment = VerticalAlignment.Top;
             mark.Margin = new Thickness(0, 2, 0, 0);
             var text = new StackPanel { Spacing = 2 };
@@ -190,16 +190,16 @@ public sealed partial class SetupView : UserControl
             {
                 Text = title,
                 TextWrapping = TextWrapping.Wrap,
-                FontWeight = state == "running" ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                FontWeight = state is "done" or "running" ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
             });
-            if (state != "done")
+            if (state != "done" && detail.Length > 0)
             {
                 text.Children.Add(new TextBlock
                 {
                     Text = detail,
                     TextWrapping = TextWrapping.Wrap,
                     Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                    Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                    Opacity = .8,
                 });
             }
             Grid.SetColumn(text, 1);
@@ -213,14 +213,16 @@ public sealed partial class SetupView : UserControl
     {
         "wsl" => (Loc.T("Preparar Windows"),
                   Loc.T("Instala o actualiza WSL, el Linux integrado de Windows, y activa la virtualización de Windows si le falta. Pide permiso de administrador y, si Windows lo necesita, reiniciar el PC.")),
-        "linux" => (Loc.T("Descargar un Linux pequeño"),
+        "linux" => (Loc.T("Instalar Ubuntu en WSL"),
                     Loc.T("Un Ubuntu aparte, solo para vincular: no toca tus archivos ni otros Linux que tengas. Es una descarga de varios cientos de MB.")),
-        "usbipd" => (Loc.T("Instalar usbipd"),
+        "usbipd" => (Loc.T("Instalar usbipd-win"),
                      Loc.T("El programa gratuito que presta dispositivos USB a ese Linux. Lo instala Windows y puede pedir permiso de administrador.")),
         "share" => (Loc.T("Permitir que se preste el Bluetooth"),
                     pairing.Adapter.Length > 0
                         ? Loc.T("Marca «{0}» como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar, salga bien o mal, se desmarca y Windows vuelve a pedir permiso.", pairing.Adapter)
                         : Loc.T("Marca el adaptador Bluetooth como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar, salga bien o mal, se desmarca y Windows vuelve a pedir permiso.")),
+        "return" => (Loc.T("Devolver el Bluetooth a Windows"),
+                     Loc.T("Al terminar, la app devuelve el adaptador y retira el permiso que creó para compartirlo.")),
         _ => (Loc.T("Vincular con el móvil"),
               Loc.T("Presta el Bluetooth al Linux unos minutos, vinculas desde la app de Muse y vuelve a Windows. Antes te pide confirmación.")),
     };
@@ -324,7 +326,7 @@ public sealed partial class SetupView : UserControl
             CloseButtonText = Loc.T("Ahora no"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
     private void OnCancelPair(object sender, RoutedEventArgs e) => _engine.CancelPairing();
@@ -366,7 +368,7 @@ public sealed partial class SetupView : UserControl
             CloseButtonText = Loc.T("Cancelar"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await dialog.ShowThemed() == ContentDialogResult.Primary)
         {
             _asked = true;
             _engine.RemovePairingLinux();

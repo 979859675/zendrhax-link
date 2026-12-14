@@ -13,6 +13,7 @@ public static class AppSettings
     private static bool _keepInTray = true;
     private static bool _notifyMessages = true;
     private static string _language = Loc.Auto;
+    private static string _theme = "system";
     private static bool _checkUpdates = true;
     private static string _notifiedVersion = "";
 
@@ -34,6 +35,11 @@ public static class AppSettings
                 notify.ValueKind is JsonValueKind.True or JsonValueKind.False)
             {
                 _notifyMessages = notify.GetBoolean();
+            }
+            if (saved.TryGetProperty("theme", out var theme) && theme.ValueKind == JsonValueKind.String &&
+                theme.GetString() is "light" or "dark")
+            {
+                _theme = theme.GetString()!;
             }
             if (saved.TryGetProperty("language", out var language) &&
                 language.GetString() is Loc.Spanish or Loc.English)
@@ -94,6 +100,64 @@ public static class AppSettings
         }
     }
 
+    public static string Theme
+    {
+        get => _theme;
+        set
+        {
+            _theme = value;
+            Save();
+            ThemeChanged?.Invoke();
+        }
+    }
+
+    public static event Action? ThemeChanged;
+
+    public static void ApplyTheme(Microsoft.UI.Xaml.Window window)
+    {
+        void Update()
+        {
+            ((Microsoft.UI.Xaml.FrameworkElement)window.Content).RequestedTheme = Theme switch
+            {
+                "light" => Microsoft.UI.Xaml.ElementTheme.Light,
+                "dark" => Microsoft.UI.Xaml.ElementTheme.Dark,
+                _ => Microsoft.UI.Xaml.ElementTheme.Default,
+            };
+            // Minimizar, maximizar y cerrar los pinta Windows: sin esto, en claro sobre un Windows oscuro no se ven.
+            window.AppWindow.TitleBar.PreferredTheme = Theme switch
+            {
+                "light" => Microsoft.UI.Windowing.TitleBarTheme.Light,
+                "dark" => Microsoft.UI.Windowing.TitleBarTheme.Dark,
+                _ => Microsoft.UI.Windowing.TitleBarTheme.UseDefaultAppMode,
+            };
+        }
+        Update();
+        ThemeChanged += Update;
+        window.Closed += (_, _) => ThemeChanged -= Update;
+    }
+
+    private static readonly Windows.UI.ViewManagement.AccessibilitySettings Accessibility = new();
+
+    /// <summary>Un color de la app («Accent», «Red»…) según el tema del control que lo usa, que puede no ser el de Windows.</summary>
+    public static Microsoft.UI.Xaml.Media.Brush LinkBrush(this Microsoft.UI.Xaml.FrameworkElement owner, string name)
+    {
+        var theme = Accessibility.HighContrast ? "HighContrast"
+            : owner.ActualTheme == Microsoft.UI.Xaml.ElementTheme.Dark ? "Default" : "Light";
+        var colors = (Microsoft.UI.Xaml.ResourceDictionary)Microsoft.UI.Xaml.Application.Current.Resources.ThemeDictionaries[theme];
+        return (Microsoft.UI.Xaml.Media.Brush)colors["Link" + name];
+    }
+
+    /// <summary>Un aviso no hereda el tema de la ventana en la que sale: hay que dárselo.</summary>
+    public static Windows.Foundation.IAsyncOperation<Microsoft.UI.Xaml.Controls.ContentDialogResult> ShowThemed(
+        this Microsoft.UI.Xaml.Controls.ContentDialog dialog)
+    {
+        if (dialog.XamlRoot?.Content is Microsoft.UI.Xaml.FrameworkElement root)
+        {
+            dialog.RequestedTheme = root.ActualTheme;
+        }
+        return dialog.ShowAsync();
+    }
+
     /// <summary>Preguntar a GitHub, una vez al día, si hay una versión nueva de la app.</summary>
     public static bool CheckUpdates
     {
@@ -122,7 +186,7 @@ public static class AppSettings
         {
             System.IO.File.WriteAllText(File, JsonSerializer.Serialize(new
             {
-                keep_in_tray = _keepInTray, notify_messages = _notifyMessages, language = _language,
+                keep_in_tray = _keepInTray, notify_messages = _notifyMessages, language = _language, theme = _theme,
                 check_updates = _checkUpdates, notified_version = _notifiedVersion,
             }));
         }

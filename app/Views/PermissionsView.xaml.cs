@@ -4,7 +4,7 @@ using MuseWindows.Controls;
 
 namespace MuseWindows.Views;
 
-/// <summary>Qué puede hacer Muse en este PC, con un interruptor por cada tipo de acción.</summary>
+/// <summary>Qué puede hacer Muse en este PC, con un selector por cada tipo de acción.</summary>
 public sealed partial class PermissionsView : UserControl
 {
     private EngineClient _engine = null!;
@@ -49,7 +49,7 @@ public sealed partial class PermissionsView : UserControl
     /// </summary>
     private string Saved(PermissionCard card) =>
         _engine.Permissions.TryGetValue(card.Command, out var mode) ? mode
-        : card.AlwaysAsks || card.Command is "screen.input" or "chat.approve" or "chat.approve.admin" ? "deny"
+        : card.AlwaysAsks || card.Command is "screen.input" or "chat.approve" or "chat.approve.admin" or "pause.terminals" ? "deny"
         : card.CanAsk ? "ask" : "allow";
 
     private void ShowModes()
@@ -83,9 +83,8 @@ public sealed partial class PermissionsView : UserControl
 
     private void ShowAvailability()
     {
-        // Los permisos los guarda el motor: sin él, los interruptores no harían nada.
-        var ready = _engine.Permissions.Count > 0 && !_engine.SavingPermission &&
-                    _engine.State is not (LinkState.Starting or LinkState.EngineMissing or LinkState.Stopped);
+        // Los permisos los guarda el motor: sin él, los selectores no harían nada.
+        var ready = _engine.CanChangePermissions;
         foreach (var card in _cards)
         {
             card.SetEnabled(ready);
@@ -130,9 +129,15 @@ public sealed partial class PermissionsView : UserControl
     }
 
     /// <summary>Aplicar un perfil: lo que quita permisos se aplica ya; lo que da más, se confirma enseñando qué cambia.</summary>
-    private async void OnProfileChosen(object sender, SelectionChangedEventArgs e)
+    private void OnProfileChosen(object sender, SelectionChangedEventArgs e)
     {
         if (_showingProfile || (ProfileBox.SelectedItem as ComboBoxItem)?.Tag is not string chosen) return;
+        ChooseProfile(chosen);
+    }
+
+    public async void ChooseProfile(string chosen)
+    {
+        if (!_engine.CanChangePermissions) return;
         var profile = _engine.Profiles.FirstOrDefault(known => known.Id == chosen);
         if (profile is null || chosen == _engine.Profile)
         {
@@ -173,7 +178,7 @@ public sealed partial class PermissionsView : UserControl
             CloseButtonText = Loc.T("Cancelar"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
     private void ShowPause()
@@ -205,6 +210,18 @@ public sealed partial class PermissionsView : UserControl
         ChatTab.Text = Loc.T("Desde el chat");
         SessionsTab.Text = _engine.Sessions.Count > 0 ? Loc.T("Terminales ({0})", _engine.Sessions.Count) : Loc.T("Terminales");
         RulesTab.Text = _engine.Rules.Count > 0 ? Loc.T("Ya aceptado ({0})", _engine.Rules.Count) : Loc.T("Ya aceptado");
+    }
+
+    // El acceso directo y la pestaña comparten la misma lista y sus controladores.
+    public void Open(bool sessions)
+    {
+        var general = sessions ? Visibility.Collapsed : Visibility.Visible;
+        Heading.Text = sessions ? Loc.T("Terminales") : Loc.T("Permisos");
+        Intro.Visibility = ProfileCard.Visibility = PauseCard.Visibility = Sections.Visibility = general;
+        ProfileSavedBar.Visibility = RiskBar.Visibility = ProjectsBar.Visibility = general;
+        if (sessions || Sections.SelectedItem == SessionsTab)
+            Sections.SelectedItem = sessions ? SessionsTab : ActionsTab;
+        Scroller.ChangeView(null, 0, null, true);
     }
 
     private void OnSectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -274,7 +291,7 @@ public sealed partial class PermissionsView : UserControl
             CloseButtonText = Loc.T("Dejarlo encendido"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
     /// <summary>Encenderlo ya en pausa cierra las terminales abiertas en ese momento: se avisa antes.</summary>
@@ -293,7 +310,7 @@ public sealed partial class PermissionsView : UserControl
             CloseButtonText = Loc.T("Cancelar"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
     /// <summary>Como administrador Muse llega a todo el PC: se explica antes de encenderlo.</summary>
@@ -316,7 +333,7 @@ public sealed partial class PermissionsView : UserControl
             CloseButtonText = Loc.T("Dejarlo apagado"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
     /// <summary>Responder por el chat es menos seguro que hacerlo en el PC: se explica antes de encenderlo.</summary>
@@ -333,14 +350,14 @@ public sealed partial class PermissionsView : UserControl
                     "Si tu siguiente mensaje es «sí» o «no», valdrá como pulsar el botón.\n\n" +
                     "Aprobarás lo que Muse te cuente, con sus palabras: la app no puede comprobar que lo describa " +
                     "bien, así que es menos seguro que responder en el PC. Lo que se ejecute queda en Actividad. " +
-                    "Para actuar como administrador hay un interruptor aparte. Puedes apagarlo cuando quieras."),
+                    "Para actuar como administrador hay un permiso aparte. Puedes apagarlo cuando quieras."),
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Loc.T("Activar"),
             CloseButtonText = Loc.T("Dejarlo apagado"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
     /// <summary>Un «sí» en el chat a un cambio como administrador: lo más abierto que se puede dejar esto.</summary>
@@ -364,7 +381,7 @@ public sealed partial class PermissionsView : UserControl
             CloseButtonText = Loc.T("Dejarlo apagado"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
     /// <summary>Con el ratón y el teclado Muse actúa como el dueño en cualquier programa: se explica antes de encenderlo.</summary>
@@ -387,7 +404,7 @@ public sealed partial class PermissionsView : UserControl
             CloseButtonText = Loc.T("Dejarlo apagado"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
     /// <summary>Dejar de preguntar es lo único que quita protección: se confirma, con «seguir preguntando» por defecto.</summary>
@@ -420,10 +437,10 @@ public sealed partial class PermissionsView : UserControl
                 TextWrapping = TextWrapping.Wrap,
             },
             PrimaryButtonText = Loc.T("Dejar de preguntar"),
-            CloseButtonText = Loc.T("Seguir preguntando"),
+            CloseButtonText = Saved(card) == "deny" ? Loc.T("Dejarlo apagado") : Loc.T("Seguir preguntando"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 
     private void OnForgetRule(object sender, RoutedEventArgs e)

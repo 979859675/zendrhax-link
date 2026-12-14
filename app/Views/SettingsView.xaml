@@ -5,10 +5,17 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:MuseWindows.Controls">
     <ScrollViewer>
-        <StackPanel MaxWidth="820" Padding="32,24,32,40" Spacing="4">
+        <StackPanel MaxWidth="1150" Padding="32,18,32,40" Spacing="4">
             <TextBlock Margin="0,0,0,12" Style="{StaticResource TitleTextBlockStyle}" Text="Configuración" />
 
             <TextBlock Margin="0,0,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="General" />
+            <controls:SettingCard Header="Apariencia" Glyph="&#xE790;">
+                <ComboBox x:Name="ThemeBox" MinWidth="170" AutomationProperties.Name="Apariencia" SelectionChanged="OnThemeChosen">
+                    <ComboBoxItem Tag="system" Content="Usar tema de Windows" />
+                    <ComboBoxItem Tag="dark" Content="Tema oscuro" />
+                    <ComboBoxItem Tag="light" Content="Tema claro" />
+                </ComboBox>
+            </controls:SettingCard>
             <controls:SettingCard Description="Zendrhax Link se abre solo, junto al reloj, al encender el PC. Así tu PC está listo cuando le pidas algo desde el móvil."
                                   Glyph="&#xE7E8;"
                                   Header="Iniciar con Windows">

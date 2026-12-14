@@ -39,6 +39,7 @@ public partial class App : Application
         _ui = DispatcherQueue.GetForCurrentThread();
         _engine = new EngineClient(_ui);
         _main = new MainWindow(_engine);
+        _main.ReviewRequested += () => _approvals.Values.FirstOrDefault()?.Present();
         _tray = new TrayIcon(Paths.Icon, Loc.T("Zendrhax Link"));
 
         _tray.Opened += ShowMain;
@@ -204,7 +205,7 @@ public partial class App : Application
         {
             return;
         }
-        _sharedTold = true;     // una vez por arranque; «Primeros pasos» ya no está en el menú, Diagnóstico sí
+        _sharedTold = true;     // una vez por arranque
         var title = Loc.T("El Bluetooth de este PC sigue compartido por la red local");
         var text = Loc.T("Solo hace falta mientras se vincula. Deja de compartirlo en Diagnóstico.");
         void Open()
@@ -264,8 +265,14 @@ public partial class App : Application
         window.Decided += decision =>
         {
             _approvals.Remove(request.Id);
+            _main.ShowPending(_approvals.Count);
             _engine.Answer(request.Id, decision);
         };
+        window.Closed += (_, _) =>
+        {
+            if (_approvals.Remove(request.Id)) _main.ShowPending(_approvals.Count);
+        };
+        _main.ShowPending(_approvals.Count);
         window.Present();
     }
 
@@ -279,6 +286,7 @@ public partial class App : Application
         if (_approvals.Remove(id, out var window))
         {
             window.CloseWithoutAnswer();
+            _main.ShowPending(_approvals.Count);
         }
     }
 
@@ -299,7 +307,7 @@ public partial class App : Application
                 CloseButtonText = Loc.T("Cancelar"),
                 DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
             };
-            return await dialog.ShowAsync() == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary;
+            return await dialog.ShowThemed() == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary;
         }
         catch (Exception error)
         {

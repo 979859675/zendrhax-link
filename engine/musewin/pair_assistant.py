@@ -1,4 +1,4 @@
-"""El asistente de vinculación: lo que hay detrás de «Vincular» en Primeros pasos.
+"""El asistente de vinculación: lo que hay detrás de «Vincular» en Conexión.
 
 Windows no sabe emitir el anuncio Bluetooth que la app de Muse busca, así que
 la vinculación se hace una vez con el SDK oficial dentro de WSL, prestándole

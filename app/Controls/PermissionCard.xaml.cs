@@ -3,10 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace MuseWindows.Controls;
 
-/// <summary>
-/// Un tipo de acción de Muse con sus dos interruptores: si está permitida y si
-/// hay que preguntar cada vez. Juntos dan el modo del motor: "deny", "ask" o "allow".
-/// </summary>
+/// <summary>Un único selector por permiso. Solo el motor confirma el modo activo.</summary>
 public sealed partial class PermissionCard : UserControl
 {
     public static readonly DependencyProperty GlyphProperty = DependencyProperty.Register(
@@ -24,7 +21,6 @@ public sealed partial class PermissionCard : UserControl
     public static readonly DependencyProperty AskDescriptionProperty = DependencyProperty.Register(
         nameof(AskDescription), typeof(string), typeof(PermissionCard), new PropertyMetadata(""));
 
-    private bool _showing;
     private bool _canAsk = true;
     private bool _alwaysAsks;
 
@@ -32,6 +28,7 @@ public sealed partial class PermissionCard : UserControl
     {
         InitializeComponent();
         Loc.Apply(Content);
+        Loaded += (_, _) => UpdateChoices();
     }
 
     /// <summary>El nombre del comando en el motor, como "system.run".</summary>
@@ -74,7 +71,7 @@ public sealed partial class PermissionCard : UserControl
         set
         {
             _canAsk = value;
-            ShowAskCard();
+            UpdateChoices();
         }
     }
 
@@ -85,45 +82,39 @@ public sealed partial class PermissionCard : UserControl
         set
         {
             _alwaysAsks = value;
-            ShowAskCard();
+            UpdateChoices();
         }
     }
 
-    /// <summary>El modo que muestran ahora los interruptores.</summary>
     public string Mode { get; private set; } = "ask";
-
-    /// <summary>El usuario movió un interruptor y pide este modo. Quien escucha decide y llama a <see cref="Show"/>.</summary>
     public event Action<PermissionCard, string>? ModeRequested;
 
-    /// <summary>Pone los interruptores en un modo, sin avisar a nadie.</summary>
     public void Show(string mode)
     {
-        _showing = true;
         Mode = mode;
-        AllowSwitch.IsOn = mode != "deny";
-        AskSwitch.IsOn = mode != "allow";
-        ShowAskCard();
-        _showing = false;
+        Deny.IsChecked = mode == "deny";
+        Ask.IsChecked = mode == "ask";
+        Allow.IsChecked = mode == "allow";
     }
 
-    public void SetEnabled(bool enabled)
+    public void SetEnabled(bool enabled) => Deny.IsEnabled = Ask.IsEnabled = Allow.IsEnabled = enabled;
+
+    private void UpdateChoices()
     {
-        AllowSwitch.IsEnabled = enabled;
-        AskSwitch.IsEnabled = enabled;
+        Ask.Visibility = CanAsk ? Visibility.Visible : Visibility.Collapsed;
+        Allow.Visibility = AlwaysAsks ? Visibility.Collapsed : Visibility.Visible;
+        Deny.Content = CanAsk ? Loc.T("Bloquear") : Loc.T("Apagado");
+        Allow.Content = CanAsk ? Loc.T("Permitir") : Loc.T("Encendido");
+        foreach (var choice in new[] { Deny, Ask, Allow })
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, Header + " · " + choice.Content);
+        if (AskHeader.Length != 0)
+            ToolTipService.SetToolTip(Ask, AskHeader + "\n" + AskDescription);
     }
 
-    private void ShowAskCard() =>
-        AskCard.Visibility = _canAsk && !_alwaysAsks && AllowSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
-
-    private void OnToggled(object sender, RoutedEventArgs e)
+    private void SelectMode(object sender, RoutedEventArgs e)
     {
-        if (_showing)
-        {
-            return;
-        }
-        // Al volver a permitir algo, se empieza siempre preguntando.
-        var askFirst = _alwaysAsks || (_canAsk && (AskSwitch.IsOn || ReferenceEquals(sender, AllowSwitch)));
-        var wanted = !AllowSwitch.IsOn ? "deny" : askFirst ? "ask" : "allow";
-        ModeRequested?.Invoke(this, wanted);
+        var wanted = (string)((FrameworkElement)sender).Tag;
+        Show(Mode);
+        if (wanted != Mode) ModeRequested?.Invoke(this, wanted);
     }
 }

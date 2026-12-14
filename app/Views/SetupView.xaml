@@ -6,23 +6,23 @@
     <UserControl.Resources>
         <Style x:Key="StepCard" TargetType="Border">
             <Setter Property="Padding" Value="20,18,20,20" />
-            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{ThemeResource LinkSurface}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource LinkStroke}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="CornerRadius" Value="14" />
         </Style>
         <Style x:Key="StepBadge" TargetType="Border">
             <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="28" />
             <Setter Property="CornerRadius" Value="14" />
             <Setter Property="VerticalAlignment" Value="Top" />
-            <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+            <Setter Property="Background" Value="{ThemeResource LinkAccent}" />
         </Style>
     </UserControl.Resources>
 
     <ScrollViewer>
-        <StackPanel MaxWidth="820" Padding="32,24,32,40" Spacing="12">
-            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Primeros pasos" />
+        <StackPanel MaxWidth="1150" Padding="32,18,32,40" Spacing="12">
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Conexión" />
             <TextBlock x:Name="IntroText"
                        Margin="0,0,0,8"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -40,7 +40,7 @@
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
                                    FontWeight="SemiBold"
-                                   Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                   Foreground="{ThemeResource LinkCanvas}" />
                     </Border>
                     <StackPanel Grid.Column="1" Spacing="10">
                         <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Guarda tu token de Muse" />
@@ -76,7 +76,7 @@
                                             Click="OnSaveToken"
                                             Content="Guardar"
                                             IsEnabled="False"
-                                            Style="{StaticResource AccentButtonStyle}" />
+                                            Style="{StaticResource LinkAction}" />
                                     <Button x:Name="CancelTokenButton"
                                             Grid.Column="2"
                                             Click="OnCancelToken"
@@ -104,7 +104,7 @@
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
                                    FontWeight="SemiBold"
-                                   Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                   Foreground="{ThemeResource LinkCanvas}" />
                     </Border>
                     <StackPanel Grid.Column="1" Spacing="10">
                         <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Vincula este PC con tu Muse" />
@@ -132,7 +132,7 @@
                         <StackPanel x:Name="PairDonePanel" Spacing="8">
                             <TextBlock x:Name="PairDoneText" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Click="OnGoToChat" Content="Ir al chat" Style="{StaticResource AccentButtonStyle}" />
+                                <Button Click="OnGoToChat" Content="Ir al chat" Style="{StaticResource LinkAction}" />
                                 <HyperlinkButton Click="OnPairAgain" Content="Volver a vincular" />
                                 <HyperlinkButton x:Name="RemoveLinuxLink" Click="OnRemoveLinux" Content="Quitar el Linux de vinculación" />
                             </StackPanel>
@@ -147,7 +147,9 @@
                                        Text="Guarda antes el token del paso 1: la vinculación lo necesita."
                                        TextWrapping="Wrap" />
 
-                            <StackPanel x:Name="StepList" Margin="0,4,0,0" Spacing="10" />
+                            <Border Background="{ThemeResource LinkCanvas}" CornerRadius="12" Padding="18,16">
+                                <StackPanel x:Name="StepList" Spacing="14" />
+                            </Border>
 
                             <InfoBar x:Name="PhoneBar"
                                      Title="Ahora, en el móvil"
@@ -174,21 +176,26 @@
                                      Message="Windows tiene el adaptador pero no consigue arrancarlo. Se arregla apagando el PC del todo (Apagar, no Reiniciar), desenchufándolo un minuto y encendiéndolo de nuevo."
                                      Severity="Error" />
 
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
                                 <Button x:Name="PairButton"
                                         Click="OnPairAction"
-                                        Style="{StaticResource AccentButtonStyle}" />
-                                <Button x:Name="CancelPairButton" Click="OnCancelPair" Content="Cancelar" />
-                                <ProgressRing x:Name="PairRing"
+                                        Style="{StaticResource LinkAction}" />
+                                <Button Grid.Column="1" x:Name="CancelPairButton" Click="OnCancelPair" Content="Cancelar" />
+                                <ProgressRing Grid.Column="2" x:Name="PairRing"
                                               Width="20"
                                               Height="20"
                                               IsActive="False" />
-                                <TextBlock x:Name="PairStageText"
-                                           MaxWidth="420"
+                                <TextBlock Grid.Column="3" x:Name="PairStageText"
                                            VerticalAlignment="Center"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            TextWrapping="Wrap" />
-                            </StackPanel>
+                            </Grid>
 
                             <Expander x:Name="LogExpander"
                                       HorizontalAlignment="Stretch"

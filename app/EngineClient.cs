@@ -338,6 +338,18 @@ public sealed class PairingState
 
     public string Step(string id) => Steps.TryGetValue(id, out var state) ? state : "todo";
 
+    /// <summary>Estado visual de la devolución del adaptador, incluida la retirada del uso compartido.</summary>
+    public string ReturnState(bool pairingAgain) => this switch
+    {
+        { Known: false } => "todo",
+        { Busy: true, Stage: "returning" or "unsharing" } => "running",
+        { Busy: true } => "todo",
+        { Bluetooth: not "ok" } => "failed",
+        { Problem: "unshare_failed" or "unshare_declined" } => "failed",
+        _ when !pairingAgain && Step("pair") == "done" && !Shared => "done",
+        _ => "todo",
+    };
+
     /// <summary>Todo listo salvo vincular: solo falta que el dueño acepte prestar el Bluetooth.</summary>
     /// Compartir el adaptador va después de ese sí, para que no se quede compartido si no se llega a vincular.
     public bool Prepared => Known && StepIds.Take(3).All(id => Step(id) == "done");
@@ -377,11 +389,11 @@ public sealed class Project
         "free" => Loc.T("Muse lee, cambia archivos y ejecuta comandos en esta carpeta sin que los veas antes. Si en un comando se ve algo de fuera, o no está claro, te pregunta. Un programa o un script del proyecto puede tocar otras cosas por dentro: eso la app no lo ve.") + Above,
         "read" => Loc.T("Muse lee los archivos de esta carpeta sin preguntar, pero no los cambia ni ejecuta comandos en ella.") + Above,
         "closed" => Loc.T("Muse no lee, no cambia y no ejecuta nada en esta carpeta. Si en el resto del PC dejas los comandos sin preguntar, un comando que esconda la ruta podría llegar a ella."),
-        _ => Loc.T("Valen los interruptores de la página Permisos."),
+        _ => Loc.T("Se aplican los ajustes de la página Permisos."),
     };
 
-    /// <summary>Los niveles que dejan hacer algo sin preguntar mandan también sobre un «No permitir» general.</summary>
-    private static string Above => "\n\n" + Loc.T("Esto vale por encima de la página Permisos: aunque allí lo tengas en «No permitir», aquí Muse podrá hacerlo. Pausar a Muse lo para todo igualmente.");
+    /// <summary>Los niveles que dejan hacer algo sin preguntar mandan también sobre un «Bloquear» general.</summary>
+    private static string Above => "\n\n" + Loc.T("Esto vale por encima de la página Permisos: aunque allí lo tengas en «Bloquear», aquí Muse podrá hacerlo. Pausar a Muse lo para todo igualmente.");
 
     public string AccessText => Loc.T("Permisos aquí: {0}", AccessName(Access));
 
@@ -464,6 +476,9 @@ public sealed class EngineClient
     private bool _permissionTimedOut;
     private (string Command, string Mode)? _failedChange;
     private string? _failedProfile;
+    public bool CanChangePermissions => Permissions.Count > 0 && !SavingPermission &&
+        State is not (LinkState.Starting or LinkState.EngineMissing or LinkState.Stopped);
+
     public bool SavingPermission => _permissionRequest is not null && !_permissionTimedOut;
     public bool PermissionError => (_failedChange is not null || _failedProfile is not null) && !SavingPermission;
     public event Action? ApprovalsInvalidated;
@@ -517,7 +532,7 @@ public sealed class EngineClient
     /// <summary>El nombre con el que Windows anuncia de verdad este PC por Bluetooth.</summary>
     public string AdvertisedName { get; private set; } = "";
 
-    /// <summary>Falta el token o la vinculación: hay que pasar por «Primeros pasos».</summary>
+    /// <summary>Falta el token o la vinculación: hay que pasar por «Conexión».</summary>
     public bool NeedsSetup => SetupKnown && (!HasToken || !Paired);
 
     public event Action? StatusChanged;

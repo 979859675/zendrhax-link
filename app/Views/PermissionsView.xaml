@@ -5,39 +5,27 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:app="using:MuseWindows"
     xmlns:controls="using:MuseWindows.Controls">
-    <ScrollViewer>
-        <StackPanel MaxWidth="820" Padding="32,24,32,40" Spacing="8">
-            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Permisos" />
-            <TextBlock Margin="0,0,0,12"
+    <ScrollViewer x:Name="Scroller">
+        <StackPanel MaxWidth="1150" Padding="32,18,32,40" Spacing="8">
+            <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}" Text="Permisos" />
+            <TextBlock x:Name="Intro" Margin="0,0,0,4"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Text="Elige qué puede hacer Muse en este PC. Los cambios se aplican al momento."
                        TextWrapping="Wrap" />
 
             <InfoBar x:Name="OfflineBar"
-                     Margin="0,0,0,8"
+                     Margin="0"
                      IsClosable="False"
                      IsOpen="False"
                      Message="Podrás cambiar los permisos en cuanto la app termine de arrancar."
                      Severity="Informational" />
 
-            <controls:SettingCard Margin="0,0,0,8"
-                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha, salvo que en la pestaña «Terminales» elijas cerrarlas al pausar."
-                                  Glyph="&#xE769;"
-                                  Header="Pausar a Muse">
-                <ToggleSwitch x:Name="PauseSwitch"
-                              MinWidth="0"
-                              AutomationProperties.Name="Pausar a Muse"
-                              OffContent="No"
-                              OnContent="Sí"
-                              Toggled="OnPauseToggled" />
-            </controls:SettingCard>
-
             <controls:SettingCard x:Name="ProfileCard"
-                                  Margin="0,0,0,8"
+                                  Margin="0"
                                   Description=""
                                   Glyph="&#xE748;"
                                   Header="Perfil">
-                <StackPanel Orientation="Horizontal" Spacing="8">
+                <StackPanel Spacing="6">
                     <Button x:Name="SaveProfileButton"
                             VerticalAlignment="Center"
                             Click="OnSaveProfile"
@@ -58,28 +46,28 @@
                 </StackPanel>
             </controls:SettingCard>
             <InfoBar x:Name="ProfileSavedBar"
-                     Margin="0,0,0,8"
+                     Margin="0"
                      IsOpen="False"
                      Message="Guardado. «Mi perfil» ya está en la lista para volver a estos permisos cuando quieras."
                      Severity="Success" />
 
             <!-- Mientras Muse actúe sin que nadie lo vea antes, se dice aquí; el texto lo pone el código. -->
             <InfoBar x:Name="RiskBar"
-                     Margin="0,0,0,8"
+                     Margin="0"
                      IsClosable="False"
                      IsOpen="False"
                      Severity="Warning" />
 
             <!-- Lo que se elige aquí no es lo único que vale: los proyectos con nivel propio mandan en su carpeta. -->
             <InfoBar x:Name="ProjectsBar"
-                     Margin="0,0,0,8"
+                     Margin="0"
                      IsClosable="False"
                      IsOpen="False"
                      Severity="Informational" />
 
             <!-- La página va por secciones: cada pestaña enseña solo lo suyo. Los nombres (con su cuenta) se ponen en el código. -->
             <SelectorBar x:Name="Sections"
-                         Margin="-12,0,0,4"
+                         Margin="-12,0,0,0"
                          SelectionChanged="OnSectionChanged">
                 <SelectorBarItem x:Name="ActionsTab" IsSelected="True" />
                 <SelectorBarItem x:Name="ChatTab" />
@@ -90,8 +78,16 @@
             <StackPanel x:Name="ActionsPanel" Spacing="8">
                 <TextBlock Margin="0,0,0,4"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Text="Cada tipo de acción tiene su interruptor: apagada, preguntándote cada vez o sin preguntar."
+                           Text="Elige si quieres bloquear, revisar o permitir cada acción. Permitir significa que Muse puede actuar sin preguntarte."
                            TextWrapping="Wrap" />
+                <controls:PermissionCard x:Name="RunCard"
+                                         AskDescription="Recomendado. Verás el comando exacto y tú decides si se ejecuta."
+                                         AskHeader="Preguntarme antes de cada comando"
+                                         Command="system.run"
+                                         Description="Abrir programas, buscar y ordenar archivos, cambiar ajustes. Es lo que más cosas le deja hacer a Muse."
+                                         Glyph="&#xE756;"
+                                         Header="Ejecutar comandos" />
+
                 <controls:PermissionCard x:Name="BrakeCard"
                                          CanAsk="False"
                                          Command="system.brake"
@@ -105,14 +101,6 @@
                                          Description="Para lo que Windows solo deja hacer a un administrador, como instalar programas. Muse te preguntará cada vez y después Windows te pedirá confirmación."
                                          Glyph="&#xE7EF;"
                                          Header="Actuar como administrador" />
-
-                <controls:PermissionCard x:Name="RunCard"
-                                         AskDescription="Recomendado. Verás el comando exacto y tú decides si se ejecuta."
-                                         AskHeader="Preguntarme antes de cada comando"
-                                         Command="system.run"
-                                         Description="Abrir programas, buscar y ordenar archivos, cambiar ajustes. Es lo que más cosas le deja hacer a Muse."
-                                         Glyph="&#xE756;"
-                                         Header="Ejecutar comandos" />
 
                 <controls:PermissionCard x:Name="ScreenCard"
                                          AskDescription="Recomendado. Sabrás cada vez que Muse mira tu pantalla y qué va a ver."
@@ -162,14 +150,14 @@
                 <controls:PermissionCard x:Name="ChatCard"
                                          CanAsk="False"
                                          Command="chat.approve"
-                                         Description="Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. Para actuar como administrador hace falta además el interruptor de abajo."
+                                         Description="Muse te pide los permisos en el chat, en vez de en una ventana del PC, y contestas «sí» o «no» desde donde estés. Para actuar como administrador hace falta además el permiso de abajo."
                                          Glyph="&#xE8BD;"
                                          Header="Responder a los permisos desde el chat" />
 
                 <controls:PermissionCard x:Name="ChatAdminCard"
                                          CanAsk="False"
                                          Command="chat.approve.admin"
-                                         Description="Tu «sí» en el chat vale también para lo que Muse pida como administrador. Solo funciona con el interruptor de arriba y «Actuar como administrador» encendidos."
+                                         Description="Tu «sí» en el chat vale también para lo que Muse pida como administrador. Solo funciona con el permiso de arriba y «Actuar como administrador» encendidos."
                                          Glyph="&#xEA18;"
                                          Header="Aprobar también administrador desde el chat" />
             </StackPanel>
@@ -191,10 +179,10 @@
                         <DataTemplate x:DataType="app:MuseSession">
                             <Border Margin="0,0,0,4"
                                     Padding="16,12,12,12"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    Background="{ThemeResource LinkSurface}"
+                                    BorderBrush="{ThemeResource LinkStroke}"
                                     BorderThickness="1"
-                                    CornerRadius="6">
+                                    CornerRadius="12">
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -236,10 +224,10 @@
                         <DataTemplate x:DataType="app:AllowRule">
                             <Border Margin="0,0,0,4"
                                     Padding="16,12,12,12"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    Background="{ThemeResource LinkSurface}"
+                                    BorderBrush="{ThemeResource LinkStroke}"
                                     BorderThickness="1"
-                                    CornerRadius="6">
+                                    CornerRadius="12">
                                 <Grid ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -271,6 +259,17 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </StackPanel>
+            <controls:SettingCard x:Name="PauseCard" Margin="0,10,0,0"
+                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha, salvo que en la pestaña «Terminales» elijas cerrarlas al pausar."
+                                  Glyph="&#xE769;"
+                                  Header="Pausar a Muse">
+                <ToggleSwitch x:Name="PauseSwitch"
+                              MinWidth="0"
+                              AutomationProperties.Name="Pausar a Muse"
+                              OffContent="No"
+                              OnContent="Sí"
+                              Toggled="OnPauseToggled" />
+            </controls:SettingCard>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

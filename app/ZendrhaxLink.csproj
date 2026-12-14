@@ -43,6 +43,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="Assets\wave.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\zendrhax-link.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -112,6 +112,6 @@ public sealed partial class WatchView : UserControl
             CloseButtonText = Loc.T("Dejarlo apagado"),
             DefaultButton = ContentDialogButton.Close,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
     }
 }
