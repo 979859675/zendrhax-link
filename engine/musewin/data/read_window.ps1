@@ -10,6 +10,10 @@
 # Con -Follow no lee ventanas: se queda abierto y, por cada "x,y" que le llega, dice qué hay
 # en ese punto y dentro de qué está, con las mismas líneas. Así se comprueba un clic antes de darlo.
 #
+# Con -Page no da elementos: da el texto de la página o del documento, entero y en orden, también lo
+# que hay que bajar para ver. Con -WaitMs espera a que cambie y se quede quieto (alguien está
+# contestando). Sale el texto y una última línea: "#", si se recortó y cómo acabó la espera.
+#
 # La lectura va en C# y no en PowerShell por tres motivos, los tres vistos en pruebas:
 # - En PowerShell, $true -eq <cualquier objeto> da verdadero, y al comparar con NotSupported
 #   se perdía todo lo que Windows responde con un «sí»: seleccionado, con foco, contraseña.
@@ -20,7 +24,9 @@ param(
     [int]$MaxElements = 300,
     [int]$MaxNodes = 20000,
     [int]$MaxMs = 5000,
-    [switch]$Follow
+    [switch]$Follow,
+    [switch]$Page,
+    [int]$WaitMs = 0
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -149,6 +155,151 @@ namespace MuseWin
             return lines.Append("#\t").Append(cut ? "cut" : "whole").Append('\t').Append(nodes).Append('\n').ToString();
         }
 
+        private const int LookEveryMs = 1000;
+        private const int StillMs = 4000;            // quieto esto, después de cambiar: ya acabó de escribirse
+        private const int NothingNewMs = 12000;      // sin cambiar nada en este rato: se le dice, y él decide si sigue
+
+        // Un texto que se va juntando: lo que va en la misma línea de la pantalla, en la misma línea.
+        private sealed class Sheet
+        {
+            public readonly StringBuilder Text = new StringBuilder();
+            public int Nodes;
+            public bool Cut;
+            public Stopwatch Watch = Stopwatch.StartNew();
+            public int MaxNodes, MaxMs;
+            private Rect last = Rect.Empty;
+            private bool lastCell;
+
+            public void Add(string text, Rect box, bool cell)
+            {
+                if (Text.Length > 0)
+                {
+                    if (!Beside(box)) Text.Append('\n');
+                    else if (cell && lastCell) Text.Append(" | ");
+                    else if (box.Left - last.Right > 2 && !char.IsWhiteSpace(Text[Text.Length - 1]) && !char.IsWhiteSpace(text[0])) Text.Append(' ');
+                }
+                Text.Append(text);
+                last = box;
+                lastCell = cell;
+            }
+
+            // Una negrita o un enlace a mitad de un párrafo llegan aparte: se tocan con lo de antes.
+            private bool Beside(Rect box)
+            {
+                if (box.IsEmpty || last.IsEmpty) return false;
+                var shared = Math.Min(box.Bottom, last.Bottom) - Math.Max(box.Top, last.Top);
+                return shared > Math.Min(box.Height, last.Height) / 2 && box.Left <= last.Right + 24 && box.Right >= last.Left - 24;
+            }
+        }
+
+        private static string Kind(AutomationElement element)
+        {
+            var control = Cached(element, AutomationElement.ControlTypeProperty) as ControlType;
+            return control == null ? "" : control.ProgrammaticName.Replace("ControlType.", "");
+        }
+
+        private static IEnumerable<AutomationElement> Inside(AutomationElement element)
+        {
+            AutomationElementCollection children;
+            try { children = element.CachedChildren; } catch (InvalidOperationException) { yield break; }
+            foreach (AutomationElement child in children) yield return child;
+        }
+
+        private static void Documents(AutomationElement element, List<AutomationElement> found, int depth)
+        {
+            if (depth > 200) return;
+            if (Kind(element) == "Document")
+            {
+                if (!Is(element, AutomationElement.IsOffscreenProperty, true)) found.Add(element);
+                return;
+            }
+            foreach (var child in Inside(element)) Documents(child, found, depth + 1);
+        }
+
+        // Lo escrito en un documento que no lo reparte en trozos (el Bloc de notas, Word).
+        private static string Written(AutomationElement element)
+        {
+            try
+            {
+                object pattern;
+                if (element.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
+                    return ((TextPattern)pattern).DocumentRange.GetText(400000);
+            }
+            catch (Exception) { }
+            return Cached(element, ValuePattern.ValueProperty) as string ?? "";
+        }
+
+        // True si salió algo de él o de lo que lleva dentro. De una contraseña no sale nada.
+        private static bool Collect(AutomationElement element, Sheet sheet, int depth)
+        {
+            if (Is(element, AutomationElement.IsPasswordProperty, true)) return false;
+            if (depth > 200 || ++sheet.Nodes > sheet.MaxNodes || sheet.Watch.ElapsedMilliseconds > sheet.MaxMs) { sheet.Cut = true; return false; }
+            var any = false;
+            foreach (var child in Inside(element)) any |= Collect(child, sheet, depth + 1);
+            if (any) return true;
+            var kind = Kind(element);
+            string text;
+            if (kind == "Text" || kind == "Hyperlink" || kind == "ListItem" || kind == "DataItem" || kind == "HeaderItem" || kind == "TreeItem")
+                text = Cached(element, AutomationElement.NameProperty) as string;
+            else if (kind == "Document") text = Written(element);
+            else if (kind == "Edit") text = Cached(element, ValuePattern.ValueProperty) as string;
+            else return false;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            var place = Cached(element, AutomationElement.BoundingRectangleProperty);
+            sheet.Add(text, place is Rect ? (Rect)place : Rect.Empty, kind == "DataItem" || kind == "HeaderItem");
+            return true;
+        }
+
+        private static Sheet Whole(string handles, int maxNodes, int maxMs)
+        {
+            var cache = Everything(TreeScope.Subtree);
+            var sheet = new Sheet { MaxNodes = maxNodes, MaxMs = maxMs };
+            var roots = new List<AutomationElement>();
+            foreach (var handle in handles.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                try { roots.Add(AutomationElement.FromHandle(new IntPtr(long.Parse(handle))).GetUpdatedCache(cache)); }
+                catch (Exception) { }
+            }
+            if (roots.Count == 0) return null;
+            // En un navegador, la página; sus botones y su barra de direcciones no son lo que se lee.
+            var pages = new List<AutomationElement>();
+            foreach (var root in roots) Documents(root, pages, 0);
+            foreach (var page in pages) Collect(page, sheet, 0);
+            if (sheet.Text.Length == 0) foreach (var root in roots) Collect(root, sheet, 0);
+            return sheet;
+        }
+
+        public static string Page(string handles, int maxNodes, int maxMs, int waitMs)
+        {
+            RealPixels();
+            var sheet = Whole(handles, maxNodes, maxMs);
+            if (sheet != null && sheet.Text.Length < 40)      // un navegador no cuenta nada hasta que alguien pregunta
+            {
+                Thread.Sleep(600);
+                sheet = Whole(handles, maxNodes, maxMs) ?? sheet;
+            }
+            var state = sheet == null ? "gone" : "now";
+            if (sheet != null && waitMs > 0)
+            {
+                var total = Stopwatch.StartNew();
+                var still = Stopwatch.StartNew();
+                var changed = false;
+                for (state = "moving"; total.ElapsedMilliseconds < waitMs; )
+                {
+                    Thread.Sleep(LookEveryMs);
+                    var next = Whole(handles, maxNodes, maxMs);
+                    if (next == null) { state = "gone"; break; }
+                    if (!next.Text.Equals(sheet.Text)) { changed = true; still.Restart(); }
+                    sheet = next;
+                    if (changed && still.ElapsedMilliseconds >= StillMs) { state = "still"; break; }
+                    if (!changed && still.ElapsedMilliseconds >= NothingNewMs) { state = "same"; break; }
+                }
+                if (state == "moving" && !changed) state = "same";
+            }
+            var text = sheet == null ? "" : sheet.Text.ToString();
+            return text + "\n#\t" + (sheet != null && sheet.Cut ? "cut" : "whole") + "\t" + state + "\n";
+        }
+
         // Lo que hay ahora mismo en cada punto que se le pregunta, de dentro afuera.
         public static void Follow(TextReader questions, TextWriter answers)
         {
@@ -216,5 +367,6 @@ namespace MuseWin
     }
 }
 "@
+if ($Page) { [Console]::Out.Write([MuseWin.Reader]::Page($Handles, $MaxNodes, $MaxMs, $WaitMs)); exit }
 if ($Follow) { [MuseWin.Reader]::Follow([Console]::In, [Console]::Out); exit }
 [Console]::Out.Write([MuseWin.Reader]::Read($Handles, $MaxElements, $MaxNodes, $MaxMs))

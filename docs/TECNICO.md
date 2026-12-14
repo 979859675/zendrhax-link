@@ -540,6 +540,30 @@ comando solo se lee el texto: un script del proyecto puede tocar cosas de fuera,
 y con los comandos en «sin preguntar» en todo el PC, uno que esconda la ruta
 puede llegar a un proyecto cerrado.
 
+### Leer un texto entero y esperar una respuesta (`screen.read` con `full_text`)
+
+La lista numerada sirve para pulsar, no para leer: recorta cada texto a 120 letras
+y solo trae lo que está a la vista. Muse resumía, leía la respuesta anterior o
+hacía una foto tras otra mientras bajaba por la página.
+
+- **`full_text`** da el texto de la página o del documento, palabra por palabra y
+  en orden, también lo que hay que bajar para ver, en una sola lectura. Lo saca
+  del mismo sitio que la lista (UI Automation). De los campos de contraseña no
+  sale nada.
+- **`find`** hace que empiece en el último sitio donde aparece eso: con lo último
+  que Muse escribió, lo que sigue es la respuesta nueva y no una anterior.
+- **`wait`** (60 s como mucho) mira cada segundo y vuelve cuando el texto ha
+  cambiado y lleva 4 s quieto, o a los 12 s si no cambia nada. Dice cuál de las
+  dos fue, o si seguía cambiando. La pausa corta la espera.
+- Un texto quieto no siempre ha terminado: si la otra parte se queda pensando más
+  de 4 s a mitad, Muse recibe lo que haya y el aviso de mirar cómo acaba.
+- Tras enviar algo con `screen.input`, el resultado le dice a Muse que es pronto
+  para ver una respuesta y le da con qué decidir si esperarla: otra IA contesta al
+  momento, una persona puede tardar y un foro no contesta en el acto. Lo decide
+  Muse, que sabe dónde escribió. Antes daba su turno por terminado siempre.
+- Lo que Muse dice por voz lo decide Muse: la app le da el texto y las
+  instrucciones (tema `reading`), pero no puede obligarla a leerlo tal cual.
+
 ### Señalar algo en la pantalla (`screen.point`, `pointing.py`, `ScreenPointer.cs`)
 
 «¿Dónde está el botón de guardar?»: Muse da el `element` de su última lectura

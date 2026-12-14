@@ -391,6 +391,7 @@ internal static class Strings
         ["Muse quiere leer lo que hay en una ventana"] = "Muse wants to read what is in a window",
         ["Muse recibirá sus botones, casillas y textos, por escrito. No aparece nada en el chat."] =
             "Muse will get its buttons, boxes and text, in writing. Nothing shows up in the chat.",
+        ["Leerá el texto entero, también lo que hay que bajar para ver"] = "It will read the whole text, also what you have to scroll down to see",
         ["Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"] =
             "It will see the text in that window, private text included. Passwords are not read",
         ["Después leerá lo que quede en esa ventana, para comprobar el resultado"] =

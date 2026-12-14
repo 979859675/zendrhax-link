@@ -27,6 +27,8 @@ herramientas de tu PC.
   de cada archivo antes de cambiarlo. En Actividad ves qué cambió y lo
   deshaces tú con un clic.
 - Ver la pantalla, como foto o como texto, y usar el ratón y el teclado.
+- Leer entera una página o una conversación, sin fotos, y esperar a que
+  terminen de contestarle.
 - Señalarte algo en la pantalla: si le preguntas dónde está un botón, lo
   rodea con un recuadro. No pulsa nada.
 - Saber cuáles son tus carpetas de trabajo (Proyectos), para que no tengas

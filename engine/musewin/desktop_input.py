@@ -126,6 +126,17 @@ class Step:
     seconds: float = 0.0
 
 
+def sends(steps: list[Step]) -> bool:
+    """Si los pasos acaban enviando algo: Intro, o un clic justo después de escribir."""
+    done = [step for step in steps if step.do != "wait"]
+    if not done:
+        return False
+    last = done[-1]
+    return ((last.do == "key" and last.keys[-1:] in (("enter",), ("return",)) and "shift" not in last.keys)
+            or (last.do == "type" and last.text.endswith("\n"))
+            or (last.do == "click" and len(done) > 1 and done[-2].do == "type"))
+
+
 @dataclass(frozen=True)
 class WindowInfo:
     handle: int = 0

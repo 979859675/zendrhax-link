@@ -152,16 +152,27 @@ COMMAND_SPECS = {
             "text, each with a number and its position. This is how to look at "
             "the owner's screen: it comes inside this result and nothing shows "
             "in their chat. The numbers are the `element` values for "
-            "screen.input. Passwords are never read. Some programs (games, "
+            "screen.input. That list shortens long texts and leaves out what is "
+            "scrolled out of view: to read an answer, an article or a "
+            "conversation, word for word and without pictures or scrolling, "
+            "pass `full_text`. Passwords are never read. Some programs (games, "
             "video, a few old ones) do not describe their window: only then "
             "use screen.capture."
         ),
         "required": {},
+        "timeout_ms": (screen_text.READ_TIMEOUT_S + screen_text.MAX_WAIT_S) * 1000 + 15000,
         "optional": {
             "window": {"type": "string", "description": (
                 "Part of a window's title. Default: the window in front (not the Muse app). "
                 "The result lists the open windows.")},
-            "find": {"type": "string", "description": "List only the elements with this in their name or text."},
+            "find": {"type": "string", "description": (
+                "List only the elements with this in their name or text. With `full_text`: start at the last "
+                "place where this appears, for example what you last wrote in that chat.")},
+            "full_text": {"type": "boolean", "description": (
+                "True: the whole text of the page or document in order, without element numbers.")},
+            "wait": {"type": "number", "description": (
+                f"With `full_text`: wait up to this many seconds, {screen_text.MAX_WAIT_S} at most, until the text "
+                "changes and then stays still. Use it when someone is writing an answer: it says whether it finished.")},
             "reason": _REASON,
         },
     },
@@ -533,6 +544,8 @@ class WindowsExecutor(base.Executor):
                 desktop_input.window_of(params)
             except desktop_input.InputError as exc:
                 return str(exc)
+        if command == "screen.read":
+            return _read_problem(params)
         if command == pointing.COMMAND:
             try:
                 pointing.parse(params)
@@ -661,7 +674,8 @@ class WindowsExecutor(base.Executor):
         return ok({
             "sent": sent, "what": shot.what, "width": shot.width, "height": shot.height,
             "area": shot.area, "scale": round(shot.scale, 4), "windows": screen.window_titles(),
-            "note": ("The picture arrives as an image message from this device, not in this result."
+            "note": ("To read text you do not need pictures: `screen.read` with `full_text` gives all of it. " if wanted else "") + (
+                     "The picture arrives as an image message from this device, not in this result."
                      if sent else
                      "The picture is on its way: it arrives as an image message from this device once this command ends."),
         })
@@ -787,25 +801,32 @@ class WindowsExecutor(base.Executor):
                 return ok({**done, **picture})
         return ok({**done, "screen": screen_text.render(reading, limit=150),
                    "note": "`screen` is the window in front after your steps, read again: "
-                           "its numbers replace the earlier ones."})
+                           "its numbers replace the earlier ones."
+                           + (_ANSWER_COMES if desktop_input.sends(steps) else "")})
 
     def screen_read(self, params: dict) -> dict:
         """Lo que hay en una ventana, como texto: va en el resultado y no sale en el chat."""
+        problem = _read_problem(params)
+        if problem:
+            return error(problem)
         window, find = params.get("window"), params.get("find")
-        if window is not None and (not isinstance(window, str) or not window.strip()):
-            return error("window must be part of a window's title")
-        if find is not None and (not isinstance(find, str) or not find.strip()):
-            return error("find must be part of an element's name or text")
         wanted = window.strip() if window else None
+        whole, wait = bool(params.get("full_text")), params.get("wait") or 0
+
+        def look():
+            return self._read_page(wanted, wait) if whole else self._read_window(wanted)
         try:
             try:
-                reading = self._read_window(wanted)
+                reading = look()
             except screen_text.Minimized:
                 if not self._bring_up(wanted):
                     raise
-                reading = self._read_window(wanted)
+                reading = look()
         except (screen_text.ReadError, desktop_input.InputError) as exc:
             return error(str(exc))
+        if whole:       # sin números: los de la última lista siguen valiendo, y se comprueban al pulsar
+            log.info("screen.read: whole text, %d characters, %s", len(reading.text), reading.state)
+            return ok({"window": reading.title, "text": screen_text.render_page(reading, find)})
         desktop_input.remember_reading(reading)
         log.info("screen.read: %d elements", len(reading.elements))
         return ok({"window": reading.title, "elements": len(reading.elements),
@@ -834,6 +855,13 @@ class WindowsExecutor(base.Executor):
 
     def _read_window(self, window: str | None):
         return screen_text.read(window)
+
+    def _read_page(self, window: str | None, wait: float):
+        def run(argv: list, seconds: float) -> tuple[bytes, int, bool]:
+            sinks = (_All(), _Head())       # como cualquier comando, para que la pausa corte también la espera
+            _, _, code, late = self._run_child(argv, os.environ.get("SystemRoot", "C:\\Windows"), seconds, sinks=sinks)
+            return sinks[0].data, code, late
+        return screen_text.page(window, wait, self._desktop(), run)
 
     def _elevate(self, command: str, cwd: str, timeout_s: float) -> dict:
         return elevated.run(command, cwd, timeout_s, self.shell)
@@ -922,6 +950,40 @@ class _Head:
     @property
     def data(self) -> bytes:
         return bytes(self._buffer)
+
+
+class _All(_Head):
+    """Todo lo que escribe un proceso nuestro que ya se limita él."""
+
+    def add(self, chunk: bytes) -> None:
+        self._buffer += chunk
+
+
+# Se lee medio segundo después de enviar: la respuesta aún no está, y Muse se iba sin verla. Si hay
+# que esperarla depende de dónde escribió, y eso lo sabe él: aquí solo se le da con qué decidir.
+_ANSWER_COMES = (
+    " This was read right after you sent, too soon for an answer. Judge whether one is coming now. Another AI or a "
+    "live chat where they are there: do not end your turn, call screen.read with `full_text`: true, `wait`: 60 and "
+    "`find`: a few words of what you wrote, then read it to the owner or go on. A person who may take a while: look "
+    "once that way, and if there is nothing tell the owner. A forum, a post, an email, a search or a form: nobody "
+    "answers on the spot, so do not wait; just check that it went through.")
+
+
+def _read_problem(params: dict) -> str | None:
+    """Lo que está mal en un ``screen.read``."""
+    window, find, whole, wait = (params.get(key) for key in ("window", "find", "full_text", "wait"))
+    if window is not None and (not isinstance(window, str) or not window.strip()):
+        return "window must be part of a window's title"
+    if find is not None and (not isinstance(find, str) or not find.strip()):
+        return "find must be part of an element's name or text"
+    if whole is not None and not isinstance(whole, bool):
+        return "full_text must be true or false"
+    if wait is not None:
+        if isinstance(wait, bool) or not isinstance(wait, (int, float)) or not 0 <= wait <= screen_text.MAX_WAIT_S:
+            return f"wait must be a number of seconds, {screen_text.MAX_WAIT_S} at most; call again if it needs longer"
+        if wait and not whole:
+            return "wait only works with `full_text`: true"
+    return None
 
 
 def _pump(pipe, sink) -> None:

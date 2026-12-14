@@ -120,6 +120,14 @@ class WindowReaderTest(unittest.TestCase):
         eye.close()
         self.assertIsNone(eye.under(10, 10))
 
+    def test_the_whole_text_never_carries_a_password(self) -> None:
+        from musewin.executor_win import WindowsExecutor
+        page = WindowsExecutor()._read_page("Formulario de prueba", 0)
+        self.assertEqual((page.state, page.cut), ("now", False))
+        self.assertIn("texto normal", page.text)
+        self.assertIn("uno\ndos\ntres", page.text.replace("\r", ""))
+        self.assertNotIn(SECRET, page.text)
+
 
 if __name__ == "__main__":
     unittest.main()

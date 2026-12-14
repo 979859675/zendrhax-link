@@ -138,6 +138,7 @@ _OUTSIDE_HINT = "Es en un proyecto que trabaja sin preguntar, pero este comando 
 _GLOB_HINT = "Verá los nombres de los archivos de esa carpeta y de las que tiene dentro, no su contenido"
 _GREP_HINT = "Verá las líneas donde aparezca ese texto, en cualquier archivo de esa carpeta"
 _READ_HINT = "Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"
+_READ_ALL_HINT = "Leerá el texto entero, también lo que hay que bajar para ver"
 _INPUT_READ_HINT = "Después leerá lo que quede en esa ventana, para comprobar el resultado"
 # El freno (``brake``): por qué este comando se pregunta aunque los comandos estén en «sin preguntar».
 _GRAVE_HINTS = {
@@ -202,7 +203,8 @@ def presentation(name: str, params: dict) -> dict:
     if name == "screen.read":
         reason = params.get("reason")
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
-        return {"text": _read_target(params), "reason": reason, "action": "read", "hints": (_READ_HINT,)}
+        return {"text": _read_target(params), "reason": reason, "action": "read",
+                "hints": (_READ_HINT, _READ_ALL_HINT) if params.get("full_text") is True else (_READ_HINT,)}
     if name == "screen.input":
         reason = params.get("reason")
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
@@ -318,7 +320,8 @@ def summary(name: str, params: dict) -> str:
         return {"window": f"window: {target}", "all": "all screens"}.get(kind, f"screen {target or 1}")
     if name == "screen.read":
         target = _read_target(params)
-        return f"read window: {target[:200]}" if target else "read front window"
+        whole = " (whole text)" if params.get("full_text") is True else ""
+        return (f"read window: {target[:200]}" if target else "read front window") + whole
     if name == "screen.point":
         text = params.get("text")
         return " ".join(text.split())[:200] if isinstance(text, str) else ""

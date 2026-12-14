@@ -27,6 +27,8 @@ tools of your PC.
   each file before it changes it. In Activity you see what changed and undo
   it yourself with one click.
 - See the screen, as a picture or as text, and use the mouse and keyboard.
+- Read a whole page or conversation, without pictures, and wait until the
+  other side finishes answering.
 - Point at something on the screen: ask where a button is and it draws a
   frame around it. It clicks nothing.
 - Know your work folders (Projects), so you do not have to paste paths in the

@@ -1432,6 +1432,102 @@ class ReadTest(unittest.TestCase):
         self.assertIn("screen.read", windows_guide())
 
 
+class PageTest(unittest.TestCase):
+    """``screen.read`` con ``full_text``: leer de verdad lo que pone, entero, y esperar a que acabe."""
+
+    TEXT = "Pregunta uno\nRespuesta vieja\n\nPregunta  dos\nRespuesta nueva,\nhasta el final\n#\twhole\tnow\n"
+
+    def setUp(self) -> None:
+        self.desktop = FakeDesktop()
+        self.ran: list[tuple[list, float]] = []
+        self.output, self.late, self.code = self.TEXT, False, 0
+        self.executor = WindowsExecutor()
+        self.executor._desktop = lambda: self.desktop
+
+        def child(argv, cwd, seconds, stdin=None, sinks=None):
+            self.ran.append((argv, seconds))
+            sinks[0].add(self.output.encode("utf-8"))
+            return b"", b"", self.code, self.late
+        self.executor._run_child = child
+        self.addCleanup(desktop_input.forget)
+
+    def read(self, **params) -> dict:
+        return self.executor.run("screen.read", {"full_text": True, **params})
+
+    def text(self, **params) -> str:
+        done = self.read(**params)
+        self.assertTrue(done["ok"], done)
+        return done["payload"]["text"]
+
+    def test_the_whole_text_comes_in_order(self) -> None:
+        notes, text = self.text().split("\n---\n")
+        self.assertEqual(text, "Pregunta uno\nRespuesta vieja\nPregunta  dos\nRespuesta nueva,\nhasta el final")
+        self.assertIn("word for word", notes)
+        argv, seconds = self.ran[0]
+        self.assertEqual(argv[argv.index("-Handles") + 1], "7,8")
+        self.assertEqual((argv[argv.index("-WaitMs") + 1], seconds), ("0", screen_text.READ_TIMEOUT_S))
+
+    def test_it_starts_at_the_last_thing_muse_wrote(self) -> None:
+        self.assertEqual(self.text(find="pregunta DOS").split("\n---\n")[1], "Pregunta  dos\nRespuesta nueva,\nhasta el final")
+        self.assertTrue(self.text(find="nueva, hasta").split("\n---\n")[1].startswith("Respuesta nueva,"))      # partido en dos líneas
+        missing = self.text(find="no está")
+        self.assertIn("is not in it", missing)
+        self.assertIn("Respuesta vieja", missing)
+
+    def test_waiting_says_how_it_ended(self) -> None:
+        for state, expected in (("still", "probably finished"), ("same", "never report an earlier one as new"),
+                                ("moving", "call again before you report"), ("gone", "closed while waiting")):
+            self.output = f"hola\n#\twhole\t{state}\n"
+            self.assertIn(expected, self.text(wait=30))
+        argv, seconds = self.ran[-1]
+        self.assertEqual((argv[argv.index("-WaitMs") + 1], seconds), ("30000", screen_text.READ_TIMEOUT_S + 30))
+
+    def test_a_very_long_text_comes_in_parts(self) -> None:
+        words = " ".join(f"p{number}" for number in range(12000))
+        for state, first in (("now", "p0 "), ("still", None)):
+            self.output = f"{words}\n#\twhole\t{state}\n"
+            notes, text = self.text().split("\n---\n")
+            self.assertEqual(len(text), screen_text.MAX_TEXT)
+            self.assertTrue(text.startswith(first) if first else text.endswith("p11999"))      # si esperaba algo, está al final
+            self.assertIn("more characters follow" if first else "are left out", notes)
+
+    def test_problems_are_explained(self) -> None:
+        for params, expected in (({"full_text": "yes"}, "full_text must be"), ({"full_text": True, "wait": 600}, "60 at most"),
+                                 ({"full_text": True, "wait": True}, "wait must be"), ({"wait": 5}, "only works with `full_text`")):
+            self.assertIn(expected, self.executor.objection("screen.read", params))
+            self.assertIn(expected, self.executor.run("screen.read", params)["error"])
+        self.assertEqual(self.ran, [])
+        self.late = True
+        self.assertIn("too long", self.read()["error"])
+        self.late, self.code = False, 1
+        self.assertIn("reader failed", self.read()["error"])
+        self.code, self.output = 0, "\n#\twhole\tnow\n"
+        self.assertIn("Use screen.capture", self.text())
+
+    def test_the_owner_sees_that_it_reads_everything(self) -> None:
+        self.assertEqual(summary("screen.read", {"window": "Chat", "full_text": True}), "read window: Chat (whole text)")
+        self.assertEqual(summary("screen.read", {"window": "Chat"}), "read window: Chat")
+
+    def test_a_shortened_list_says_how_to_read_it_whole(self) -> None:
+        reading = screen_text.read(None, self.desktop, lambda handles: "Text\t310\t210\t80\t30\t\tEmpieza asi…\t\n" * 9)
+        self.assertIn("do not take a picture: `full_text`", screen_text.render(reading))
+
+    def test_after_sending_a_message_muse_is_told_to_wait_for_the_answer(self) -> None:
+        def sends(*steps): return desktop_input.sends(desktop_input.parse(list(steps)))
+        write, enter = {"do": "type", "text": "hola"}, {"do": "key", "keys": "enter"}
+        click = {"do": "click", "x": 1, "y": 1}
+        self.assertTrue(sends(write, enter) and sends(enter) and sends({"do": "type", "text": "hola\n"}))
+        self.assertTrue(sends(write, click, {"do": "wait", "seconds": 1}))
+        self.assertFalse(sends(write, {"do": "key", "keys": "shift+enter"}))      # eso solo baja de línea
+        self.assertFalse(sends(write) or sends(click) or sends({"do": "wait", "seconds": 1}))
+        self.executor.may_read_screen = lambda: True
+        self.executor._read_window = lambda window: screen_text.read(window, self.desktop, lambda handles: ReadTest.OUTPUT)
+        self.assertTrue(self.executor.run("screen.read", {})["ok"])
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            self.assertIn("Judge whether one is coming", self.executor.run("screen.input", {"steps": [write, enter]})["payload"]["note"])
+            self.assertNotIn("Judge whether one is coming", self.executor.run("screen.input", {"steps": [write]})["payload"]["note"])
+
+
 class PointTest(unittest.TestCase):
     """``screen.point``: la marca que Muse pone en la pantalla del dueño. No pulsa nada."""
 

@@ -11,6 +11,9 @@ hizo sin que cada vez aparezca una foto en el chat del dueño.
   en lugar de adivinar coordenadas sobre una foto reducida.
 - De un campo de contraseña solo sale que está ahí: ni lo escrito ni su nombre, que
   en los programas clásicos es lo mismo que lo escrito.
+- Esa lista recorta los textos largos y solo trae lo que está a la vista. Para leer (una respuesta en
+  un chat, un artículo) está ``page``: el texto entero y en orden, también lo que hay que bajar para
+  ver, y esperando si hace falta a que se termine de escribir.
 - No todos los programas cuentan lo que tienen (juegos, vídeo, algunos
   antiguos): para esos sigue estando la foto.
 """
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -34,6 +38,8 @@ EYE_START_S = 10            # lo que se espera a que el vigilante del clic arran
 EYE_ANSWER_S = 4            # y a que diga qué hay en un punto
 MAX_READ = 1500             # elementos que se numeran en una lectura
 MAX_SHOWN = 250             # los que se le escriben a Muse de una vez
+MAX_WAIT_S = 60             # lo más que se espera a que una página termine de cambiar
+MAX_TEXT = 40_000           # letras de una página que se le escriben a Muse de una vez
 FEW = 8                     # menos que esto: puede que el programa aún esté despertando
 _MARKS = {"f": "focused", "d": "disabled", "c": "checked", "s": "selected", "x": "expanded", "p": "password"}
 
@@ -72,6 +78,14 @@ class Reading:
     area: dict              # la ventana: x, y, width, height en píxeles reales
     elements: tuple[Element, ...]
     cut: bool               # había más de lo que se leyó
+
+
+@dataclass(frozen=True)
+class Page:
+    title: str
+    text: str
+    cut: bool               # había más de lo que se leyó
+    state: str              # now: sin esperar; still: cambió y paró; same: no cambió; moving: aún cambia; gone: se cerró
 
 
 def parse(output: str) -> tuple[list[Element], bool]:
@@ -119,12 +133,53 @@ def render(reading: Reading, find: str | None = None, limit: int = MAX_SHOWN) ->
         lines.append("Nothing readable: this program does not describe its window. Use screen.capture.")
     elif wanted and not chosen:
         lines.append(f"No element has {find!r} in its name or text.")
+    if any(element.name.endswith("…") or element.value.endswith("…") for element in chosen[:limit]):
+        lines.append("Texts that end in … are shortened. To read them, do not take a picture: `full_text`: true "
+                     "gives everything whole, also what is scrolled out of view.")
     hidden = len(chosen) - limit
     if hidden > 0:
         lines.append(f"{hidden} more not listed: pass `find` with part of a name to search them.")
     if reading.cut:
         lines.append("The window has more than was read; `find` only searches what was read.")
     return "\n".join(lines)
+
+
+_STATES = {
+    "still": "It changed while waiting and then stayed still, so it has probably finished. If it ends in a sign "
+             "such as Thinking… instead of an answer, call again.",
+    "same": "Nothing changed while waiting. Either it had finished before you asked or it has not started: look at "
+            "the end of the text. If the answer you expect is not there, call again; never report an earlier one as new.",
+    "moving": "It was still changing when the wait ended, so the end is not finished: call again before you report it.",
+    "gone": "The window closed while waiting; this is the last that was read.",
+}
+
+
+def render_page(page: Page, find: str | None = None) -> str:
+    """El texto de una página como se le escribe a Muse, y qué es lo que tiene delante."""
+    text = "\n".join(line.rstrip() for line in page.text.replace("\r", "\n").split("\n") if line.strip())
+    notes = [f'Window "{page.title}", its text in order, word for word, also what is scrolled out of view.']
+    words = find.split() if find else []
+    if words:
+        places = list(re.finditer(r"\s+".join(re.escape(word) for word in words), text, re.IGNORECASE))
+        if places:
+            text = text[text.rfind("\n", 0, places[-1].start()) + 1:]
+            notes.append("It starts at the last place where your `find` appears.")
+        else:
+            notes.append(f"{find!r} is not in it.")
+    over = len(text) - MAX_TEXT
+    if over > 0 and (words or page.state == "now"):
+        text = text[:MAX_TEXT]
+        notes.append(f"{over} more characters follow: call again with `find`: {' '.join(text.split()[-8:])!r}.")
+    elif over > 0:
+        text = text[-MAX_TEXT:]         # se esperaba algo nuevo: está al final
+        notes.append(f"{over} characters before this are left out.")
+    if page.state in _STATES:
+        notes.append(_STATES[page.state])
+    if page.cut:
+        notes.append("The window has more than could be read.")
+    if not text:
+        notes.append("Nothing readable: this program does not describe its text. Use screen.capture.")
+    return "\n".join(notes) + ("\n---\n" + text if text else "")
 
 
 def _command(*arguments: str) -> list[str]:
@@ -242,9 +297,8 @@ def _in_front(desktop: Desktop) -> int:
     return 0
 
 
-def read(window: str | None = None, desktop: Desktop | None = None, run=_run_script) -> Reading:
-    """Lee la ventana cuyo título contiene ``window``, o la que el dueño tiene delante."""
-    desktop = desktop or Desktop()
+def _aim(window: str | None, desktop: Desktop) -> tuple[int, str, dict, list[int]]:
+    """Qué ventana se va a leer: su número, su título, dónde está, y ella con sus menús abiertos."""
     with screen._RealPixels():
         if window:
             handle = desktop.find(window)
@@ -262,6 +316,27 @@ def read(window: str | None = None, desktop: Desktop | None = None, run=_run_scr
         title = desktop.info(handle).title
         left, top, right, bottom = desktop.rect(handle)
         handles = [handle, *desktop.family(handle)]      # sus menús y desplegables son ventanas aparte
+    return handle, title, {"x": left, "y": top, "width": right - left, "height": bottom - top}, handles
+
+
+def page(window: str | None, wait: float, desktop: Desktop | None, run) -> Page:
+    """El texto entero de una ventana. ``run`` lanza el lector: (orden, segundos) -> salida, código, si agotó el tiempo."""
+    _, title, _, handles = _aim(window, desktop or Desktop())
+    output, code, late = run(
+        _command("-Page", "-Handles", ",".join(str(handle) for handle in handles), "-WaitMs", str(int(wait * 1000))),
+        READ_TIMEOUT_S + wait)
+    if late:
+        raise ReadError("reading the window took too long; use screen.capture for this one")
+    text, _, end = output.decode("utf-8", "replace").replace("\r\n", "\n").rstrip("\n").rpartition("\n")
+    fields = end.split("\t")
+    if code != 0 or len(fields) != 3 or fields[0] != "#":
+        raise ReadError("the window reader failed")
+    return Page(title, text, fields[1] == "cut", fields[2])
+
+
+def read(window: str | None = None, desktop: Desktop | None = None, run=_run_script) -> Reading:
+    """Lee la ventana cuyo título contiene ``window``, o la que el dueño tiene delante."""
+    handle, title, area, handles = _aim(window, desktop or Desktop())
     elements, cut = parse(run(handles))
     if len(elements) < FEW:
         # Los programas hechos con un navegador no cuentan nada hasta que alguien pregunta: se pregunta otra vez.
@@ -269,6 +344,5 @@ def read(window: str | None = None, desktop: Desktop | None = None, run=_run_scr
         again, again_cut = parse(run(handles))
         if len(again) > len(elements):
             elements, cut = again, again_cut
-    return Reading(handle, title, {"x": left, "y": top, "width": right - left, "height": bottom - top},
-                   tuple(elements), cut)
+    return Reading(handle, title, area, tuple(elements), cut)
 
