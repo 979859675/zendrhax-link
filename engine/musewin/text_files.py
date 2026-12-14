@@ -37,6 +37,9 @@ from pathlib import Path
 
 from musewin import own_files
 
+# Lo pone el servicio: las carpetas de los proyectos que el dueño cerró a Muse (``project_access``).
+closed = lambda: ()     # noqa: E731
+
 MAX_TEXT_BYTES = 192 * 1024         # por respuesta: lo mismo que ya puede devolver system.run
 DEFAULT_LINES = 2000
 MAX_LINES = 20000
@@ -210,7 +213,7 @@ def _walk(folder: str, pattern: str, deadline: float):
     wanted = pattern.lower()
     depth = None if "**" in pattern else pattern.count("/")
     home = os.path.normcase(str(Path.home()))
-    shut = own_files.shut()     # la carpeta de la propia app: ni se entra ni se enseña
+    shut = {*own_files.shut(), *closed()}     # la carpeta de la propia app y los proyectos cerrados: ni se entra
     for current, folders, files in os.walk(folder, topdown=True, onerror=None):
         if time.monotonic() > deadline:
             yield None, None

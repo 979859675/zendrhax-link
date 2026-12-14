@@ -109,6 +109,7 @@ public sealed class ActivityEntry
         "busy_chat" => Loc.T("Otra petición esperaba ya tu respuesta en el chat"),
         "allow_chat" => Loc.T("Lo permitiste desde el chat"),
         "off" => Loc.T("Desactivado en Permisos"),
+        "project_off" => Loc.T("No lo permites en ese proyecto"),
         "paused" => Loc.T("Muse estaba en pausa"),
         "protected" when Command == "app.tamper" => Loc.T("Se dejó como estaba"),
         "protected" => Loc.T("Bloqueado: es de la propia app"),
@@ -160,6 +161,7 @@ public sealed class ActivityEntry
                     "permissions" => Loc.T("Los permisos"),
                     "rules" => Loc.T("Las reglas de «permitir siempre»"),
                     "pause" => Loc.T("La pausa de Muse"),
+                    "projects" => Loc.T("La lista de proyectos"),
                     var other => other,
                 };
                 return closed
@@ -334,7 +336,8 @@ public sealed class PairingState
     public string Step(string id) => Steps.TryGetValue(id, out var state) ? state : "todo";
 
     /// <summary>Todo listo salvo vincular: solo falta que el dueño acepte prestar el Bluetooth.</summary>
-    public bool Prepared => Known && StepIds.Take(4).All(id => Step(id) == "done");
+    /// Compartir el adaptador va después de ese sí, para que no se quede compartido si no se llega a vincular.
+    public bool Prepared => Known && StepIds.Take(3).All(id => Step(id) == "done");
 
     public string Running => StepIds.FirstOrDefault(id => Step(id) == "running") ?? "";
 }
@@ -346,6 +349,38 @@ public sealed class Project
     public string Name { get; init; } = "";
     public string Path { get; init; } = "";
     public string Note { get; init; } = "";
+
+    /// <summary>Lo que Muse puede hacer ahí, si el dueño eligió algo distinto del resto del PC (<see cref="AccessLevels"/>).</summary>
+    public string Access { get; init; } = "general";
+
+    public static readonly string[] AccessLevels = ["general", "ask", "edit", "free", "read", "closed"];
+
+    /// <summary>El nombre de un nivel, como lo ve el dueño.</summary>
+    public static string AccessName(string level) => level switch
+    {
+        "ask" => Loc.T("Preguntarme todo"),
+        "edit" => Loc.T("Leer y cambiar archivos sin preguntar"),
+        "free" => Loc.T("Trabajar sin preguntar"),
+        "read" => Loc.T("Solo leer"),
+        "closed" => Loc.T("No entrar"),
+        _ => Loc.T("Como en el resto del PC"),
+    };
+
+    /// <summary>Qué significa, y hasta dónde llega de verdad.</summary>
+    public static string AccessMeaning(string level) => level switch
+    {
+        "ask" => Loc.T("Muse te pregunta antes de leer, cambiar un archivo o ejecutar un comando en esta carpeta, aunque en el resto del PC no lo haga."),
+        "edit" => Loc.T("Muse lee y cambia los archivos de esta carpeta sin preguntar. Los comandos te los pregunta."),
+        "free" => Loc.T("Muse lee, cambia archivos y ejecuta comandos en esta carpeta sin que los veas antes. Si en un comando se ve algo de fuera, o no está claro, te pregunta. Un programa o un script del proyecto puede tocar otras cosas por dentro: eso la app no lo ve."),
+        "read" => Loc.T("Muse lee los archivos de esta carpeta sin preguntar, pero no los cambia ni ejecuta comandos en ella."),
+        "closed" => Loc.T("Muse no lee, no cambia y no ejecuta nada en esta carpeta. Si en el resto del PC dejas los comandos sin preguntar, un comando que esconda la ruta podría llegar a ella."),
+        _ => Loc.T("Valen los interruptores de la página Permisos."),
+    };
+
+    public string AccessText => Loc.T("Permisos aquí: {0}", AccessName(Access));
+
+    public Microsoft.UI.Xaml.Visibility AccessVisibility =>
+        Access == "general" ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
 
     /// <summary>La carpeta no está ahora mismo (movida, renombrada o en un disco sin conectar).</summary>
     public bool Missing { get; init; }
@@ -517,6 +552,11 @@ public sealed class EngineClient
     public bool Paused { get; private set; }
     public event Action? PauseChanged;
 
+    /// <summary>Muse está mirando la pantalla o usando el ratón y el teclado ahora mismo.</summary>
+    public bool ScreenInUse { get; private set; }
+
+    public event Action? ScreenUseChanged;
+
     /// <summary>Pone o quita la pausa general. El cambio vale cuando el motor lo confirma.</summary>
     public void SetPaused(bool paused) => Send(new { op = "set_pause", paused });
 
@@ -668,6 +708,8 @@ public sealed class EngineClient
         _restartPending = false;
         Pairing = new();
         PairingChanged?.Invoke();
+        ScreenInUse = false;
+        ScreenUseChanged?.Invoke();
         if (_stopping) return;
         process.Dispose();
         SetState(LinkState.Stopped);
@@ -942,6 +984,10 @@ public sealed class EngineClient
                     PauseChanged?.Invoke();
                     StatusChanged?.Invoke();
                     break;
+                case "screen_use":
+                    ScreenInUse = Flag(message, "active");
+                    ScreenUseChanged?.Invoke();
+                    break;
                 case "awake":
                     KeepingAwake = Flag(message, "holding");
                     AwakeChanged?.Invoke();
@@ -959,6 +1005,7 @@ public sealed class EngineClient
                                 Path = ActivityEntry.Text(project, "path"),
                                 Note = ActivityEntry.Text(project, "note"),
                                 Missing = Flag(project, "missing"),
+                                Access = ActivityEntry.Text(project, "access") is { Length: > 0 } level ? level : "general",
                             });
                         }
                     }
@@ -1080,10 +1127,11 @@ public sealed class EngineClient
     public void CancelWatch(Watch watch) => Send(new { op = "cancel_watch", id = watch.Id });
 
     /// <summary>Añade una carpeta a los proyectos. El motor responde con la lista nueva.</summary>
-    public void AddProject(string path, string name, string note) => Send(new { op = "project_add", path, name, note });
+    public void AddProject(string path, string name, string note, string access) =>
+        Send(new { op = "project_add", path, name, note, access });
 
-    public void UpdateProject(Project project, string name, string note) =>
-        Send(new { op = "project_update", id = project.Id, name, note });
+    public void UpdateProject(Project project, string name, string note, string access) =>
+        Send(new { op = "project_update", id = project.Id, name, note, access });
 
     /// <summary>Lo saca de la lista. La carpeta no se toca.</summary>
     public void RemoveProject(Project project) => Send(new { op = "project_remove", id = project.Id });

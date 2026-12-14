@@ -87,10 +87,11 @@ public sealed partial class SetupView : UserControl
                 ? Loc.T("El Bluetooth de este PC ya no está compartido.")
                 : pairing.Problem is "unshare_failed" or "unshare_declined"
                     ? ProblemText(pairing)
-                    : Loc.T("El Bluetooth de este PC sigue compartido por la red local. Hizo falta para vincular y ya no: deja de compartirlo. Windows te pedirá permiso de administrador.");
+                    : Loc.T("El Bluetooth de este PC sigue compartido por la red local, y solo hace falta mientras se vincula. Deja de compartirlo: Windows te pedirá permiso de administrador.");
         SharedBar.Severity = unsharing ? InfoBarSeverity.Informational : _unshared ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
         UnshareButton.Visibility = ShowIf(!unsharing && !_unshared);
-        Open(SharedBar, ready && done && !_again && pairing.Bluetooth == "ok"
+        // También sin vincular: si el intento falló o se dejó a medias, sobra igual.
+        Open(SharedBar, ready && pairing.Bluetooth == "ok"
                         && (unsharing || (!pairing.Busy && (pairing.Shared || _unshared))));
         PairDoneText.Text = _engine.State == LinkState.Connected
             ? Loc.T("Vinculado. {0}.", _engine.StatusText)
@@ -114,7 +115,8 @@ public sealed partial class SetupView : UserControl
             : "";
         Open(PhoneBar, phone);
 
-        var problem = _pairProblem.Length > 0 ? _pairProblem : (_asked || pairing.Problem is "linux_identity" or "cleanup_failed") ? ProblemText(pairing) : "";
+        var problem = _pairProblem.Length > 0 ? _pairProblem : pairing.Problem is "unshare_failed" or "unshare_declined" ? ""     // lo dice SharedBar
+            : (_asked || pairing.Problem is "linux_identity" or "cleanup_failed") ? ProblemText(pairing) : "";
         PairProblem.Message = problem;
         PairProblem.Severity = pairing.Problem is "declined" or "cancelled" or "restart_needed" || _pairProblem.Length > 0
             ? InfoBarSeverity.Informational
@@ -214,8 +216,8 @@ public sealed partial class SetupView : UserControl
                      Loc.T("El programa gratuito que presta dispositivos USB a ese Linux. Lo instala Windows y puede pedir permiso de administrador.")),
         "share" => (Loc.T("Permitir que se preste el Bluetooth"),
                     pairing.Adapter.Length > 0
-                        ? Loc.T("Marca «{0}» como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar de vincular se desmarca, y Windows vuelve a pedir permiso.", pairing.Adapter)
-                        : Loc.T("Marca el adaptador Bluetooth como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar de vincular se desmarca, y Windows vuelve a pedir permiso.")),
+                        ? Loc.T("Marca «{0}» como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar, salga bien o mal, se desmarca y Windows vuelve a pedir permiso.", pairing.Adapter)
+                        : Loc.T("Marca el adaptador Bluetooth como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar, salga bien o mal, se desmarca y Windows vuelve a pedir permiso.")),
         _ => (Loc.T("Vincular con el móvil"),
               Loc.T("Presta el Bluetooth al Linux unos minutos, vinculas desde la app de Muse y vuelve a Windows. Antes te pide confirmación.")),
     };
@@ -256,6 +258,7 @@ public sealed partial class SetupView : UserControl
         "linux_unreadable" => Loc.T("El Linux de vinculación se descargó, pero Windows no deja comprobar que es el de esta app. Reinicia el PC y pulsa «Continuar»: no se descargará otra vez. Si sigue igual, mira «Detalles técnicos»."),
         "cleanup_failed" => Loc.T("No se pudo borrar la copia temporal de los datos de vinculación en Linux. Revisa la distribución antes de continuar."),
         "return_pending" => Loc.T("Primero hay que devolver el adaptador Bluetooth original."),
+        "no_encryption" => Loc.T("Windows no puede cifrar las claves de la vinculación, y sin cifrar no se guardan. Reinicia el PC y vuelve a intentarlo."),
         "unshare_declined" => Loc.T("No aceptaste el aviso de administrador de Windows, así que el Bluetooth sigue compartido por la red local."),
         "unshare_failed" => Loc.T("No se pudo dejar de compartir el Bluetooth: sigue compartido por la red local. Vuelve a intentarlo."),
         "linux_failed" => Loc.T("No se pudo descargar el Linux de vinculación. Comprueba la conexión a internet y el espacio libre en el disco."),
@@ -443,10 +446,12 @@ public sealed partial class SetupView : UserControl
         }
         else
         {
-            var notSaved = problem == "not_saved";
-            TokenError.Message = Loc.T(notSaved
-                ? "No se pudo guardar el token en este PC. Inténtalo de nuevo."
-                : "Eso no parece un token de Muse. Cópialo entero desde la página de tokens (empieza por mgst_) y pégalo otra vez.");
+            TokenError.Message = problem switch
+            {
+                "no_encryption" => Loc.T("Windows no pudo cifrar el token, y sin cifrar no se guarda. Reinicia el PC y vuelve a intentarlo."),
+                "not_saved" => Loc.T("No se pudo guardar el token en este PC. Inténtalo de nuevo."),
+                _ => Loc.T("Eso no parece un token de Muse. Cópialo entero desde la página de tokens (empieza por mgst_) y pégalo otra vez."),
+            };
             TokenError.IsOpen = true;
         }
         Show();

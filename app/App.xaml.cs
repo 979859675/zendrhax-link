@@ -48,6 +48,12 @@ public partial class App : Application
         _engine.StatusChanged += () => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + _engine.StatusText);
         _engine.MuseMessage += OnMuseMessage;
         _engine.Tampered += OnTampered;
+        _borderTimer = _ui.CreateTimer();
+        _borderTimer.Interval = BorderStays;
+        _borderTimer.IsRepeating = false;
+        _borderTimer.Tick += (_, _) => _border.Hide();
+        _engine.ScreenUseChanged += ShowScreenUse;
+        _engine.PauseChanged += ShowScreenUse;
         _engine.PairingChanged += TellIfBluetoothShared;
         _engine.Asked += ShowApproval;
         _engine.AskClosed += CloseApproval;
@@ -165,19 +171,42 @@ public partial class App : Application
         }
     }
 
+    // Muse va paso a paso y piensa entre uno y otro: el borde espera un poco para no parpadear.
+    private static readonly TimeSpan BorderStays = TimeSpan.FromSeconds(6);
+    private readonly ScreenBorder _border = new();
+    private DispatcherQueueTimer _borderTimer = null!;
+
+    /// <summary>El borde de color alrededor de la pantalla mientras Muse la usa. En pausa se quita al momento.</summary>
+    private void ShowScreenUse()
+    {
+        _borderTimer.Stop();
+        if (_quitting || _engine.Paused)
+        {
+            _border.Hide();
+        }
+        else if (_engine.ScreenInUse)
+        {
+            _border.Show();
+        }
+        else if (_border.Visible)
+        {
+            _borderTimer.Start();
+        }
+    }
+
     private bool _sharedTold;
 
-    /// <summary>Quien vinculó con una versión anterior tiene el Bluetooth compartido por la red sin saberlo.</summary>
+    /// <summary>Quien vinculó con una versión anterior, o cerró la app a medias, tiene el Bluetooth compartido sin saberlo.</summary>
     private void TellIfBluetoothShared()
     {
         var pairing = _engine.Pairing;
-        if (_quitting || _sharedTold || !_engine.Paired || !pairing.Shared || pairing.Busy || pairing.Bluetooth != "ok")
+        if (_quitting || _sharedTold || !pairing.Shared || pairing.Busy || pairing.Bluetooth != "ok")
         {
             return;
         }
         _sharedTold = true;     // una vez por arranque; «Primeros pasos» ya no está en el menú, Diagnóstico sí
         var title = Loc.T("El Bluetooth de este PC sigue compartido por la red local");
-        var text = Loc.T("Hizo falta para vincular y ya no. Deja de compartirlo en Diagnóstico.");
+        var text = Loc.T("Solo hace falta mientras se vincula. Deja de compartirlo en Diagnóstico.");
         void Open()
         {
             if (!_quitting)
@@ -204,6 +233,7 @@ public partial class App : Application
         {
             ("permissions", true) => Loc.T("Los permisos se cambiaron con la app cerrada y han vuelto a los de fábrica. Revísalos."),
             ("rules", true) => Loc.T("Las reglas de «permitir siempre» se cambiaron con la app cerrada y se han quitado."),
+            ("projects", true) => Loc.T("La lista de proyectos se cambió con la app cerrada: ninguno trabaja ya sin preguntar. Revísala."),
             ("pause", true) => Loc.T("La pausa se cambió con la app cerrada: Muse sigue en pausa hasta que la quites."),
             _ => Loc.T("Se han dejado como estaban. Míralo en Actividad."),
         };
@@ -307,6 +337,8 @@ public partial class App : Application
     {
         _quitting = true;
         _main.ShowShutdown();
+        _borderTimer.Stop();
+        _border.Dispose();
         await _engine.StopAsync();
         _tray.Dispose();
     }

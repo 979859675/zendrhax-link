@@ -101,13 +101,44 @@ internal static class Strings
         ["Además, el nombre del programa que tienes delante (por ejemplo, el navegador o un juego). Nunca el título de la ventana: ni la página, ni el documento, ni con quién hablas."] =
             "Also the name of the program you have in front (for example, the browser or a game). Never the window title: not the page, not the document, not who you are talking to.",
         ["Ver si estás en el PC"] = "Check whether you are at the PC",
-        ["Las carpetas donde trabajas. Muse las ve y sabe dónde está cada cosa sin que le des la ruta en el chat. No lo encierran ahí ni cambian sus permisos."] =
-            "The folders you work in. Muse sees them and knows where everything is without you giving it the path in the chat. They do not confine it there or change its permissions.",
+        ["Las carpetas donde trabajas. Muse las ve y sabe dónde está cada cosa sin que le des la ruta en el chat. No lo encierran ahí. En cada una puedes elegir qué le dejas hacer."] =
+            "The folders you work in. Muse sees them and knows where everything is without you giving it the path in the chat. They do not confine it there. For each one you can choose what you let it do.",
         ["Añadir carpeta…"] = "Add folder…",
         ["Todavía no hay ninguno. Añade la carpeta de un proyecto para que Muse la conozca."] =
             "None yet. Add a project's folder so Muse knows about it.",
-        ["Quitar un proyecto solo lo saca de esta lista: la carpeta no se toca. Muse puede guardar lo que aprende de cada proyecto (cómo se compila, cómo se prueba) en un archivo AGENTS.md dentro de su carpeta; puedes leerlo y corregirlo."] =
-            "Removing a project only takes it off this list: the folder is not touched. Muse can keep what it learns about each project (how to build it, how to test it) in an AGENTS.md file inside its folder; you can read and correct it.",
+        ["Quitar un proyecto solo lo saca de esta lista: la carpeta no se toca, y vuelven a valer en ella los permisos del resto del PC. Borrar carpetas enteras y lo demás que no tiene vuelta atrás se sigue preguntando aunque un proyecto trabaje sin preguntar, salvo que hayas apagado esa pregunta en Permisos. Muse puede guardar lo que aprende de cada proyecto (cómo se compila, cómo se prueba) en un archivo AGENTS.md dentro de su carpeta; puedes leerlo y corregirlo."] =
+            "Removing a project only takes it off this list: the folder is not touched, and the permissions of the rest of the PC apply to it again. Deleting whole folders and anything else that cannot be undone is still asked even in a project that works without asking, unless you turned that question off in Permissions. Muse can keep what it learns about each project (how to build it, how to test it) in an AGENTS.md file inside its folder; you can read and correct it.",
+        ["Como en el resto del PC"] = "Same as the rest of the PC",
+        ["Esa carpeta es demasiado amplia para abrirla sin preguntar: contiene cosas tuyas o de Windows que no son del proyecto. Se queda con los permisos que tenía."] =
+            "That folder is too wide to open without asking: it holds things of yours or of Windows that are not part of the project. It keeps the permissions it had.",
+        ["La lista de proyectos se cambió con la app cerrada: ninguno trabaja ya sin preguntar. Revísala."] =
+            "The projects list was changed while the app was closed: none of them works without asking any more. Review it.",
+        ["La lista de proyectos"] = "The projects list",
+        ["Leer y cambiar archivos sin preguntar"] = "Read and change files without asking",
+        ["Muse lee los archivos de esta carpeta sin preguntar, pero no los cambia ni ejecuta comandos en ella."] =
+            "Muse reads the files in this folder without asking, but does not change them or run commands in it.",
+        ["Muse lee y cambia los archivos de esta carpeta sin preguntar. Los comandos te los pregunta."] =
+            "Muse reads and changes the files in this folder without asking. It asks you about commands.",
+        ["Muse lee, cambia archivos y ejecuta comandos en esta carpeta sin que los veas antes. Si en un comando se ve algo de fuera, o no está claro, te pregunta. Un programa o un script del proyecto puede tocar otras cosas por dentro: eso la app no lo ve."] =
+            "Muse reads, changes files and runs commands in this folder without you seeing them first. If a command shows something outside it, or it is not clear, you are asked. A program or script in the project can touch other things on the inside: the app does not see that.",
+        ["Muse no lee, no cambia y no ejecuta nada en esta carpeta. Si en el resto del PC dejas los comandos sin preguntar, un comando que esconda la ruta podría llegar a ella."] =
+            "Muse does not read, change or run anything in this folder. If commands run without asking on the rest of the PC, a command that hides the path could still reach it.",
+        ["Muse te pregunta antes de leer, cambiar un archivo o ejecutar un comando en esta carpeta, aunque en el resto del PC no lo haga."] =
+            "Muse asks you before reading, changing a file or running a command in this folder, even if it does not on the rest of the PC.",
+        ["No entrar"] = "Keep out",
+        ["No lo permites en ese proyecto"] = "You do not allow it in that project",
+        ["No se pudo guardar el cambio. Si ibas a quitar preguntas, se siguen haciendo."] =
+            "The change could not be saved. If you were turning questions off, they are still asked.",
+        ["Permisos aquí: {0}"] = "Permissions here: {0}",
+        ["Preguntarme todo"] = "Ask me everything",
+        ["Qué puede hacer Muse en esta carpeta"] = "What Muse can do in this folder",
+        ["Solo leer"] = "Read only",
+        ["Trabajar sin preguntar"] = "Work without asking",
+        ["Valen los interruptores de la página Permisos."] = "The switches on the Permissions page apply.",
+        ["Es en un proyecto tuyo en el que pediste que esto se pregunte"] =
+            "It is in a project of yours where you chose to be asked about this",
+        ["Es en un proyecto que trabaja sin preguntar, pero este comando puede tocar cosas de fuera: por eso se pregunta"] =
+            "It is in a project that works without asking, but this command may touch things outside it: that is why you are asked",
         ["Esa carpeta ya está en la lista."] = "That folder is already on the list.",
         ["Ya hay demasiados proyectos. Quita alguno antes de añadir otro."] = "There are too many projects. Remove one before adding another.",
         ["Esa carpeta no se puede añadir. Elige una carpeta de este PC."] = "That folder cannot be added. Choose a folder on this PC.",
@@ -601,10 +632,10 @@ internal static class Strings
         ["El programa gratuito que presta dispositivos USB a ese Linux. Lo instala Windows y puede pedir permiso de administrador."] =
             "The free program that lends USB devices to that Linux. Windows installs it and may ask for administrator permission.",
         ["Permitir que se preste el Bluetooth"] = "Allow Bluetooth to be lent",
-        ["Marca «{0}» como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar de vincular se desmarca, y Windows vuelve a pedir permiso."] =
-            "Marks “{0}” as lendable. It asks for administrator permission; Bluetooth keeps working in Windows. When pairing ends it is unmarked, and Windows asks for permission again.",
-        ["Marca el adaptador Bluetooth como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar de vincular se desmarca, y Windows vuelve a pedir permiso."] =
-            "Marks the Bluetooth adapter as lendable. It asks for administrator permission; Bluetooth keeps working in Windows. When pairing ends it is unmarked, and Windows asks for permission again.",
+        ["Marca «{0}» como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar, salga bien o mal, se desmarca y Windows vuelve a pedir permiso."] =
+            "Marks “{0}” as lendable. It asks for administrator permission; Bluetooth keeps working in Windows. When it ends, whether it worked or not, it is unmarked and Windows asks for permission again.",
+        ["Marca el adaptador Bluetooth como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar, salga bien o mal, se desmarca y Windows vuelve a pedir permiso."] =
+            "Marks the Bluetooth adapter as lendable. It asks for administrator permission; Bluetooth keeps working in Windows. When it ends, whether it worked or not, it is unmarked and Windows asks for permission again.",
         ["Vincular con el móvil"] = "Pair with your phone",
         ["Presta el Bluetooth al Linux unos minutos, vinculas desde la app de Muse y vuelve a Windows. Antes te pide confirmación."] =
             "Lends Bluetooth to the Linux for a few minutes, you pair from the Muse app, and it goes back to Windows. It asks you to confirm first.",
@@ -761,11 +792,19 @@ internal static class Strings
         ["El adaptador Bluetooth sigue compartido: el programa usbipd lo ofrece a los equipos de tu red local. Solo hace falta mientras se vincula."] = "The Bluetooth adapter is still shared: the usbipd program offers it to the computers on your local network. That is only needed while pairing.",
         ["Deja de compartirlo; Windows te pedirá permiso de administrador. Si lo compartes a propósito para otra cosa, déjalo así."] = "Stop sharing it; Windows will ask for administrator permission. If you share it on purpose for something else, leave it as it is.",
         ["No se pudo dejar de compartir el Bluetooth: sigue compartido por la red local. Vuelve a intentarlo."] = "Could not stop sharing Bluetooth: it is still shared on the local network. Try again.",
-        ["El Bluetooth de este PC sigue compartido por la red local. Hizo falta para vincular y ya no: deja de compartirlo. Windows te pedirá permiso de administrador."] = "This PC's Bluetooth is still shared on the local network. Pairing needed that and it no longer does: stop sharing it. Windows will ask for administrator permission.",
+        ["El Bluetooth de este PC sigue compartido por la red local, y solo hace falta mientras se vincula. Deja de compartirlo: Windows te pedirá permiso de administrador."] = "This PC's Bluetooth is still shared on the local network, and that is only needed while pairing. Stop sharing it: Windows will ask for administrator permission.",
         ["Dejando de compartir el Bluetooth… Acepta el aviso de administrador de Windows."] = "Stopping the sharing of Bluetooth… Accept the Windows administrator prompt.",
         ["No aceptaste el aviso de administrador de Windows, así que el Bluetooth sigue compartido por la red local."] = "You did not accept the Windows administrator prompt, so Bluetooth is still shared on the local network.",
         ["El Bluetooth de este PC sigue compartido por la red local"] = "This PC's Bluetooth is still shared on the local network",
-        ["Hizo falta para vincular y ya no. Deja de compartirlo en Diagnóstico."] = "Pairing needed that and it no longer does. Stop sharing it in Diagnostics.",
+        ["Solo hace falta mientras se vincula. Deja de compartirlo en Diagnóstico."] = "It is only needed while pairing. Stop sharing it in Diagnostics.",
+        ["Windows no puede cifrar las claves de la vinculación, y sin cifrar no se guardan. Reinicia el PC y vuelve a intentarlo."] = "Windows cannot encrypt the pairing keys, and they are not saved unencrypted. Restart the PC and try again.",
+        ["Windows no pudo cifrar el token, y sin cifrar no se guarda. Reinicia el PC y vuelve a intentarlo."] = "Windows could not encrypt the token, and it is not saved unencrypted. Restart the PC and try again.",
+        ["Cifrado de las claves"] = "Key encryption",
+        ["Las claves se guardan cifradas con Windows."] = "The keys are saved encrypted with Windows.",
+        ["Hay claves guardadas sin cifrar: Windows no pudo cifrarlas."] = "Some keys are saved unencrypted: Windows could not encrypt them.",
+        ["Reinicia el PC: la app lo vuelve a intentar cada vez que arranca."] = "Restart the PC: the app tries again every time it starts.",
+        ["Windows no pudo cifrar las claves renovadas de la vinculación, así que de momento solo están en la memoria."] = "Windows could not encrypt the renewed pairing keys, so for now they are only in memory.",
+        ["La app lo reintenta sola. Si se cierra antes de conseguirlo, puede que haya que vincular este PC otra vez."] = "The app keeps trying on its own. If it closes before succeeding, you may have to pair this PC again.",
         ["Otra petición esperaba ya tu respuesta en el chat"] = "Another request was already waiting for your answer in the chat",
         ["Devolver el Bluetooth"] = "Return Bluetooth",
         ["Devuélvelo a Windows."] = "Return it to Windows.",

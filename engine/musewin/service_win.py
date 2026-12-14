@@ -36,7 +36,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import secret_store, sessions, text_files, watches
+from musewin import project_access, screen_use, secret_store, sessions, text_files, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -79,6 +79,9 @@ _REFUSALS = {
     Decision.TIMEOUT: "the owner did not answer the approval request on the PC in time; ask them before you try again",
     Decision.OFF: "the owner has turned off this kind of action for Muse in the app on the PC "
                   "(Permisos); do not retry it, tell them in case they want to turn it on",
+    Decision.PROJECT_OFF: "the owner does not let you do this in that project (the Projects page of the app; topic "
+                          "`projects` of `device.help` says what each one allows). Do not retry it or reach that "
+                          "folder another way; tell them in case they want to change it",
 }
 
 
@@ -170,6 +173,8 @@ class WindowsService(Service):
     awake: awake.Awake | None = None
     # El freno del dueño: en pausa no se ejecuta nada de lo que pida Muse.
     pause: pause.Pause | None = None
+    # Avisa a la app de cuándo Muse usa la pantalla, para que lo marque con un borde.
+    screen_use: screen_use.ScreenUse = field(default_factory=lambda: screen_use.ScreenUse(None))
 
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse. Mientras dura, el PC no se suspende por inactividad (``awake``)."""
@@ -247,7 +252,8 @@ class WindowsService(Service):
                 log.info("%s not run: paused", name)
             elif decision.allowed:
                 began_ms = int(time.time() * 1000)
-                result = self.executor.run(name, params, timeout_ms)
+                with self.screen_use.during(name):
+                    result = self.executor.run(name, params, timeout_ms)
                 if name == "screen.input" and self.chat_approvals is not None:
                     self.chat_approvals.pc_typed(began_ms, int(time.time() * 1000))
                 cut = getattr(self.executor, "was_cut", None)
@@ -741,6 +747,12 @@ def run(app: bool = False) -> int:
         mine = [item["path"] for item in listed.listing() if not item["missing"]]
         return irreversible.reason(name, params, executor.account.home, irreversible.safe_roots(mine))
 
+    def scope(name: str, params: dict, general: str) -> project_access.Verdict:
+        """Lo que el dueño eligió para el proyecto en el que cae la petición."""
+        return project_access.judge(name, params, general, listed.rules(), executor.account.home)
+
+    text_files.closed = lambda: project_access.closed_folders(listed.rules())
+
     async def main() -> None:
         history = ActivityLog(activity_log_path(),
                               on_record=(lambda entry: send({"event": "activity", "entry": entry})) if send else None)
@@ -751,7 +763,7 @@ def run(app: bool = False) -> int:
             identity=identity,
             executor=executor,
             sdk_token=sdk_token,
-            approver=Approver(chat.ask if chat else ask_with_dialog, rules, permissions, grave=grave),
+            approver=Approver(chat.ask if chat else ask_with_dialog, rules, permissions, grave=grave, scope=scope),
             chat_approvals=chat,
             activity=history,
             on_status=send,
@@ -759,6 +771,7 @@ def run(app: bool = False) -> int:
             projects=listed,
             awake=keeper,
             pause=brake,
+            screen_use=screen_use.ScreenUse(link.send if link is not None else None),
         )
         log.info("commands run as %s with %s", executor.account.name, executor.shell)
         if link is not None:
@@ -862,13 +875,21 @@ def run(app: bool = False) -> int:
                         link.send(pairing.snapshot())
                 elif message.get("op") == "project_add":
                     # Lo añade el dueño desde la app; Muse solo lee la lista.
-                    problem = listed.add(message.get("path"), message.get("name"), message.get("note"))
+                    problem = listed.add(message.get("path"), message.get("name"), message.get("note"),
+                                         message.get("access"))
+                    if chat is not None:
+                        chat.forget("the owner changed the projects")
                     link.send({"event": "projects", "projects": listed.listing(), "problem": problem})
                 elif message.get("op") == "project_update":
-                    listed.update(message.get("id"), message.get("name"), message.get("note"))
-                    link.send({"event": "projects", "projects": listed.listing()})
+                    problem = listed.update(message.get("id"), message.get("name"), message.get("note"),
+                                            message.get("access"))
+                    if chat is not None:    # lo que esperaba un «sí» se pidió con otros permisos
+                        chat.forget("the owner changed the projects")
+                    link.send({"event": "projects", "projects": listed.listing(), "problem": problem})
                 elif message.get("op") == "project_remove":
                     listed.remove(message.get("id"))
+                    if chat is not None:
+                        chat.forget("the owner changed the projects")
                     link.send({"event": "projects", "projects": listed.listing()})
                 elif message.get("op") == "diagnose":
                     # Lo pide el dueño desde Diagnóstico. En un hilo: mirar la red y WSL tarda unos segundos.
@@ -901,7 +922,7 @@ def run(app: bool = False) -> int:
             if not pairing.recover():
                 pairing.refresh()
         activity = service.activity
-        kept = {"permissions": permissions, "rules": rules, "pause": brake}
+        kept = {"permissions": permissions, "rules": rules, "pause": brake, "projects": listed}
         tasks = [asyncio.ensure_future(guard_settings(kept, activity, send)),
                  asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
                  asyncio.ensure_future(sense_pc(service, watching, may_notify, activity)),
@@ -918,7 +939,7 @@ def run(app: bool = False) -> int:
             keeper.close()      # al cerrar el motor, el PC vuelve a suspenderse como siempre
             if pairing is not None:
                 # Si la app se cierra a media vinculación, el Bluetooth vuelve a Windows antes de salir.
-                pairing.cancel()
+                pairing.cancel(closing=True)
                 await asyncio.to_thread(pairing.wait, None)
 
     # Las sesiones de muse-session viven lo que vive el motor: ni heredadas ni huérfanas.

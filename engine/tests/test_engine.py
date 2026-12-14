@@ -50,7 +50,7 @@ from musewin import (desktop_input, elevated, first_setup, screen, screen_text, 
                      senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin import app_update, awake, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
-from musewin import brake, own_files  # noqa: E402
+from musewin import brake, own_files, project_access, screen_use  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -656,11 +656,6 @@ class FirstSetupTest(unittest.TestCase):
         self.assertEqual(config.load_json(config.PAIRING_FILE, folder), record)
         with mock.patch.object(secret_store, "unprotect", side_effect=OSError("otra cuenta")):
             self.assertIsNone(config.load_json(config.PAIRING_FILE, folder))
-        # Si Windows no puede cifrar no se pierde nada: se guarda como antes.
-        with mock.patch.object(secret_store, "protect", side_effect=OSError(1, "no")):
-            config.save_json(config.PAIRING_FILE, record, folder)
-            self.assertEqual(secret_store.seal(config, folder), [])
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), record)
         config.save_json(config.IDENTITY_FILE, {"mac": "00:11"}, folder)    # lo demás, sin cambios
         self.assertEqual(json.loads((folder / config.IDENTITY_FILE).read_text(encoding="utf-8")), {"mac": "00:11"})
 
@@ -2569,6 +2564,216 @@ def modes_default(name: str) -> str:
     return permissions.DEFAULTS[name]
 
 
+class ProjectAccessTest(unittest.TestCase):
+    """Permisos distintos en cada proyecto: cerrar es generoso; abrir exige estar dentro de verdad."""
+
+    def setUp(self) -> None:
+        self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix="musewin-access-")))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for name in ("web", "web/src", "secreto", "otro", "web/dentro"):
+            (self.root / name).mkdir()
+        (self.root / "secreto" / "a.txt").write_text("palabra clave", encoding="utf-8")
+        (self.root / "otro" / "b.txt").write_text("palabra clave", encoding="utf-8")
+        self.web, self.secret = str(self.root / "web"), str(self.root / "secreto")
+        self.path = self.root / "data" / "projects.json"
+        self.listed = projects.Projects(self.path)
+        self.listed.add(self.web, "web")
+        self.listed.add(self.secret, "secreto", "", "closed")
+        self.permissions = Permissions(self.root / "data" / "permissions.json")
+        self.asked: list[Request] = []
+
+        def ask(request: Request) -> Decision:
+            self.asked.append(request)
+            return Decision.DENY
+
+        self.approver = Approver(ask, None, self.permissions, scope=lambda name, params, general: project_access.judge(
+            name, params, general, self.listed.rules(), str(self.root / "home")))
+
+    def level(self, access: str, name: str = "web") -> str | None:
+        item = next(item for item in self.listed.listing() if item["name"] == name)
+        return self.listed.update(item["id"], name, "", access)
+
+    def run_in(self, command: str, cwd: str | None = None, name: str = "system.run") -> Decision:
+        return self.approver.check(name, {"command": command, "cwd": cwd or self.web})
+
+    def file(self, name: str, path: str, **more) -> Decision:
+        return self.approver.check(name, {"path": path, **more})
+
+    def test_each_level_does_what_it_says(self) -> None:
+        inside = os.path.join(self.web, "src", "x.js")
+        expected = {
+            "general": (Decision.DENY, Decision.DENY, Decision.DENY), "ask": (Decision.DENY, Decision.DENY, Decision.DENY),
+            "edit": (Decision.AUTO, Decision.AUTO, Decision.DENY), "free": (Decision.AUTO,) * 3,
+            "read": (Decision.AUTO, Decision.PROJECT_OFF, Decision.PROJECT_OFF), "closed": (Decision.PROJECT_OFF,) * 3,
+        }
+        self.assertEqual(set(expected), set(project_access.LEVELS))
+        for level, wanted in expected.items():
+            self.assertIsNone(self.level(level))
+            got = (self.file("file.text", inside), self.file("file.edit", inside), self.run_in("npm test"))
+            self.assertEqual(got, wanted, level)
+            self.assertIs(self.file("file.text", str(self.root / "otro" / "b.txt")), Decision.DENY)     # fuera, como siempre
+
+    def test_a_project_can_be_stricter_than_the_rest_of_the_pc(self) -> None:
+        for kind in ("system.run", "file.read", "file.write"):
+            self.permissions.set(kind, "allow")
+        self.level("ask")
+        self.assertIs(self.run_in("npm test"), Decision.DENY)
+        self.assertIn(approvals._ASK_HERE_HINT, self.asked[-1].hints)
+        asked = len(self.asked)
+        for command, cwd in (("npm test", self.secret), (f'type "{self.secret}\\a.txt"', self.web), ("type secreto\\a.txt", str(self.root)),
+                             ("cd secreto; type a.txt", str(self.root)), ("type ../secreto/a.txt", str(self.root / "otro")),
+                             (f"python -c \"open(r'{self.secret}\\a.txt')\"", str(self.root / "otro")),
+                             (f"type {self.secret.upper()}\\A.TXT", str(self.root / "otro"))):
+            self.assertIs(self.run_in(command, cwd), Decision.PROJECT_OFF, command)
+        self.permissions.set("system.admin", "ask")
+        self.assertIs(self.run_in("whoami", self.secret, "system.admin"), Decision.PROJECT_OFF)
+        self.assertEqual(len(self.asked), asked)        # lo cerrado no se pregunta
+        self.assertIs(self.run_in("echo hola", str(self.root / "otro")), Decision.AUTO)
+        self.assertIs(self.run_in(f"dir {self.secret}-viejo", str(self.root / "otro")), Decision.AUTO)   # otra carpeta
+
+    def test_working_without_asking_stops_at_the_edge_of_the_folder(self) -> None:
+        self.level("free")
+        for command in ("npm run build -- --mode=dev", "git add -A; git commit -m 'arregla a/b'", "git log main..dev",
+                        "dotnet build -p:Configuration=Release", "$env:CI='1'; npm test", "cd src; dir",
+                        "Get-ChildItem | ForEach-Object { $_.Name }", f'type "{self.web}\\src\\a b.txt"'):
+            self.assertIs(self.run_in(command), Decision.AUTO, command)
+        self.assertEqual(self.asked, [])
+        outside = ("type C:\\Windows\\win.ini", "cd ..; dir", "dir ~", "type $p", "echo %TEMP%", "reg add HKCU\\x", "shutdown /s",
+                   "npm i -g x", "wsl ls", "powershell -c dir", "cmd /c dir", "dir \\Windows", "dir \\\\pc\\c", "D:", "iex 'dir'",
+                   "[IO.File]::ReadAllText('x')", "muse-session send a dir", "node x -o:C:\\y", "node x --out=C:/y", "start a")
+        for command in outside:
+            self.assertIs(self.run_in(command), Decision.DENY, command)
+            self.assertIn(approvals._OUTSIDE_HINT, self.asked[-1].hints, command)
+        self.assertEqual(len(self.asked), len(outside))
+        self.assertIs(self.run_in("npm test", str(self.root / "otro")), Decision.DENY)
+        self.permissions.set("system.admin", "ask")
+        self.assertIs(self.run_in("npm test", name="system.admin"), Decision.DENY)      # administrador, nunca sin preguntar
+        self.assertIs(self.run_in(f"type {self.secret}\\a.txt"), Decision.PROJECT_OFF)  # ni llega a otro cerrado
+
+    def test_a_link_inside_the_project_does_not_open_what_is_outside(self) -> None:
+        link = os.path.join(self.web, "enlace")
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", link, str(self.root / "otro")], capture_output=True)
+        if made.returncode:
+            self.skipTest("no se pudo crear el enlace")
+        self.level("free")
+        self.assertIs(self.file("file.edit", os.path.join(link, "b.txt")), Decision.DENY)
+        self.assertIs(self.run_in("type enlace\\b.txt"), Decision.DENY)
+        self.assertIs(self.run_in("cd enlace; type b.txt"), Decision.DENY)
+        self.assertIs(self.file("file.edit", os.path.join(self.web, "..", "otro", "b.txt")), Decision.DENY)
+
+    def test_the_innermost_project_decides(self) -> None:
+        self.level("closed")
+        self.listed.add(os.path.join(self.web, "dentro"), "dentro", "", "free")
+        self.assertIs(self.run_in("npm test", os.path.join(self.web, "dentro")), Decision.AUTO)
+        self.assertIs(self.run_in(f"type {self.web}\\dentro\\x", os.path.join(self.web, "dentro")), Decision.AUTO)
+        self.assertIs(self.file("file.text", os.path.join(self.web, "dentro", "x")), Decision.AUTO)
+        self.assertIs(self.file("file.text", os.path.join(self.web, "x")), Decision.PROJECT_OFF)
+
+    def test_a_search_from_above_does_not_enter_a_closed_project(self) -> None:
+        self.permissions.set("file.read", "allow")
+        params = {"path": str(self.root), "pattern": "palabra"}
+        with mock.patch.object(text_files, "closed", lambda: project_access.closed_folders(self.listed.rules())):
+            self.assertIs(self.approver.check("file.grep", params), Decision.AUTO)
+            found = json.dumps(text_files.OPERATIONS["file.grep"](params))
+            names = json.dumps(text_files.OPERATIONS["file.glob"]({"path": str(self.root), "pattern": "**/*.txt"}))
+        for text in (found, names):
+            self.assertIn("b.txt", text)
+            self.assertNotIn("a.txt", text)
+        self.assertIs(self.file("file.grep", self.secret, pattern="x"), Decision.PROJECT_OFF)
+        self.level("ask")
+        self.assertIs(self.approver.check("file.grep", params), Decision.DENY)      # hay uno dentro que se pregunta
+        self.assertEqual(len(self.asked), 1)
+
+    def test_what_is_too_wide_is_not_opened(self) -> None:
+        for wide in ("C:\\", str(Path.home()), os.environ["SystemRoot"], os.environ["ProgramFiles"], str(self.path.parent.parent)):
+            if wide == str(self.path.parent.parent):
+                with mock.patch.object(own_files, "data_folder", return_value=self.path.parent):
+                    self.assertTrue(project_access.too_wide(wide))
+            else:
+                self.assertTrue(project_access.too_wide(wide), wide)
+        self.assertFalse(project_access.too_wide(self.web))
+        self.assertEqual(self.listed.add("C:\\", "disco", "", "free"), "too_wide")
+        disk = self.listed.listing()[-1]
+        self.assertEqual((disk["name"], disk["access"]), ("disco", "general"))
+        self.assertEqual(self.level("edit", "disco"), "too_wide")
+        self.assertIsNone(self.level("ask", "disco"))
+        items = [{"name": "x", "path": "C:\\", "access": "free"}]       # aunque llegara a estar escrito
+        self.assertEqual(project_access.judge("file.write", {"path": "C:\\x"}, "ask", items, "C:\\h").mode, "ask")
+
+    def test_the_levels_are_kept_and_protected_from_outside_changes(self) -> None:
+        self.level("free")
+        self.assertEqual([item["access"] for item in projects.Projects(self.path).rules()], ["free", "closed"])
+        self.assertFalse(self.listed.verify())
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        saved[1]["access"] = "free"
+        self.path.write_text(json.dumps(saved), encoding="utf-8")
+        self.assertTrue(self.listed.verify())           # con la app abierta: se repone
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))[1]["access"], "closed")
+        self.assertFalse(self.listed.verify())
+        saved[1]["access"] = "closed"
+        saved[0]["path"] = self.secret + "x"
+        self.path.write_text(json.dumps(saved), encoding="utf-8")
+        again = projects.Projects(self.path)            # con la app cerrada: lo abierto se pierde, lo cerrado se queda
+        self.assertTrue(again.tampered)
+        self.assertEqual([item["access"] for item in again.rules()], ["general", "closed"])
+        self.assertFalse(projects.Projects(self.path).tampered)
+
+    def test_nothing_opens_without_being_saved(self) -> None:
+        with mock.patch("musewin.projects.os.replace", side_effect=PermissionError("no")):
+            self.assertEqual(self.level("free"), "not_saved")
+            self.assertEqual(self.listed.rules()[0]["access"], "general")
+            self.assertEqual(self.level("closed"), "not_saved")
+            self.assertEqual(self.listed.rules()[0]["access"], "closed")    # cerrar vale desde ya
+        self.assertFalse(self.listed.verify())
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))[0]["access"], "closed")
+
+    def test_muse_is_told(self) -> None:
+        from musewin import pc_help
+        self.level("free")
+        state = pc_help.State(projects=self.listed)
+        overview = pc_help.answer({}, state)["payload"]["text"]
+        self.assertIn(f"- secreto: {self.secret} (closed:", overview)
+        topic = pc_help.answer({"topic": "projects"}, state)["payload"]["text"]
+        self.assertIn("- Allowed here: you may read and change files and run commands here", topic)
+        self.assertNotIn("Notes file", topic[topic.index("## secreto"):])
+
+
+class ScreenUseTest(unittest.TestCase):
+    """La app sabe cuándo Muse usa la pantalla, para marcarla con un borde."""
+
+    def test_tells_the_first_start_and_the_last_end(self) -> None:
+        told: list = []
+        use = screen_use.ScreenUse(told.append)
+        with use.during("screen.read"):
+            with use.during("screen.input"):
+                pass
+            self.assertEqual(told, [{"event": "screen_use", "active": True}])
+        self.assertEqual(told[1:], [{"event": "screen_use", "active": False}])
+        with use.during("system.run"):
+            pass
+        with self.assertRaises(ValueError):
+            with use.during("screen.capture"):
+                raise ValueError
+        self.assertEqual([event["active"] for event in told], [True, False, True, False])
+
+    def test_the_service_marks_only_what_runs(self) -> None:
+        told: list = []
+        for answer, expected in ((Decision.ALLOW, [True, False]), (Decision.DENY, [])):
+            told.clear()
+            executor = mock.Mock(spec=["run", "objection"])
+            executor.objection.return_value = None
+            executor.run.side_effect = lambda *_: (self.assertEqual([e["active"] for e in told], [True]), {"ok": True, "payload": {}})[1]
+            service = WindowsService(identity=mock.Mock(), executor=executor, sdk_token="x",
+                                     approver=Approver(lambda _request: answer), screen_use=screen_use.ScreenUse(told.append))
+            service.run_command("screen.read", {})
+            self.assertEqual([event["active"] for event in told], expected)
+
+    def test_a_failing_notice_does_not_stop_the_command(self) -> None:
+        use = screen_use.ScreenUse(mock.Mock(side_effect=OSError("no")))
+        with self.assertLogs("musewin.screen_use", "ERROR"), use.during("screen.read"):
+            pass
+
+
 class ProjectsTest(unittest.TestCase):
     """Las carpetas de trabajo del dueño: la app las guarda y Muse las ve en su ayuda."""
 
@@ -2588,9 +2793,9 @@ class ProjectsTest(unittest.TestCase):
             self.assertEqual(self.listed.add(bad), "not_a_folder", bad)
         self.assertIsNone(self.listed.add(str(self.root)))                       # sin nombre: el de la carpeta
         self.assertEqual(self.listed.listing()[1]["name"], self.root.name)
-        self.assertTrue(self.listed.update(item["id"], "Web nueva", ""))
-        self.assertFalse(self.listed.update("no-existe", "x", "y"))
-        self.assertTrue(self.listed.update(item["id"], "   ", "nota"))          # un nombre vacío no borra el que había
+        self.assertIsNone(self.listed.update(item["id"], "Web nueva", ""))
+        self.assertEqual(self.listed.update("no-existe", "x", "y"), "unknown")
+        self.assertIsNone(self.listed.update(item["id"], "   ", "nota"))          # un nombre vacío no borra el que había
         again = projects.Projects(self.root / "data" / "projects.json")         # sobrevive a un reinicio
         self.assertEqual([(entry["name"], entry["note"]) for entry in again.listing()],
                          [("Web nueva", "nota"), (self.root.name, "")])
@@ -3329,6 +3534,95 @@ class RedactTest(unittest.TestCase):
         self.assertNotIn(self.SECRET, json.dumps(entries))
         self.assertIn("node app.js", entries[0]["summary"])
 
+    def test_a_value_recognised_in_the_command_is_hidden_wherever_it_comes_back(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-redact-"))
+        path, entries = folder / "activity.jsonl", []
+        activity = ActivityLog(path, on_record=entries.append)
+        for command, value in ((f"mysql -u root --password {self.SECRET} -e 'x'", self.SECRET),
+                               (f"$env:API_KEY = '{self.SECRET}'; node app.js", self.SECRET),
+                               (f"curl https://ana:{self.SECRET}@example.com", self.SECRET),
+                               ("sqlcmd --password 'c0rta!'", "c0rta!"),
+                               ("x" * 900 + f" --token {self.SECRET}", self.SECRET)):     # fuera de lo que se enseña
+            entries.clear()
+            activity.record("system.run", {"command": command}, Decision.AUTO,
+                            {"ok": False, "error": f"could not open «{value}» ({value})"}, 7)
+            self.assertNotIn(value, json.dumps(entries, ensure_ascii=False), command)
+            self.assertIn("could not open", entries[0]["error"])
+            self.assertNotIn(value, path.read_text(encoding="utf-8"))
+
+    def test_a_secret_cut_by_the_length_limit_leaves_no_piece(self) -> None:
+        entries: list[dict] = []
+        activity = ActivityLog(Path(tempfile.mkdtemp(prefix="musewin-redact-")) / "a.jsonl", on_record=entries.append)
+        activity.record("system.run", {"command": f"x --password {self.SECRET}"}, Decision.AUTO,
+                        {"ok": False, "error": "e" * 290 + self.SECRET}, 7)
+        self.assertNotIn(self.SECRET[:6], entries[0]["error"])
+
+    def test_ordinary_words_and_variables_are_not_taken_for_values(self) -> None:
+        self.assertEqual(redact.secrets_in("x --password $clave", "token=true", "password=abc", "Get-Date", None, 3), set())
+
+    def test_old_lines_lose_the_repeated_value_too(self) -> None:
+        path = Path(tempfile.mkdtemp(prefix="musewin-redact-")) / "activity.jsonl"
+        path.write_text(json.dumps({"summary": f"x --password {self.SECRET}", "error": f"{self.SECRET}: unknown"}) + "\n",
+                        encoding="utf-8")
+        activity = ActivityLog(path)
+        self.assertEqual((activity.scrub(), activity.scrub()), (1, 0))
+        self.assertNotIn(self.SECRET, path.read_text(encoding="utf-8"))
+
+
+class EncryptionFailsTest(unittest.TestCase):
+    """Si Windows no puede cifrar, nada nuevo se escribe en claro y la vinculación no se pierde."""
+
+    OLD = {"access_token": "inventado-a1", "refresh_token": "inventado-r1"}
+    NEW = {"access_token": "inventado-a2", "refresh_token": "inventado-r2"}
+    TOKEN = "mgst_" + "b" * 42 + "A"
+
+    def setUp(self) -> None:
+        self.state = Path(tempfile.mkdtemp(prefix="musewin-nodpapi-"))
+        self.path = self.state / config.PAIRING_FILE
+        self.broken = mock.patch.object(secret_store, "protect", side_effect=OSError(5, "no"))
+
+    def saved(self) -> str:
+        return "".join(path.read_text(encoding="utf-8") for path in self.state.iterdir() if path.is_file())
+
+    def test_the_token_is_not_saved_and_the_app_is_told(self) -> None:
+        with self.broken, mock.patch.object(config, "state_dir", return_value=self.state):
+            self.assertEqual(first_setup.save_token(self.TOKEN), first_setup.NO_ENCRYPTION)
+            self.assertFalse(secret_store.works())
+        self.assertNotIn("mgst_", self.saved())
+        self.assertTrue(secret_store.works())
+
+    def test_renewed_keys_stay_in_memory_and_are_saved_when_windows_can(self) -> None:
+        config.save_json(config.PAIRING_FILE, self.OLD, self.state)
+        before = self.path.read_bytes()
+        with self.broken:
+            config.save_json(config.PAIRING_FILE, self.NEW, self.state)
+            self.assertEqual(self.path.read_bytes(), before)
+            self.assertEqual(config.load_json(config.PAIRING_FILE, self.state), self.NEW)      # el servicio sigue
+            self.assertEqual(secret_store.state(config, self.state), secret_store.WAITING)
+        self.assertEqual(config.load_json(config.PAIRING_FILE, self.state), self.NEW)
+        self.assertNotEqual(self.path.read_bytes(), before)
+        self.assertNotIn("inventado", self.saved())
+        self.assertEqual(secret_store.state(config, self.state), secret_store.ENCRYPTED)
+        self.assertEqual(config.load_json(config.PAIRING_FILE, self.state), self.NEW)
+
+    def test_keys_in_memory_do_not_survive_unpairing(self) -> None:
+        config.save_json(config.PAIRING_FILE, self.OLD, self.state)
+        with self.broken:
+            config.save_json(config.PAIRING_FILE, self.NEW, self.state)
+            config.delete_json(config.PAIRING_FILE, self.state)
+            self.assertIsNone(config.load_json(config.PAIRING_FILE, self.state))
+        self.assertIsNone(config.load_json(config.PAIRING_FILE, self.state))
+        self.assertEqual(secret_store.state(config, self.state), secret_store.NONE)
+
+    def test_what_was_already_plain_is_kept_and_said(self) -> None:
+        self.path.write_text(json.dumps(self.OLD), encoding="utf-8")
+        with self.broken:
+            self.assertEqual(secret_store.seal(config, self.state), [])
+            self.assertEqual(config.load_json(config.PAIRING_FILE, self.state), self.OLD)
+            self.assertEqual(secret_store.state(config, self.state), secret_store.PLAIN)
+        self.assertEqual(secret_store.seal(config, self.state), [config.PAIRING_FILE])
+        self.assertEqual(secret_store.state(config, self.state), secret_store.ENCRYPTED)
+
 
 class ChatApprovalTest(unittest.TestCase):
     """El dueño responde a un permiso desde el chat, y solo él."""
@@ -3963,15 +4257,16 @@ class PairAssistantTest(unittest.TestCase):
         self.tools.wsl, self.tools.distros = (2, 3, 26), ["Ubuntu-24.04"]
         self.tools.has_usbipd, self.tools.shared = False, False
         state = self.go()
-        self.assertEqual(self.steps(state), {"wsl": "done", "linux": "done", "usbipd": "done", "share": "done",
+        # Preparado, pero sin compartir: eso espera al sí del dueño a vincular.
+        self.assertEqual(self.steps(state), {"wsl": "done", "linux": "done", "usbipd": "done", "share": "todo",
                                              "pair": "todo"})
         self.assertTrue(state["ready"])
+        self.assertFalse(state["shared"])
         order = [call for call in self.tools.calls if call.startswith(("ADMIN", "winget")) or "--install" in call]
-        self.assertEqual(len(order), 4)
+        self.assertEqual(len(order), 3)
         self.assertIn("wsl.exe --update", order[0])
         self.assertEqual(order[1], f"wsl.exe --install Ubuntu-24.04 --name {pair_assistant.DISTRO} --no-launch")
         self.assertIn("dorssel.usbipd-win", order[2])
-        self.assertIn("bind --busid 1-14", order[3])
         self.assertEqual(self.called("attach"), [])
 
     def test_declining_the_windows_prompt_stops_without_error(self) -> None:
@@ -3988,8 +4283,10 @@ class PairAssistantTest(unittest.TestCase):
         state = self.go(lend=True)
         self.assertEqual(state["problem"]["code"], "not_usb")
         self.assertEqual(self.steps(state)["share"], "failed")
+        self.assertEqual(self.go()["problem"], {"code": "not_usb", "detail": "Intel Wireless Bluetooth", "step": "share"})
         self.tools.radio = None
         self.assertEqual(self.go(lend=True)["problem"]["code"], "no_bluetooth")
+        self.assertEqual(self.called("ADMIN"), [])
 
     def test_pairing_lends_prepares_pairs_and_gives_the_bluetooth_back(self) -> None:
         state = self.go(lend=True)
@@ -4072,17 +4369,62 @@ class PairAssistantTest(unittest.TestCase):
         self.assertEqual(len(self.called(" unbind --busid 1-14")), 1)
         self.assertEqual((state["shared"], state["problem"], state["bluetooth"]), (False, None, "ok"))
 
-    def test_a_failed_pairing_keeps_the_sharing_for_the_next_try(self) -> None:
+    def test_however_the_pairing_ends_the_bluetooth_does_not_stay_shared(self) -> None:
+        for name, code, ending in (("window", "window_closed", lambda: setattr(self.tools, "outcome", "window_closed")),
+                                   ("setup", "prepare_failed", lambda: setattr(self.tools, "setup_code", 99)),
+                                   ("asleep", "linux_asleep", lambda: setattr(self.tools, "boots", False)),
+                                   ("cancel", "cancelled", lambda: setattr(self.tools, "cancel_at_pair", self.assistant))):
+            with self.subTest(name):
+                self.setUp()
+                self.tools.shared = False
+                ending()
+                state = self.go(lend=True)
+                self.assertEqual(state["problem"]["code"], code)        # el motivo del fallo no se pierde
+                self.assertEqual((len(self.called(" bind --busid")), len(self.called(" unbind --busid"))), (1, 1))
+                self.assertEqual((state["shared"], state["bluetooth"]), (False, "ok"))
+                self.assertFalse((self.folder / pair_assistant.SHARED).exists())
+
+    def test_the_next_try_shares_it_again_and_stops_again(self) -> None:
         self.tools.shared, self.tools.outcome = False, "window_closed"
-        state = self.go(lend=True)
-        self.assertEqual(state["problem"]["code"], "window_closed")
-        self.assertEqual(self.called(" unbind "), [])
-        self.assertTrue(state["shared"])
-        self.tools.outcome = "paired"       # el segundo intento vincula y entonces sí se retira
+        self.go(lend=True)
+        self.tools.outcome = "paired"
         state = self.go(lend=True)
         self.assertTrue(state["just_paired"])
-        self.assertEqual((len(self.called(" bind --busid")), len(self.called(" unbind --busid"))), (1, 1))
+        self.assertEqual((len(self.called(" bind --busid")), len(self.called(" unbind --busid"))), (2, 2))
         self.assertFalse(state["shared"])
+
+    def test_closing_the_app_midway_asks_windows_for_nothing_and_leaves_the_warning(self) -> None:
+        self.tools.shared = False
+        closing = self.assistant
+        self.tools.cancel_at_pair = mock.Mock(cancel=lambda: closing.cancel(closing=True))
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "cancelled")
+        self.assertEqual(self.called(" unbind "), [])
+        self.assertEqual((state["shared"], state["bluetooth"]), (True, "ok"))
+        self.assistant = self.make()        # la app, abierta otra vez: lo dice y el botón lo retira
+        self.assistant.refresh()
+        self.assistant.wait(20)
+        self.assertTrue(self.assistant.snapshot()["shared"])
+        self.assertTrue(self.assistant.stop_sharing())
+        self.assistant.wait(20)
+        self.assertFalse(self.assistant.snapshot()["shared"])
+
+    def test_it_does_not_pair_if_windows_cannot_encrypt_the_keys(self) -> None:
+        self.tools.shared = False
+        with mock.patch.object(secret_store, "protect", side_effect=OSError(5, "no")):
+            state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "no_encryption")
+        self.assertEqual((self.called("ADMIN"), self.called("attach"), state["shared"]), ([], [], False))
+
+    def test_keys_that_cannot_be_encrypted_at_the_end_are_not_kept(self) -> None:
+        state_dir = self.folder / "state"
+        state_dir.mkdir(parents=True)
+        (state_dir / config.PAIRING_FILE).write_text('{"access_token": "inventado"}', encoding="utf-8")
+        with mock.patch.object(secret_store, "works", return_value=True), \
+                mock.patch.object(secret_store, "protect", side_effect=OSError(5, "no")):
+            state = self.go(lend=True)
+        self.assertEqual((state["problem"]["code"], state["just_paired"], self.told), ("no_encryption", False, 0))
+        self.assertFalse((state_dir / config.PAIRING_FILE).exists())
 
     def test_saying_no_to_stop_sharing_keeps_the_pairing_and_says_it_is_shared(self) -> None:
         self.tools.shared, self.tools.decline_unbind = False, True
@@ -5520,6 +5862,12 @@ class DiagnosisTest(unittest.TestCase):
             else:
                 facts[key] = value
         return {check["id"]: (check["state"], check["code"]) for check in self.diagnosis.checks(facts)}
+
+    def test_how_the_keys_are_saved(self) -> None:
+        self.assertEqual(self.found(credentials="encrypted")["credentials"], ("ok", "encrypted"))
+        self.assertEqual(self.found(credentials="plain")["credentials"], ("warn", "plain"))
+        self.assertEqual(self.found(credentials="waiting")["credentials"], ("warn", "waiting"))
+        self.assertNotIn("credentials", self.found(credentials="none"))
 
     def test_a_healthy_pc_has_nothing_to_fix(self) -> None:
         found = self.found()

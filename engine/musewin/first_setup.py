@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 
 NOT_A_TOKEN = "not_a_token"
 NOT_SAVED = "not_saved"
+NO_ENCRYPTION = "no_encryption"
 
 
 def token_problem() -> str | None:
@@ -52,8 +53,13 @@ def save_token(token: object) -> str | None:
     target = directory / config.SDK_TOKEN_FILE
     partial = target.with_name(target.name + ".new")
     try:
+        text = secret_store.token_text(token)
+    except OSError as exc:
+        log.warning("the SDK token was not saved: Windows could not encrypt it (%s)", exc.errno)
+        return NO_ENCRYPTION
+    try:
         config._make_dir(directory)
-        partial.write_text(secret_store.token_text(token), encoding="utf-8")
+        partial.write_text(text, encoding="utf-8")
         os.replace(partial, target)
     except OSError as exc:
         log.warning("could not save the SDK token: %s", type(exc).__name__)

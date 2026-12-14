@@ -70,6 +70,7 @@ public static class Diagnosis
     {
         "engine" => Loc.T("Motor de la app"),
         "token" => Loc.T("Token de Muse"),
+        "credentials" => Loc.T("Cifrado de las claves"),
         "paired" => Loc.T("Vinculación con Muse"),
         "internet" => Loc.T("Internet y servidor de Muse"),
         "link" => Loc.T("Conexión con Muse"),
@@ -131,6 +132,13 @@ public static class Diagnosis
             ("token", "not_a_token") => (
                 Loc.T("Lo que hay guardado no tiene el formato de un token de Muse."),
                 Loc.T("Crea uno nuevo en Muse y pégalo en Primeros pasos."), "setup"),
+
+            ("credentials", "encrypted") => (Loc.T("Las claves se guardan cifradas con Windows."), "", ""),
+            ("credentials", "plain") => (
+                Loc.T("Hay claves guardadas sin cifrar: Windows no pudo cifrarlas."), Loc.T("Reinicia el PC: la app lo vuelve a intentar cada vez que arranca."), ""),
+            ("credentials", "waiting") => (
+                Loc.T("Windows no pudo cifrar las claves renovadas de la vinculación, así que de momento solo están en la memoria."),
+                Loc.T("La app lo reintenta sola. Si se cierra antes de conseguirlo, puede que haya que vincular este PC otra vez."), ""),
 
             ("paired", "paired") => (Loc.T("Este PC está vinculado con tu Muse."), "", ""),
             ("paired", "not_paired") => (

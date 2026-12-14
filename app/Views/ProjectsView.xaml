@@ -9,7 +9,7 @@
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Proyectos" />
             <TextBlock Margin="0,0,0,12"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="Las carpetas donde trabajas. Muse las ve y sabe dónde está cada cosa sin que le des la ruta en el chat. No lo encierran ahí ni cambian sus permisos."
+                       Text="Las carpetas donde trabajas. Muse las ve y sabe dónde está cada cosa sin que le des la ruta en el chat. No lo encierran ahí. En cada una puedes elegir qué le dejas hacer."
                        TextWrapping="Wrap" />
             <Button x:Name="AddButton" Click="OnAdd" Content="Añadir carpeta…" Style="{StaticResource AccentButtonStyle}" />
             <InfoBar x:Name="ProblemBar" IsClosable="True" IsOpen="False" Severity="Warning" />
@@ -49,6 +49,12 @@
                                                TextTrimming="CharacterEllipsis"
                                                TextWrapping="Wrap"
                                                Visibility="{x:Bind NoteVisibility}" />
+                                    <TextBlock Margin="0,4,0,0"
+                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                               FontWeight="SemiBold"
+                                               Text="{x:Bind AccessText}"
+                                               TextWrapping="Wrap"
+                                               Visibility="{x:Bind AccessVisibility}" />
                                 </StackPanel>
                                 <Button Grid.Column="1"
                                         VerticalAlignment="Center"
@@ -71,7 +77,7 @@
             <TextBlock Margin="0,20,0,0"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Style="{StaticResource CaptionTextBlockStyle}"
-                       Text="Quitar un proyecto solo lo saca de esta lista: la carpeta no se toca. Muse puede guardar lo que aprende de cada proyecto (cómo se compila, cómo se prueba) en un archivo AGENTS.md dentro de su carpeta; puedes leerlo y corregirlo."
+                       Text="Quitar un proyecto solo lo saca de esta lista: la carpeta no se toca, y vuelven a valer en ella los permisos del resto del PC. Borrar carpetas enteras y lo demás que no tiene vuelta atrás se sigue preguntando aunque un proyecto trabaje sin preguntar, salvo que hayas apagado esa pregunta en Permisos. Muse puede guardar lo que aprende de cada proyecto (cómo se compila, cómo se prueba) en un archivo AGENTS.md dentro de su carpeta; puedes leerlo y corregirlo."
                        TextWrapping="Wrap" />
         </StackPanel>
     </ScrollViewer>

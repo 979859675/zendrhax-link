@@ -117,6 +117,8 @@ How approvals work on this PC.
   parameters; the yes works once. After a no, don't retry. One request at a time: while one
   waits for the owner's answer, anything else that needs permission is refused without being
   held; ask for it afterwards, on its own.
+- A project of the owner can have its own state, stricter or more open than the rest of the PC:
+  topic `projects` says what each one allows.
 - "Always allow": the owner can approve a command for good; that exact command in that folder
   then runs without asking.
 - Without asking: nobody sees your command before it runs. Weigh anything that cannot be

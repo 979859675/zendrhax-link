@@ -28,7 +28,7 @@ tools of your PC.
   it yourself with one click.
 - See the screen, as a picture or as text, and use the mouse and keyboard.
 - Know your work folders (Projects), so you do not have to paste paths in the
-  chat.
+  chat, with different permissions in each one if you want.
 - Hear from the PC: a job that finished, a reminder, a full disk, a program
   that keeps crashing, a finished download.
 - Keep the PC awake while it works, and check whether you are at the PC
@@ -82,6 +82,10 @@ first.
   disk, touching the boot settings, deleting registry keys, uninstalling,
   deleting an account, emptying the Recycle Bin or discarding work in git. You
   can turn it off.
+- **Each project can have its own permissions:** work without asking in one,
+  read only in another, keep out of a third.
+- **A green border surrounds the screen** while Muse looks at it or uses the
+  mouse and keyboard.
 - **What the app does not promise.** That brake reads the text of the command:
   it stops mistakes, not a script that hides what it does. The app protects
   its own settings and tells you if they change from outside, but it is not a
@@ -127,9 +131,11 @@ small Linux of its own:
 - It lends your Bluetooth adapter to that Linux for a few minutes and gives
   it back when it finishes, fails or is cancelled. Meanwhile Windows has no
   Bluetooth.
-- When it is done it stops sharing the adapter, and Windows asks for
-  administrator again. If you paired with 0.1.47 or earlier it is still shared
-  on your local network: the app tells you and has the button to stop it.
+- It shares the adapter only after you agree to pair, and stops sharing it
+  when the attempt ends, whether it worked or not. Windows asks for
+  administrator both times. If you decline, or close the app midway, it stays
+  shared on your local network: the app tells you and has the button to stop
+  it. The same goes if you paired with 0.1.47 or earlier.
 - On some PCs the adapter does not come back until the PC is fully powered
   off. The app tells you if that happens.
 - It has been done from start to finish on two PCs. Other adapters are
@@ -169,9 +175,10 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   that is covered by its [terms](https://muse.ai/terms) and
   [privacy policy](https://muse.ai/privacy).
 - The token, pairing, permissions, Activity history and logs stay on your PC.
-  The token and the pairing keys are encrypted for your Windows account, and
-  the history hides what looks like a password or a key. Neither protects you
-  from a program that already runs as you.
+  The token and the pairing keys are encrypted for your Windows account; if
+  Windows cannot encrypt them, they are not written to disk. The history hides
+  what looks like a password or a key, also when the same value comes back in
+  an error. Neither protects you from a program that already runs as you.
 - Once a day the app asks GitHub whether there is a newer version. You can
   turn that off in Settings.
 

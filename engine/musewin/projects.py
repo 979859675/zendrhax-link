@@ -7,7 +7,10 @@ trabajo, con un nombre y una nota corta, y Muse las ve en ``device.help``.
 
 - La lista la lleva el dueño desde la app (página «Proyectos»). Muse solo la
   lee: no puede añadir, cambiar ni quitar proyectos.
-- No encierra a Muse ni cambia ningún permiso: solo dice dónde están las cosas.
+- No encierra a Muse. El dueño puede elegir para cada proyecto un nivel de permiso
+  propio (``project_access``); sin elegir nada, valen los permisos de siempre.
+- Como guarda permisos, el archivo va sellado (``own_files``): si cambia por fuera,
+  se repone y se avisa.
 - Si la carpeta es un repositorio git, se le dice la rama y si hay cambios sin
   confirmar, para que mire antes de editar.
 - Las notas largas (cómo se compila, cómo se prueba) van en un archivo
@@ -25,6 +28,8 @@ import subprocess
 import threading
 from pathlib import Path
 
+from musewin import own_files, project_access
+
 log = logging.getLogger(__name__)
 
 MAX_PROJECTS = 40
@@ -39,6 +44,11 @@ Projects: the folders the owner works in, listed by them in the app (Projects pa
 - When the owner names a project ("the web", "the invoice app"), find it in this list and work in
   that folder: do not ask them for the path. Pass it as `cwd` to `system.run` and `muse-session`.
 - The list does not fence you in: you can still work anywhere your permissions allow.
+- Each project can have its own permissions, shown below as `Allowed here`; without that line, the
+  general ones apply. Where a project runs commands without asking, pass its folder as `cwd` and keep
+  the command inside: naming anything outside, a variable, another shell, `muse-session` or something
+  that acts on the whole PC makes the owner be asked as usual. What cannot be undone is still asked.
+  Do not look for another way into a project that is closed or read only: tell the owner.
 - Before you start in a project, read its notes file if it has one (shown below, `AGENTS.md`):
   how to build, how to test, what not to touch. When you learn something that will matter next
   time (the command that builds, where the tests are, a trap), add it there with `file.edit`, or
@@ -69,41 +79,79 @@ class Projects:
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()
-        self._items: list[dict] = []
+        self._unsaved = False
+        # Cambiado con la app cerrada: los niveles que abren algo se pierden; los que cierran se quedan.
+        self.tampered = own_files.broken(self.path)
+        self._items: list[dict] = self._on_disk()
+        if self.tampered:
+            log.warning("projects: the file is not the one this app saved; no project opens anything now")
+            for item in self._items:
+                if item["access"] in project_access.OPENING:
+                    item["access"] = project_access.GENERAL
+            self._save()
+        else:
+            own_files.seal(self.path)
+
+    def _on_disk(self) -> list[dict]:
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             saved = []
+        items = []
         for item in saved if isinstance(saved, list) else []:
             if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("path"), str):
-                self._items.append({
+                access = item.get("access")
+                items.append({
                     "id": item["id"], "path": item["path"],
                     "name": _clean(item.get("name"), MAX_NAME_CHARS) or os.path.basename(item["path"]) or item["path"],
                     "note": _note(item.get("note")),
+                    "access": access if isinstance(access, str) and access in project_access.LEVELS
+                    else project_access.GENERAL,
                 })
-        del self._items[MAX_PROJECTS:]
+        return items[:MAX_PROJECTS]
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             temporary = self.path.with_name(self.path.name + ".tmp")
             temporary.write_text(json.dumps(self._items, ensure_ascii=False, indent=1), encoding="utf-8")
             os.replace(temporary, self.path)
+            own_files.seal(self.path)
+            self._unsaved = False
         except OSError as exc:
             log.warning("the projects could not be saved: %s", exc.strerror or type(exc).__name__)
+            self._unsaved = True
+        return not self._unsaved
+
+    def verify(self) -> bool:
+        """True si el archivo ya no dice lo que la app guardó (alguien lo cambió por fuera): se repone."""
+        with self._lock:
+            changed = not self._unsaved and (self._on_disk() != self._items or own_files.broken(self.path))
+            if changed or self._unsaved:
+                self._save()
+            return changed
+
+    def rules(self) -> list[dict]:
+        """Nombre, carpeta y nivel de cada proyecto, para decidir permisos (sin mirar el disco)."""
+        with self._lock:
+            return [{"name": item["name"], "path": item["path"], "access": item["access"]} for item in self._items]
 
     def listing(self) -> list[dict]:
         """Para la app: cada proyecto, y si su carpeta sigue ahí."""
         with self._lock:
             return [{**item, "missing": not os.path.isdir(item["path"])} for item in self._items]
 
-    def add(self, path: object, name: object = None, note: object = None) -> str | None:
+    def add(self, path: object, name: object = None, note: object = None, access: object = None) -> str | None:
         """Añade una carpeta. Devuelve el motivo si no se pudo, en claro para el dueño."""
         if not isinstance(path, str) or not os.path.isabs(path) or "\x00" in path:
             return "not_a_folder"
         folder = os.path.normpath(path)
         if not os.path.isdir(folder):
             return "not_a_folder"
+        level = access if isinstance(access, str) and access in project_access.LEVELS else project_access.GENERAL
+        problem = None
+        if level in project_access.OPENING and project_access.too_wide(folder):
+            level, problem = project_access.GENERAL, "too_wide"     # se apunta igual, con los permisos de siempre
         with self._lock:
             if any(os.path.normcase(item["path"]) == os.path.normcase(folder) for item in self._items):
                 return "already_listed"
@@ -113,19 +161,32 @@ class Projects:
                 "id": os.urandom(4).hex(), "path": folder,
                 "name": _clean(name, MAX_NAME_CHARS) or os.path.basename(folder) or folder,
                 "note": _note(note),
+                "access": level,
             })
-            self._save()
-        return None
+            if not self._save() and level in project_access.OPENING:    # nada se abre sin quedar guardado
+                self._items[-1]["access"] = project_access.GENERAL
+                problem = "not_saved"
+        return problem
 
-    def update(self, project_id: object, name: object, note: object) -> bool:
+    def update(self, project_id: object, name: object, note: object, access: object = None) -> str | None:
+        """Cambia un proyecto. Sin ``access``, su permiso se queda como estaba. Devuelve el motivo si algo no se pudo."""
         with self._lock:
-            for item in self._items:
-                if item["id"] == project_id:
-                    item["name"] = _clean(name, MAX_NAME_CHARS) or item["name"]
-                    item["note"] = _note(note)
-                    self._save()
-                    return True
-        return False
+            item = next((item for item in self._items if item["id"] == project_id), None)
+            if item is None:
+                return "unknown"
+            item["name"] = _clean(name, MAX_NAME_CHARS) or item["name"]
+            item["note"] = _note(note)
+            problem, before = None, item["access"]
+            if isinstance(access, str) and access in project_access.LEVELS and access != before:
+                if access in project_access.OPENING and project_access.too_wide(item["path"]):
+                    problem = "too_wide"
+                else:
+                    item["access"] = access
+            if not self._save():
+                problem = "not_saved"
+                if item["access"] in project_access.OPENING:    # nada se abre sin quedar guardado
+                    item["access"] = before if before not in project_access.OPENING else project_access.GENERAL
+            return problem
 
     def remove(self, project_id: object) -> bool:
         """Quita el proyecto de la lista. La carpeta no se toca."""
@@ -146,7 +207,9 @@ class Projects:
         if not items:
             return ""
         lines = ["The owner's projects on this PC (topic `projects` has their notes and git state):"]
-        lines += [f"- {item['name']}: {item['path']}" for item in items]
+        lines += [f"- {item['name']}: {item['path']}"
+                  + (f" ({project_access.TOLD[item['access']]})" if item["access"] in project_access.TOLD else "")
+                  for item in items]
         return "\n".join(lines)
 
     def topic(self) -> str:
@@ -161,6 +224,10 @@ class Projects:
             lines.append("")
             lines.append(f"## {item['name']}")
             lines.append(f"- Folder: {item['path']}")
+            if item["access"] in project_access.TOLD:
+                lines.append("- Allowed here: " + project_access.TOLD[item["access"]])
+            if item["access"] == "closed":
+                continue        # ni su archivo de notas ni su git
             if not os.path.isdir(item["path"]):
                 lines.append("- The folder is not there right now (moved, renamed, or on a drive that is not connected).")
                 continue

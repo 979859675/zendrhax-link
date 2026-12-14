@@ -9,7 +9,8 @@ terminal; esto los da por el usuario, comprobando cada uno:
    virtual (administrador; la primera vez pide reiniciar).
 2. ``linux``: un Ubuntu propio, ``MuseVincular``, que no toca los del usuario.
 3. ``usbipd``: usbipd-win, que es quien presta dispositivos USB a WSL.
-4. ``share``: permiso para prestar el adaptador Bluetooth (administrador).
+4. ``share``: permiso para prestar el adaptador Bluetooth (administrador). Se da solo cuando el dueño
+   acepta vincular y se retira al acabar, salga bien o mal: mientras dura, usbipd escucha en la red local.
 5. ``pair``: prestar el adaptador, prepararlo, vincular con el móvil y devolverlo.
 
 - Nada se instala ni se presta sin que el dueño lo pida desde la app; el paso
@@ -383,6 +384,7 @@ class Assistant:
         self._failed: str | None = None
         self._stage: str | None = None
         self._problem: dict | None = None
+        self._closing = False
         self._ready = False
         self._restart = False
         self._phone_name = ""
@@ -586,7 +588,11 @@ class Assistant:
         return self._begin_task(lambda: self._work(lend, force))
 
     def give_back(self) -> bool:
-        return self._begin_task(self._return_now)
+        def task() -> None:
+            self._return_now()
+            self._unshare_if_ours()
+
+        return self._begin_task(task)
 
     def remove_linux(self) -> bool:
         return self._begin_task(self._remove_linux)
@@ -601,7 +607,9 @@ class Assistant:
             return False
         return self._begin_task(self._return_now)
 
-    def cancel(self) -> None:
+    def cancel(self, closing: bool = False) -> None:
+        """``closing``: la app se está cerrando; no es momento de que Windows pida permisos."""
+        self._closing = self._closing or closing
         self._stop.set()
 
     def wait(self, timeout_s: float | None = 30) -> None:
@@ -653,24 +661,19 @@ class Assistant:
                 raise Problem("return_pending")
             if not facts["token"]:
                 raise Problem("no_token")
-            for step in STEPS[:-1]:
-                self._check_stop()
-                if self._done(step):
-                    continue
-                self._running = step
-                self._emit()
-                log.info("pairing assistant: step %s", step)
-                getattr(self, "_do_" + step)()
-                self.look()
-                if not self._done(step):
-                    raise Problem(step + "_failed", self._tail())
-                self._running = None
-                self._emit()
+            for step in STEPS[:3]:
+                self._do_step(step)
             if self._facts["paired"] and not force:
                 return
             if not lend:
+                self._running = "share"
+                self._check_adapter()   # que se sepa ahora, y no después de aceptar
+                self._running = None
                 self._ready = True      # todo preparado: falta que el dueño acepte prestar el Bluetooth
                 return
+            if not secret_store.works():        # las claves no se guardarían cifradas: mejor no crearlas
+                raise Problem("no_encryption")
+            self._do_step("share")
             self._check_stop()
             self._running = "pair"
             self._emit()
@@ -685,6 +688,24 @@ class Assistant:
                 self._failed = self._running
             log.info("pairing assistant: stopped at %s: %s", self._running, problem.code)
             self._problem = {"code": problem.code, "detail": problem.detail, "step": self._running or ""}
+        finally:
+            self._running = None
+            if lend:
+                self._unshare_if_ours()
+
+    def _do_step(self, step: str) -> None:
+        self._check_stop()
+        if self._done(step):
+            return
+        self._running = step
+        self._emit()
+        log.info("pairing assistant: step %s", step)
+        getattr(self, "_do_" + step)()
+        self.look()
+        if not self._done(step):
+            raise Problem(step + "_failed", self._tail())
+        self._running = None
+        self._emit()
 
     def _check_stop(self) -> None:
         if self._stop.is_set():
@@ -814,12 +835,16 @@ class Assistant:
         if code != 0 and not self.tools.usbipd():
             raise Problem("usbipd_failed", self._tail())
 
-    def _do_share(self) -> None:
-        adapter, usbipd = self._facts["adapter"], self._facts["usbipd"]
+    def _check_adapter(self) -> None:
+        adapter = self._facts["adapter"]
         if not adapter["found"]:
             raise Problem("no_bluetooth")
         if not adapter["usb"] or not adapter["busid"]:
             raise Problem("not_usb", adapter["name"])
+
+    def _do_share(self) -> None:
+        self._check_adapter()
+        adapter, usbipd = self._facts["adapter"], self._facts["usbipd"]
         if "'" in usbipd:
             raise Problem("bad_location", usbipd)
         code, out = self.tools.admin(f"& '{usbipd}' bind --busid {adapter['busid']}", 180)
@@ -903,9 +928,13 @@ class Assistant:
             self._emit()
             self._finish_return(awake)
         secret_store.seal(config, self.state_dir)       # el Linux las deja en claro
+        if secret_store.state(config, self.state_dir) in (secret_store.PLAIN, secret_store.WAITING):
+            # Windows cifraba hace unos minutos y ya no: en claro no se quedan.
+            config.delete_json(config.PAIRING_FILE, self.state_dir)
+            self._just_paired = False
+            raise Problem("no_encryption")
         if self.on_paired is not None:
             self.on_paired()
-        self._unshare_after_pairing()
 
     def _token_for_linux(self) -> dict[str, str]:
         """El token guardado está cifrado para Windows: el Linux no puede leerlo y lo recibe así."""
@@ -942,16 +971,20 @@ class Assistant:
         (self.folder / SHARED).unlink(missing_ok=True)
         log.info("pairing assistant: the Bluetooth adapter is no longer shared")
 
-    def _unshare_after_pairing(self) -> None:
-        """Ya vinculado, compartir el adaptador no sirve para nada: se retira si lo dio esta app."""
+    def _unshare_if_ours(self) -> None:
+        """Acabada la vinculación, bien o mal, el adaptador no se queda compartido si lo compartió esta app.
+
+        Si no se puede (el dueño dice que no, el Bluetooth no ha vuelto o la app se está cerrando), la app
+        lo avisa y ofrece retirarlo.
+        """
         ours = self._shared_by_us()
-        if not ours or self._bluetooth != "ok":
+        if not ours or self._bluetooth != "ok" or self._closing:
             return
         try:
             if self.look()["adapter"]["instance"].upper() == ours.upper():
                 self._unshare()
         except Declined:
-            # Vinculado igualmente: la app sigue diciendo que está compartido hasta que se retire.
+            # La app sigue diciendo que está compartido hasta que se retire.
             log.info("pairing assistant: the owner declined to stop sharing the Bluetooth adapter")
         except Problem as problem:
             log.info("pairing assistant: could not stop sharing the Bluetooth adapter: %s", problem.code)

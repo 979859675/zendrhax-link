@@ -108,7 +108,7 @@
                     </Border>
                     <StackPanel Grid.Column="1" Spacing="10">
                         <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Vincula este PC con tu Muse" />
-                        <!-- Ya vinculado y con el adaptador aún compartido por USB/IP: sobra y se puede retirar. -->
+                        <!-- Sin vincular en marcha y con el adaptador aún compartido por USB/IP: sobra y se puede retirar. -->
                         <InfoBar x:Name="SharedBar"
                                  IsClosable="False"
                                  IsOpen="False"

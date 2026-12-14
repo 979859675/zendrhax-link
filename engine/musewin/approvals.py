@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from musewin import brake, desktop_input, own_files, permissions as modes, redact, text_files
+from musewin import brake, desktop_input, own_files, permissions as modes, project_access, redact, text_files
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -50,6 +50,7 @@ class Decision(enum.Enum):
     DENY = "deny"
     TIMEOUT = "timeout"
     OFF = "off"                 # ese tipo de comando está desactivado en la configuración
+    PROJECT_OFF = "project_off" # el dueño no lo deja en ese proyecto (``project_access``)
     ALLOW_CHAT = "allow_chat"   # el dueño respondió «sí» desde el chat (``chat_approval``)
     DENY_CHAT = "deny_chat"     # ... o «no»
     ASKED_CHAT = "asked_chat"   # no se ejecuta aún: la pregunta está en el chat, esperando al dueño
@@ -132,6 +133,8 @@ _SCREEN_HINT = ("Verá todo lo que haya a la vista en ese momento, también lo p
 
 # Un comando que nombra la carpeta de la app (``own_files.names``).
 _OWN_HINT = "Nombra la carpeta de la propia app, donde están tus permisos y claves: por eso se pregunta siempre aquí"
+_ASK_HERE_HINT = "Es en un proyecto tuyo en el que pediste que esto se pregunte"
+_OUTSIDE_HINT = "Es en un proyecto que trabaja sin preguntar, pero este comando puede tocar cosas de fuera: por eso se pregunta"
 _GLOB_HINT = "Verá los nombres de los archivos de esa carpeta y de las que tiene dentro, no su contenido"
 _GREP_HINT = "Verá las líneas donde aparezca ese texto, en cualquier archivo de esa carpeta"
 _READ_HINT = "Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"
@@ -424,11 +427,13 @@ def _clean_rule(item: object) -> dict | None:
 class Approver:
     def __init__(self, ask: Ask, rules: Rules | None = None,
                  permissions: Permissions | None = None,
-                 grave: Callable[[str, dict], str | None] | None = None) -> None:
+                 grave: Callable[[str, dict], str | None] | None = None,
+                 scope: Callable[[str, dict, str], project_access.Verdict] | None = None) -> None:
         self._ask = ask
         self._rules = rules
         self._permissions = permissions
         self._grave = grave             # el freno: el motivo si el comando no tiene vuelta atrás
+        self._scope = scope             # lo que cambia si la petición es en un proyecto del dueño
         self._asking = threading.Lock()     # una pregunta en pantalla cada vez
         self._lock = threading.Lock()
         self._continuations: dict[tuple[str, str], float] = {}
@@ -449,8 +454,11 @@ class Approver:
         if name == "device.guide":      # la guía del dispositivo: texto fijo, sin datos del usuario
             return Decision.AUTO
         mode = self._permissions.mode(name) if self._permissions is not None else modes.default_mode(name)
+        general = mode
+        verdict = self._scope(name, params, mode) if self._scope is not None else project_access.Verdict(mode)
+        mode = verdict.mode
         if mode == modes.DENY:
-            return Decision.OFF
+            return Decision.PROJECT_OFF if verdict.project else Decision.OFF
         # Un comando que nombra la carpeta de la app se pregunta siempre, y en el PC (``own_files``).
         guarded = own_files.names(name, params)
         # Y lo que no tiene vuelta atrás, también, si el dueño no apagó el freno (``brake``).
@@ -473,6 +481,10 @@ class Approver:
         sees = self._permissions.mode("screen.capture") if self._permissions is not None else modes.ASK
         if name == "screen.input" and sees != modes.DENY:
             shown["hints"] = (*shown["hints"], _INPUT_READ_HINT)
+        if verdict.outside:
+            shown["hints"] = (_OUTSIDE_HINT, *shown["hints"])
+        elif verdict.project and mode == modes.ASK and general == modes.ALLOW:
+            shown["hints"] = (_ASK_HERE_HINT, *shown["hints"])
         if grave is not None:
             shown["hints"] = (_GRAVE_HINTS.get(grave, _GRAVE_HINTS[brake.DELETE]), *shown["hints"])
         if guarded:
@@ -485,7 +497,7 @@ class Approver:
                 decision = Decision.ALLOW
             else:
                 self._rules.add(rule)
-        elif decision in (Decision.RULE, Decision.AUTO, Decision.OFF):   # solo las decide este módulo
+        elif decision in (Decision.RULE, Decision.AUTO, Decision.OFF, Decision.PROJECT_OFF):   # solo las decide este módulo
             decision = Decision.DENY
         if key is not None:
             with self._lock:
@@ -532,6 +544,17 @@ ACTIVITY_ARCHIVES = 3
 ACTIVITY_DAYS = 30
 
 
+def _texts(value: object, depth: int = 4) -> list[str]:
+    """Todos los textos de una petición, también los de dentro de sus listas."""
+    if isinstance(value, str):
+        return [value]
+    if depth and isinstance(value, dict):
+        return [text for inner in value.values() for text in _texts(inner, depth - 1)]
+    if depth and isinstance(value, (list, tuple)):
+        return [text for inner in value for text in _texts(inner, depth - 1)]
+    return []
+
+
 class ActivityLog:
     """Una línea JSON por comando: qué pidió Muse, qué se decidió y cómo acabó."""
 
@@ -569,7 +592,8 @@ class ActivityLog:
                     except ValueError:
                         entry = None
                     if isinstance(entry, dict):
-                        clean = {key: redact.hide(entry[key]) for key in ("summary", "error")
+                        values = redact.secrets_in(entry.get("summary"), entry.get("error"))
+                        clean = {key: redact.hide(entry[key], values) for key in ("summary", "error")
                                  if isinstance(entry.get(key), str)}
                         if any(clean[key] != entry[key] for key in clean):
                             entry.update(clean)
@@ -594,10 +618,15 @@ class ActivityLog:
 
     def record(self, name: str, params: dict, decision: Decision,
                result: dict, duration_ms: int) -> None:
+        # Los secretos se buscan en la petición entera, antes de recortar nada para la línea.
+        failure = str(result.get("error", "")) if not result.get("ok") else ""
+        values = redact.secrets_in(*_texts(params), failure)
+        shown = {key: redact.hide(value, values) if key == "command" and isinstance(value, str) else value
+                 for key, value in params.items()}
         entry = {
             "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "command": name,
-            "summary": redact.hide(summary(name, params)),      # sin lo que parezca una contraseña o una clave
+            "summary": redact.hide(summary(name, shown), values),      # sin lo que parezca una contraseña o una clave
             "decision": decision.value,
             "ok": bool(result.get("ok")),
             "duration_ms": duration_ms,
@@ -606,7 +635,7 @@ class ActivityLog:
         if isinstance(payload, dict) and isinstance(payload.get("backup"), str):
             entry["backup"] = payload["backup"]
         if not entry["ok"]:
-            entry["error"] = redact.hide(str(result.get("error", ""))[:300])
+            entry["error"] = redact.hide(failure, values)[:300]
         try:
             with self._lock:
                 self.path.parent.mkdir(parents=True, exist_ok=True)

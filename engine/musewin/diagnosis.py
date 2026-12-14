@@ -33,6 +33,8 @@ from typing import Callable
 
 from musegadget import config, network, tls
 
+from musewin import secret_store
+
 log = logging.getLogger(__name__)
 
 OK, WARN, FAIL, INFO = "ok", "warn", "fail", "info"
@@ -204,6 +206,9 @@ def checks(facts: dict) -> list[dict]:
     token = facts.get("token")
     found.append(_check("token", OK, "saved") if token is None
                  else _check("token", FAIL, "not_a_token" if token == "not_a_token" else "missing"))
+    credentials = facts.get("credentials")
+    if credentials in ("plain", "waiting", "encrypted"):
+        found.append(_check("credentials", OK if credentials == "encrypted" else WARN, credentials))
     paired = bool(facts.get("paired"))
     if not paired:
         found.append(_check("paired", FAIL, "not_paired"))
@@ -328,7 +333,8 @@ class Diagnosis:
                 log.info("diagnosis: the pairing assistant could not be asked")
         modes = self.modes()
         return {
-            "token": self.token_problem(), "paired": saved is not None, "pairing_problem": problem is not None,
+            "token": self.token_problem(), "credentials": secret_store.state(config),
+            "paired": saved is not None, "pairing_problem": problem is not None,
             "network": self.look(), "journal": self.journal.snapshot(), "paused": bool(self.paused()),
             "modes": {name: modes.get(name, "ask") for name in ACTING},
             "data_writable": data_writable(self.data_dir), "pairing": pairing,

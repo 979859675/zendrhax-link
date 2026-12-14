@@ -28,7 +28,7 @@ herramientas de tu PC.
   deshaces tú con un clic.
 - Ver la pantalla, como foto o como texto, y usar el ratón y el teclado.
 - Saber cuáles son tus carpetas de trabajo (Proyectos), para que no tengas
-  que pegar rutas en el chat.
+  que pegar rutas en el chat, con permisos distintos en cada una si quieres.
 - Enterarse de lo que pasa en el PC: un trabajo que terminó, un
   recordatorio, un disco lleno, un programa que falla, una descarga acabada.
 - Mantener el PC despierto mientras trabaja y mirar si estás en el PC antes
@@ -84,6 +84,10 @@ es cuánto puede hacer sin que lo veas antes.
   formatear un disco, tocar el arranque, borrar claves del registro,
   desinstalar, borrar una cuenta, vaciar la Papelera o descartar trabajo en
   git. Puedes apagarlo.
+- **Cada proyecto puede tener sus permisos:** trabajar sin preguntar en uno,
+  solo leer en otro, no entrar en un tercero.
+- **Un borde verde rodea la pantalla** mientras Muse la mira o usa el ratón y
+  el teclado.
 - **Lo que la app no promete.** Ese freno lee el texto del comando: para
   errores, no un script que esconda lo que hace. La app protege sus propios
   ajustes y te avisa si cambian por fuera, pero no es una caja fuerte frente a
@@ -129,9 +133,11 @@ app lo hace a través de un Linux pequeño propio:
 - Le presta tu adaptador Bluetooth a ese Linux unos minutos y lo devuelve al
   terminar, al fallar o al cancelar. Mientras tanto Windows se queda sin
   Bluetooth.
-- Al acabar deja de compartir el adaptador, y Windows pide administrador otra
-  vez. Si vinculaste con la 0.1.47 o anterior sigue compartido en tu red
-  local: la app te avisa y tiene el botón para dejar de compartirlo.
+- Comparte el adaptador solo cuando aceptas vincular, y deja de compartirlo
+  al acabar el intento, salga bien o mal. Windows pide administrador las dos
+  veces. Si dices que no, o cierras la app a medias, sigue compartido en tu
+  red local: la app te avisa y tiene el botón para dejar de compartirlo. Lo
+  mismo si vinculaste con la 0.1.47 o anterior.
 - En algunos PC el adaptador no vuelve hasta apagar el PC del todo. La app
   te lo dice si pasa.
 - Se ha hecho de principio a fin en dos PC. Con otros adaptadores está sin
@@ -171,8 +177,9 @@ inventados. Hay más en [`media/`](media).
   [términos](https://muse.ai/terms) y su [privacidad](https://muse.ai/privacy).
 - El token, la vinculación, los permisos, el historial de Actividad y los
   registros se quedan en tu PC. El token y las claves de la vinculación van
-  cifrados para tu cuenta de Windows, y el historial oculta lo que parece una
-  contraseña o una clave. Ninguna de las dos cosas protege de un programa que
+  cifrados para tu cuenta de Windows; si Windows no puede cifrarlos, no se
+  escriben en el disco. El historial oculta lo que parece una contraseña o una
+  clave, también si el mismo valor vuelve a salir en un error. Ninguna de las dos cosas protege de un programa que
   ya corra con tu cuenta.
 - Una vez al día la app pregunta a GitHub si hay una versión nueva. Se apaga
   en Configuración.

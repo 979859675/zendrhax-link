@@ -10,9 +10,15 @@ otro sistema o use otra cuenta de este PC no puede leerlos. Un programa que
 corra con la cuenta del dueño sí puede pedirle a Windows que los descifre.
 
 Lo que hubiera en claro (de versiones anteriores, o recién traído del Linux de
-vinculación) se sigue leyendo, y ``seal`` lo cifra. Si Windows no puede cifrar,
-se guarda en claro y se anota: perder las claves desvincularía el PC. Si no
-puede descifrar (otra cuenta, otro PC), cuenta como que no están.
+vinculación) se sigue leyendo, y ``seal`` lo cifra. Si no puede descifrar (otra
+cuenta, otro PC), cuenta como que no están.
+
+Si Windows no puede cifrar, **nada nuevo se escribe en claro**: el token no se
+guarda y se dice; no se empieza a vincular; y unas claves renovadas se quedan en
+la memoria, que es donde el servicio las usa, y se reintenta cada vez que las
+lee. Si el motor se cierra antes de poder guardarlas, puede hacer falta vincular
+otra vez. Lo único que puede seguir en claro es lo que ya lo estaba de antes:
+borrarlo desvincularía el PC, así que se avisa en Diagnóstico (``state``).
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ import ctypes
 import json
 import logging
 import os
+import threading
 from ctypes import wintypes
 from pathlib import Path
 
@@ -31,6 +38,13 @@ PREFIX = "dpapi:"
 FIELD = "dpapi"
 _ENTROPY = b"Zendrhax Link"     # no es un secreto: solo separa lo de esta app de lo de otras
 _NO_UI = 0x1
+
+# Cómo están guardadas (``state``).
+NONE, ENCRYPTED, PLAIN, WAITING = "none", "encrypted", "plain", "waiting"
+
+# Claves renovadas que Windows no dejó cifrar, por archivo: (lo que son, cómo estaba el archivo entonces).
+_waiting: dict[str, tuple[dict, tuple]] = {}
+_lock = threading.RLock()
 
 
 class _Blob(ctypes.Structure):
@@ -71,13 +85,48 @@ def unprotect(sealed: str) -> str:
         raise OSError("not something this app sealed") from exc
 
 
-def token_text(token: str) -> str:
-    """Lo que se escribe en ``sdk_token``."""
+def works() -> bool:
+    """Si Windows puede cifrar y descifrar ahora mismo para esta cuenta."""
     try:
-        return PREFIX + protect(token) + "\n"
-    except OSError as exc:
-        log.warning("credentials: Windows could not encrypt the SDK token (%s); saved as it is", exc.errno)
-        return token + "\n"
+        return unprotect(protect("prueba")) == "prueba"
+    except OSError:
+        return False
+
+
+def token_text(token: str) -> str:
+    """Lo que se escribe en ``sdk_token``. ``OSError`` si no se puede cifrar: en claro no se escribe."""
+    return PREFIX + protect(token) + "\n"
+
+
+def _stamp(path: Path) -> tuple:
+    try:
+        found = path.stat()
+    except OSError:
+        return ()
+    return (found.st_mtime_ns, found.st_size)
+
+
+def state(config, directory: Path | None = None) -> str:
+    """``PLAIN`` si algo está guardado sin cifrar, ``WAITING`` si hay claves que solo están en la memoria."""
+    directory = directory or config.state_dir()
+    with _lock:
+        if str(directory / config.PAIRING_FILE) in _waiting:
+            return WAITING
+    found = []
+    for name in (config.SDK_TOKEN_FILE, config.PAIRING_FILE):
+        try:
+            text = (directory / name).read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if name == config.SDK_TOKEN_FILE:
+            found.append(text.startswith(PREFIX) or not text)
+            continue
+        try:
+            saved = json.loads(text)
+        except ValueError:
+            continue        # dañado: no hay claves que leer
+        found.append(not isinstance(saved, dict) or isinstance(saved.get(FIELD), str))
+    return NONE if not found else ENCRYPTED if all(found) else PLAIN
 
 
 def install(config) -> None:
@@ -101,7 +150,30 @@ def install(config) -> None:
             raise ValueError("the SDK token is not valid; copy it again from gadgets.muse.ai")
         return token
 
+    def waiting(directory: Path | None) -> dict | None:
+        """Las claves renovadas que siguen sin poder guardarse. Si el archivo cambió desde entonces, ya no valen."""
+        path = (directory or config.state_dir()) / config.PAIRING_FILE
+        with _lock:
+            held = _waiting.get(str(path))
+            if held is None:
+                return None
+            data, stamp = held
+            if _stamp(path) != stamp:       # se vinculó otra vez o se desvinculó
+                del _waiting[str(path)]
+                return None
+            try:
+                plain_save(config.PAIRING_FILE, {FIELD: protect(json.dumps(data))}, directory)
+            except OSError:
+                return dict(data)
+            del _waiting[str(path)]
+            log.info("credentials: the renewed pairing is now saved, encrypted")
+            return dict(data)
+
     def load_json(name: str, directory: Path | None = None) -> dict | None:
+        if name == config.PAIRING_FILE:
+            held = waiting(directory)
+            if held is not None:
+                return held
         saved = plain_load(name, directory)
         if name != config.PAIRING_FILE or not isinstance(saved, dict) or not isinstance(saved.get(FIELD), str):
             return saved
@@ -113,12 +185,20 @@ def install(config) -> None:
         return opened if isinstance(opened, dict) else None
 
     def save_json(name: str, data: dict, directory: Path | None = None) -> None:
-        if name == config.PAIRING_FILE:
+        if name != config.PAIRING_FILE:
+            plain_save(name, data, directory)
+            return
+        path = (directory or config.state_dir()) / name
+        with _lock:
             try:
-                data = {FIELD: protect(json.dumps(data))}
+                sealed = {FIELD: protect(json.dumps(data))}
             except OSError as exc:
-                log.warning("credentials: Windows could not encrypt the pairing (%s); saved as it is", exc.errno)
-        plain_save(name, data, directory)
+                log.warning("credentials: Windows could not encrypt the pairing (%s); kept in memory, not saved",
+                            exc.errno)
+                _waiting[str(path)] = (dict(data), _stamp(path))
+                return
+            plain_save(name, sealed, directory)
+            _waiting.pop(str(path), None)
 
     config.sdk_token, config.load_json, config.save_json = sdk_token, load_json, save_json
 

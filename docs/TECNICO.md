@@ -464,11 +464,65 @@ cada una con un nombre y una nota corta.
   dueño puede leerlo y corregirlo.
 - **La lista es del dueño:** Muse solo la lee. Quitar un proyecto lo saca de
   la lista y no toca la carpeta.
-- **No encierra a Muse** ni cambia ningún permiso: solo dice dónde están las
-  cosas. Se guarda en `%LOCALAPPDATA%\MuseWindows\projects.json` (hasta 40).
+- **No encierra a Muse:** dice dónde están las cosas. Se guarda en
+  `%LOCALAPPDATA%\MuseWindows\projects.json` (hasta 40).
 
 Probado en la app con datos aparte: añadir con el selector de carpetas de
 Windows, cambiar, cancelar, quitar, carpeta repetida y carpeta que ya no está.
+
+#### Permisos por proyecto (`project_access.py`)
+
+Al añadir o cambiar un proyecto, el dueño elige qué puede hacer Muse en esa
+carpeta. Sin elegir nada, valen los permisos de siempre.
+
+| Nivel | Leer | Cambiar archivos | Comandos |
+|---|---|---|---|
+| Como en el resto del PC | general | general | general |
+| Preguntarme todo | pregunta | pregunta | pregunta |
+| Leer y cambiar archivos sin preguntar | sí | sí | pregunta |
+| Trabajar sin preguntar | sí | sí | sí |
+| Solo leer | sí | no | no |
+| No entrar | no | no | no |
+
+- **Para cerrar, vale cualquier pista.** Un archivo cuenta como del proyecto se
+  escriba como se escriba su ruta; un comando, si se ejecuta ahí, nombra la
+  carpeta o llega a ella con una ruta relativa. Una búsqueda hecha desde más
+  arriba no entra en los proyectos cerrados, y si dentro hay uno de
+  «preguntarme todo», se pregunta.
+- **Para abrir, hay que estar dentro de verdad.** La ruta se resuelve con sus
+  enlaces. Un comando solo se ejecuta sin preguntar si su `cwd` está en la
+  carpeta y en su texto no se ve nada de fuera: otra ruta, `..`, `~`, una
+  variable, otro intérprete, `muse-session`, o un programa que actúa sobre el PC
+  entero (`reg`, `winget`, `shutdown`...). En la duda vale el permiso general, y
+  la ventana dice por qué se pregunta.
+- **Proyecto dentro de otro:** manda el más interior que tenga un nivel puesto.
+- **Lo que no cambia:** `system.admin` nunca se abre, y siguen el freno, la pausa
+  y la protección de los archivos de la app.
+- **Carpetas demasiado amplias** (un disco, la carpeta del usuario, Windows,
+  Archivos de programa) no se pueden abrir sin preguntar; cerrarlas, sí.
+- `projects.json` lleva sello, como los permisos: si cambia por fuera se repone y
+  se avisa; si cambió con la app cerrada, los niveles que abren algo se pierden y
+  los que cierran se quedan.
+
+**Límites.** En los comandos de archivos la ruta se comprueba de verdad. De un
+comando solo se lee el texto: un script del proyecto puede tocar cosas de fuera,
+y con los comandos en «sin preguntar» en todo el PC, uno que esconda la ruta
+puede llegar a un proyecto cerrado.
+
+### El borde mientras Muse usa la pantalla (`screen_use.py`, `ScreenBorder.cs`)
+
+Mientras Muse ve la pantalla, lee una ventana o usa el ratón y el teclado, la app
+rodea todas las pantallas con un borde verde, el color de la marca (Codex usa
+azul y Claude, naranja). El motor avisa del primer comando que empieza y del
+último que acaba; la app lo deja 6 segundos más para que no parpadee entre un
+paso y otro, y lo quita al momento al pausar o si el motor se cierra.
+
+- Son cuatro tiras por pantalla: el centro queda libre, se hace clic a través de
+  ellas, no cogen el foco y no salen en la lista de ventanas.
+- No salen en las capturas ni en las grabaciones (`WDA_EXCLUDEFROMCAPTURE`), así
+  que tampoco en las fotos que recibe Muse.
+- Solo lo encienden los comandos de pantalla. Un script que haga fotos o mueva el
+  ratón desde `system.run` no.
 
 ### La salida larga de un comando (`long_output.py`)
 
@@ -718,6 +772,7 @@ qué falla y cómo se arregla, y ofrece el botón que lo arregla.
 |---|---|---|
 | Motor de la app | la app | en marcha, arrancando, detenido, no responde, no está |
 | Token de Muse | el motor | guardado, falta, no tiene formato de token |
+| Cifrado de las claves | el motor | cifradas; guardadas sin cifrar; solo en la memoria porque Windows no pudo cifrarlas |
 | Vinculación | el motor | vinculado, sin vincular, vinculación dañada |
 | Internet y servidor de Muse | el motor | se llega; sin Internet; falla el DNS; algo corta la conexión; falla la conexión segura; reloj desajustado |
 | Conexión con Muse | el motor | conectado; conectando; reintentando; credenciales rechazadas; dispositivo quitado; no le deja ahora |
@@ -1125,7 +1180,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
   pidió Muse y qué pasó, sin nombres técnicos; con buscador y filtros por fecha, tipo de acción y resultado sobre las últimas 2000 acciones; en páginas de 50, y lo que llega mientras miras una página antigua espera a que vuelvas a la primera), **Permisos** (un interruptor
   por tipo de acción y otro para "preguntarme antes"; quitar la pregunta pide
   confirmación; "Actuar como administrador" y "Usar el ratón y el teclado" vienen apagados; también las terminales que Muse
-  tiene abiertas y lo aceptado para siempre), **Proyectos** (las carpetas donde trabajas, para que Muse sepa dónde está cada cosa), **Vigilancia** (de qué se entera Muse sin que se lo digan: los
+  tiene abiertas y lo aceptado para siempre), **Proyectos** (las carpetas donde trabajas, para que Muse sepa dónde está cada cosa, y qué puede hacer en cada una), **Vigilancia** (de qué se entera Muse sin que se lo digan: los
   avisos del PC, lo que vigila por su cuenta y lo que Muse le tiene encargado) y **Configuración** (iniciar con Windows, seguir en segundo
   plano, avisos de mensajes, idioma, volver a conectar, token y vinculación, desvincular, cerrar Muse).
 - **Primeros pasos**: aparece sola en un PC sin configurar. Paso 1, guardar el
@@ -1155,6 +1210,7 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `Toasts.cs` | Notificaciones de Windows |
 | `ApprovalWindow.xaml` | La pregunta al usuario |
 | `TrayIcon.cs`, `Win32.cs` | Icono de bandeja con la API de Windows |
+| `ScreenBorder.cs` | El borde de color mientras Muse usa la pantalla |
 | `tools/make_icon.py` | Genera `Assets/zendrhax-link.ico`, el icono propio de la app (una Z con dos eslabones, en los colores de Zendrhax) |
 
 **Textos nuevos.** Se escriben en español, en el `.xaml` o con `Loc.T("…")`, y
@@ -1348,11 +1404,14 @@ el usuario pulsa el botón:
 - **Deja de compartirse.** `usbipd bind` no caduca: el servicio de usbipd
   ofrece el adaptador a la red local (puerto 3240, que su instalador abre en
   el cortafuegos) también tras reiniciar. Hasta la 0.1.47 la app no lo retiraba.
-  Ahora, si lo compartió ella (`bluetooth-shared.json`), lo retira al acabar de
-  vincular; Windows pide administrador otra vez. Si el dueño dice que no, o si
-  ya estaba compartido de antes, la vinculación vale igual y la app lo avisa en
-  Primeros pasos y en Diagnóstico, con un botón, y con un aviso de Windows al
-  arrancar. Si la vinculación falla no se retira, para poder reintentar.
+  Ahora preparar el PC no comparte nada: se comparte cuando el dueño acepta
+  vincular y, si lo compartió la app (`bluetooth-shared.json`), se retira al
+  acabar el intento: vinculado, fallido o cancelado. Windows pide administrador
+  las dos veces, también en cada reintento. Sigue compartido si el dueño dice
+  que no a ese aviso, si el adaptador no vuelve a Windows, si la app se cierra
+  a medias (no es momento de pedir permisos) o si ya lo estaba de antes. En
+  todos esos casos, con el PC vinculado o no, la app lo avisa en Primeros pasos
+  y en Diagnóstico, con un botón, y con un aviso de Windows al arrancar.
 - **Sin restos.** La copia de la identidad que la vinculación deja en el Linux
   se borra al terminar. El token no se escribe allí: está cifrado para Windows
   y la app se lo pasa a ese único programa por el entorno (`WSLENV`), no en la
@@ -1480,13 +1539,22 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   otra cuenta del PC no puede leerlos. Un programa que corra con tu cuenta sí
   puede pedirle a Windows que los descifre, y Muse ejecuta comandos con ella.
   Lo que una versión anterior dejara en claro se cifra al arrancar. Si Windows
+  no puede cifrar, nada nuevo se escribe en claro: el token no se guarda y la
+  app lo dice, no se empieza a vincular, y las claves que el servicio renueva
+  cada pocas horas se quedan en la memoria y se reintenta guardarlas; si el
+  motor se cierra antes, puede hacer falta vincular otra vez. Lo que ya
+  estuviera en claro se conserva, porque borrarlo desvincularía el PC, y
+  Diagnóstico lo avisa. Si Windows
   ya no puede descifrarlos (otro PC, o una contraseña restablecida por un
   administrador), hay que pegar el token y vincular otra vez. Una versión
   anterior a esta no los sabe leer.
 - El historial oculta con `•••` lo que parece una contraseña o una clave
   (`redact.py`): claves con prefijo conocido, `Bearer`, `nombre = valor` con un
-  nombre que suena a secreto, contraseñas dentro de una dirección. Es un filtro
-  de texto: un secreto con otra forma se guarda tal cual. No se aplica a lo que
+  nombre que suena a secreto, contraseñas dentro de una dirección. Los valores
+  que reconoce en la petición o en el error los tapa en toda la línea, también
+  donde salgan sueltos. Es un filtro de texto: un secreto con otra forma, de
+  menos de cuatro letras o transformado (en base64, por ejemplo) se guarda tal
+  cual. No se aplica a lo que
   Muse recibe, ni a las reglas de «no volver a preguntarme», que guardan el
   comando entero porque tienen que reconocerlo. Lo ya guardado se repasa al
   arrancar.
