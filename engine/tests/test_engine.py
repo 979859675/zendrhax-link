@@ -29,7 +29,9 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-STATE = tempfile.mkdtemp(prefix="musewin-test-")
+# Como en un PC de verdad: la carpeta de datos de la app es una carpeta propia y el estado va dentro.
+STATE = os.path.join(tempfile.mkdtemp(prefix="musewin-test-"), "state")
+os.makedirs(STATE)
 os.environ["MUSEGADGET_STATE_DIR"] = STATE
 os.environ.pop("MUSEGADGET_SDK_TOKEN", None)
 ENGINE = Path(__file__).resolve().parents[1]
@@ -47,6 +49,7 @@ from musewin import (desktop_input, elevated, first_setup, screen, screen_text, 
                      senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin import app_update, awake, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
+from musewin import brake, own_files  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -208,7 +211,7 @@ class PermissionsTest(unittest.TestCase):
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny", "pause.terminals": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
@@ -242,10 +245,11 @@ class PermissionsTest(unittest.TestCase):
         for command, mode in (("system.run", "todo"), ("device.health", "ask"), ("otro", "allow"), (None, None)):
             self.assertFalse(permissions.set(command, mode))
         self.assertFalse(self.path.exists())
-        self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
-        self.assertEqual(Permissions(self.path).as_dict(), {
+        old = self.path.with_name("de-una-version-anterior.json")     # sin sello: se lee tal cual
+        old.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
+        self.assertEqual(Permissions(old).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny", "pause.terminals": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
@@ -884,10 +888,37 @@ class InputTest(unittest.TestCase):
         self.assertNotIn(("left", True), self.desktop.did)
 
     def test_muse_cannot_touch_the_app_that_asks_for_permission(self) -> None:
-        self.desktop.under = self.desktop.front = WindowInfo(3, 30, "Muse pide permiso", "musewindows.exe")
-        self.assertIn("own window", self.run_steps({"do": "click", "x": 1, "y": 1})["error"])
-        self.assertIn("own window", self.run_steps({"do": "key", "keys": "enter"})["error"])
-        self.assertIn("own window", self.run_steps({"do": "type", "text": "x"})["error"])
+        for name in ("zendrhaxlink.exe", "musewindows.exe"):
+            self.desktop.under = self.desktop.front = WindowInfo(3, 30, "Muse pide permiso", name)
+            self.assertIn("own window", self.run_steps({"do": "click", "x": 1, "y": 1})["error"], name)
+            self.assertIn("own window", self.run_steps({"do": "key", "keys": "enter"})["error"], name)
+            self.assertIn("own window", self.run_steps({"do": "type", "text": "x"})["error"], name)
+        self.assertEqual(self.desktop.did, [])
+
+    def test_the_app_is_known_by_its_process_whatever_its_file_is_called(self) -> None:
+        renamed = WindowInfo(3, 30, "Muse pide permiso", "otro-nombre.exe")
+        self.assertFalse(desktop_input.own(renamed))
+        with mock.patch.dict(os.environ, {desktop_input.APP_PID_VAR: "30"}):
+            self.assertTrue(desktop_input.own(renamed))
+            self.assertFalse(desktop_input.own(WindowInfo(4, 31, "Notas", "notepad.exe")))
+            self.desktop.under = self.desktop.front = renamed
+            self.assertIn("own window", self.run_steps({"do": "click", "x": 1, "y": 1})["error"])
+        for junk in ("", "0", "no es un número"):
+            with mock.patch.dict(os.environ, {desktop_input.APP_PID_VAR: junk}):
+                self.assertFalse(desktop_input.own(WindowInfo(5, 0, "Sin proceso", "")))
+                self.assertFalse(desktop_input.own(renamed))
+
+    def test_the_guard_knows_the_name_the_app_is_built_with(self) -> None:
+        # El cambio de nombre de la app dejó este guardia mirando el nombre viejo sin que nada fallara.
+        root = Path(__file__).resolve().parents[2]
+        project = (root / "app" / "ZendrhaxLink.csproj").read_text(encoding="utf-8-sig")
+        built = re.search(r"<AssemblyName>([^<]+)</AssemblyName>", project).group(1)
+        setup = (root / "installer" / "ZendrhaxLink.iss").read_text(encoding="utf-8-sig")
+        shipped = re.search(r'#define AppExe "([^"]+)"', setup).group(1)
+        before = re.search(r'#define OldExe "([^"]+)"', setup).group(1)
+        self.assertEqual(f"{built}.exe", shipped)
+        for name in (shipped, before):
+            self.assertIn(name.lower(), desktop_input.OWN_APPS)
         self.desktop.front = WindowInfo(4, 40, "Seguridad", "credentialuibroker.exe")
         self.assertIn("security prompt", self.run_steps({"do": "type", "text": "x"})["error"])
         self.desktop.under = WindowInfo(5, 50, "Administrador", "taskmgr.exe", elevated=True)
@@ -1031,7 +1062,7 @@ class ReadTest(unittest.TestCase):
 
     def test_bringing_a_window_up_keeps_the_same_barriers_as_screen_input(self) -> None:
         self.desktop.minimized = lambda handle: True
-        self.desktop.info = lambda handle: WindowInfo(7, 70, "Zendrhax Link", desktop_input.OWN_APP)
+        self.desktop.info = lambda handle: WindowInfo(7, 70, "Zendrhax Link", "zendrhaxlink.exe")
         self.executor._read_window = lambda window: self.reading(window)
         self.executor.may_control = lambda: True
         refused = self.executor.run("screen.read", {"window": "notas"})
@@ -1064,8 +1095,17 @@ class ReadTest(unittest.TestCase):
         self.assertTrue(done["ok"], done)
         self.assertEqual((asked, self.desktop.did, len(sent)), (["notas", "notas"], [("activate", 7)], 1))
 
+    def test_muse_cannot_read_the_app_by_naming_its_window(self) -> None:
+        mine = WindowInfo(handle=5, pid=1, title="Zendrhax Link", process="zendrhaxlink.exe")
+        self.desktop.find = lambda title: 5
+        self.desktop.info = lambda handle: mine
+        with self.assertRaises(screen_text.ReadError) as refused:
+            self.reading("zendrhax")
+        self.assertIn("own window", str(refused.exception))
+        self.assertEqual(self.asked, [])        # ni siquiera se le pregunta a la ventana qué tiene
+
     def test_the_window_in_front_is_never_the_muse_app(self) -> None:
-        mine = WindowInfo(handle=5, pid=1, title="Muse", process="musewindows.exe")
+        mine = WindowInfo(handle=5, pid=1, title="Muse", process="zendrhaxlink.exe")
         other = WindowInfo(handle=7, pid=2, title="notas.txt - Notepad", process="notepad.exe")
         self.desktop.foreground = lambda: mine
         self.desktop.open_windows = lambda: [5, 6, 7]
@@ -4732,6 +4772,439 @@ class PauseTest(unittest.TestCase):
         self.chosen.set("pause.terminals", "allow")
         text = self.service.run_command("device.help", {})["payload"]["text"]
         self.assertIn("The owner chose to close your muse-session terminals when pausing", text)
+
+
+class OwnFilesTest(unittest.TestCase):
+    """Lo que es de la propia app (permisos, reglas, pausa, claves) solo lo cambia el dueño, desde la app."""
+
+    def setUp(self) -> None:
+        self.data = own_files.data_folder()
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-own-"))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.chosen = Permissions(self.folder / "permissions.json")
+        for command in ("system.run", "file.read", "file.write", "screen.input"):
+            self.chosen.set(command, "allow")           # el perfil más abierto: aun así, lo de la app no se toca
+        self.asker = Asker(Decision.ALLOW)
+        self.executor = RecordingExecutor()
+        self.service = WindowsService(
+            identity=IDENTITY, executor=self.executor, display_name="PC",
+            approver=Approver(self.asker, permissions=self.chosen),
+            activity=ActivityLog(self.folder / "activity.jsonl"))
+
+    def decisions(self) -> list[tuple[str, str]]:
+        lines = (self.folder / "activity.jsonl").read_text(encoding="utf-8").splitlines()
+        return [(entry["command"], entry["decision"]) for entry in map(json.loads, lines)]
+
+    def test_the_data_folder_is_the_apps_own_and_not_a_shared_one(self) -> None:
+        self.assertEqual(self.data, config.state_dir().parent)
+        self.assertNotEqual(self.data, Path(tempfile.gettempdir()))
+
+    def test_file_commands_never_touch_the_apps_folder_whatever_the_permissions(self) -> None:
+        secret = self.data / "permissions.json"
+        secret.write_text('{"system.admin": "ask"}', encoding="utf-8")
+        self.addCleanup(secret.unlink, True)
+        inside = str(secret)
+        tries = [("file.write", {"path": inside, "content_base64": "e30=", "final": True}),
+                 ("file.edit", {"path": inside, "old_text": "ask", "new_text": "allow"}),
+                 ("file.edit", {"path": inside}),
+                 ("file.create", {"path": str(self.data / "nuevo.json"), "text": "{}"}),
+                 ("file.read", {"path": inside}), ("file.text", {"path": str(config.state_dir() / "sdk_token")}),
+                 ("file.glob", {"pattern": "*", "path": str(self.data)}),
+                 ("file.grep", {"pattern": "ask", "path": str(self.data)}),
+                 ("file.glob", {"pattern": str(self.data).replace("\\", "/") + "/**/*.json"})]
+        for command, params in tries:
+            result = self.service.run_command(command, params)
+            self.assertFalse(result["ok"], command)
+            self.assertIn("own folder", result["error"], command)
+        self.assertEqual(self.executor.ran, [])                 # nada llegó a ejecutarse
+        self.assertEqual(self.asker.requests, [])               # ni se le preguntó al dueño
+        self.assertEqual({decision for _, decision in self.decisions()}, {"protected"})
+        self.assertEqual(secret.read_text(encoding="utf-8"), '{"system.admin": "ask"}')
+
+    def test_the_folder_is_the_same_however_the_path_is_written(self) -> None:
+        inside = self.data / "permissions.json"
+        for spelling in (str(inside).upper(), str(inside).replace("\\", "/"), "\\\\?\\" + str(inside),
+                         str(self.data / "state" / ".." / "permissions.json"), str(inside) + "::$DATA",
+                         str(self.data) + "\\", str(self.data),
+                         "\\\\localhost\\" + str(inside)[0] + "$" + str(inside)[2:]):
+            self.assertTrue(own_files.within(spelling, self.data), spelling)
+        for outside in (str(self.folder / "nota.txt"), str(self.data) + "-otra\\x.txt", str(self.data.parent), "", None):
+            self.assertFalse(own_files.within(outside, self.data), outside)
+        link = self.folder / "atajo"
+        try:
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(self.data)], check=True,
+                           capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("this PC cannot make a folder link")
+        self.addCleanup(lambda: os.path.lexists(link) and os.rmdir(link))
+        self.assertTrue(own_files.within(str(link / "permissions.json"), self.data))
+        result = self.service.run_command("file.create", {"path": str(link / "colado.json"), "text": "{}"})
+        self.assertIn("own folder", result["error"])
+        self.assertFalse((self.data / "colado.json").exists())
+
+    def test_everything_else_works_as_before(self) -> None:
+        target = self.folder / "nota.txt"
+        result = self.service.run_command("file.create", {"path": str(target), "text": "hola"})
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(self.service.run_command("file.text", {"path": str(target)})["ok"])
+        self.assertTrue(self.service.run_command("file.glob", {"pattern": "*.txt", "path": str(self.folder)})["ok"])
+
+    def test_a_search_from_above_does_not_go_into_the_apps_folder(self) -> None:
+        marker = self.data / "aguja-own-files.json"
+        marker.write_text("aguja", encoding="utf-8")
+        self.addCleanup(marker.unlink, True)
+        found = self.service.run_command("file.glob", {"pattern": "**/aguja-own-files.json",
+                                                       "path": str(self.data.parent)})
+        self.assertTrue(found["ok"], found)
+        self.assertEqual(found["payload"]["count"], 0, found["payload"])
+
+    def test_the_saved_output_of_a_command_can_still_be_read(self) -> None:
+        outputs = long_output.Outputs(self.data / "output")
+        self.executor.outputs = outputs
+        self.assertIsNone(own_files.refusal("file.text", {"path": "x"}, None, lambda path: True))
+        held = self.data / "output" / "salida.txt"
+        self.assertEqual(own_files.refusal("file.text", {"path": str(held)}, None, lambda path: False),
+                         own_files.REFUSAL)
+        self.assertIsNone(own_files.refusal("file.text", {"path": str(held)}, None, lambda path: True))
+        self.assertEqual(own_files.refusal("file.write", {"path": str(held)}, None, lambda path: True),
+                         own_files.REFUSAL)                    # leer sí; escribir, nunca
+
+    def test_the_installed_program_cannot_be_changed(self) -> None:
+        program = self.folder / "Programs" / "LoQueSea"
+        (program / "engine" / "musewin").mkdir(parents=True)
+        (program / "ZendrhaxLink.exe").write_bytes(b"")
+        with mock.patch.object(own_files, "program_folder", lambda: program):
+            code = str(program / "engine" / "musewin" / "desktop_input.py")
+            for command in ("file.write", "file.edit", "file.create", "file.restore"):
+                self.assertEqual(own_files.refusal(command, {"path": code}), own_files.PROGRAM_REFUSAL)
+            self.assertIsNone(own_files.refusal("file.text", {"path": code}))        # leer el programa no da nada
+            self.assertTrue(own_files.names("system.run", {"command": f"Set-Content '{code}' ''"}))
+
+    def test_a_command_that_names_the_apps_folder_is_always_asked_at_the_pc(self) -> None:
+        folder = str(self.data)
+        named = [f"Set-Content '{folder}\\permissions.json' '{{}}'", f"notepad {folder.upper()}/permissions.json",
+                 f"Join-Path $env:LOCALAPPDATA '{self.data.name}'", "del $env:LOCALAPPDATA\\Programs\\ZendrhaxLink\\x"]
+        for command in named:
+            self.assertTrue(own_files.names("system.run", {"command": command}), command)
+        self.assertTrue(own_files.names("system.admin", {"command": "dir", "cwd": folder}))
+        for command in ("Get-Date", "dir $env:LOCALAPPDATA", "git status"):
+            self.assertFalse(own_files.names("system.run", {"command": command}), command)
+        self.assertFalse(own_files.names("file.text", {"path": folder}))
+
+        self.assertTrue(self.service.run_command("system.run", {"command": "Write-Output libre"})["ok"])
+        self.assertEqual(self.asker.requests, [])               # sin preguntar, como eligió el dueño
+        probe = f"Write-Output '{folder}'"
+        self.assertTrue(self.service.run_command("system.run", {"command": probe})["ok"])
+        asked = self.asker.requests[-1]
+        self.assertTrue(asked.local)                            # se responde en el PC, no en el chat
+        self.assertIsNone(asked.rule)                           # y no admite «permitir siempre»
+        self.assertIn("carpeta de la propia app", asked.hints[0])
+
+        rules = Rules(self.folder / "rules.json")
+        approver = Approver(Asker(Decision.ALLOW_ALWAYS), rules, Permissions(self.folder / "p2.json"))
+        self.assertTrue(approver.check("system.run", {"command": probe}).allowed)
+        self.assertEqual(rules.list(), [])
+
+    def test_a_local_question_never_goes_to_the_chat(self) -> None:
+        link = FakeAppLink()
+        chat = ChatApprovals(link, lambda: True, "homelink-abc123")
+        chat.recent = lambda: []
+        self.assertIs(chat.ask(Request("system.run", "t", "d", local=True)), Decision.TIMEOUT)   # la ventana, sin nadie
+        self.assertEqual(len(link.window), 1)
+        self.assertFalse(chat.waiting())
+
+    def test_permissions_changed_from_outside_are_put_back(self) -> None:
+        path = self.folder / "permissions.json"
+        self.assertFalse(self.chosen.verify())
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**saved, "system.admin": "allow", "chat.approve": "allow"}), encoding="utf-8")
+        self.assertTrue(self.chosen.verify())
+        self.assertEqual(self.chosen.mode("system.admin"), "deny")              # en memoria nunca cambió
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)   # y el archivo vuelve a ser el suyo
+        self.assertFalse(self.chosen.verify())
+        path.unlink()
+        self.assertTrue(self.chosen.verify())
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)
+        self.chosen.set("file.read", "ask")                                     # un cambio del dueño no es un cambio de fuera
+        self.assertFalse(self.chosen.verify())
+
+    def test_permissions_changed_while_the_app_was_closed_go_back_to_the_defaults(self) -> None:
+        path = self.folder / "permissions.json"
+        again = Permissions(path)
+        self.assertFalse(again.tampered)                       # tal como la app lo dejó
+        self.assertEqual(again.mode("system.run"), "allow")
+        path.write_text(json.dumps({"system.admin": "allow"}), encoding="utf-8")
+        broken = Permissions(path)
+        self.assertTrue(broken.tampered)
+        self.assertEqual(broken.as_dict(), permissions_defaults())
+        self.assertFalse(Permissions(path).tampered)           # ya está repuesto y sellado
+        old = self.folder / "antiguo.json"                     # de una versión sin sello: se acepta y se sella
+        old.write_text(json.dumps({"system.run": "allow"}), encoding="utf-8")
+        adopted = Permissions(old)
+        self.assertFalse(adopted.tampered)
+        self.assertEqual(adopted.mode("system.run"), "allow")
+        old.write_text(json.dumps({"system.admin": "allow"}), encoding="utf-8")
+        self.assertTrue(Permissions(old).tampered)
+
+    def test_rules_and_pause_changed_from_outside_are_put_back(self) -> None:
+        from musewin import pause
+        rules = Rules(self.folder / "rules.json")
+        rule = {"command": "system.run", "text": "Get-Date", "cwd": ""}
+        rules.add(rule)
+        self.assertFalse(rules.verify())
+        planted = {"command": "system.run", "text": "format c:", "cwd": ""}
+        (self.folder / "rules.json").write_text(json.dumps([rule, planted]), encoding="utf-8")
+        self.assertTrue(rules.verify())
+        self.assertFalse(rules.allows(planted))
+        self.assertEqual(json.loads((self.folder / "rules.json").read_text(encoding="utf-8")), [rule])
+        (self.folder / "rules.json").write_text(json.dumps([rule, planted]), encoding="utf-8")
+        closed = Rules(self.folder / "rules.json")
+        self.assertTrue(closed.tampered)
+        self.assertEqual(closed.list(), [])                    # una regla que la app no guardó no da permiso
+
+        brake = pause.Pause(self.folder / "paused.json")
+        brake.set(True)
+        self.assertFalse(brake.verify())
+        (self.folder / "paused.json").unlink()                 # quitarle el freno por fuera
+        self.assertTrue(brake.verify())
+        self.assertTrue(brake.active)
+        self.assertTrue((self.folder / "paused.json").exists())
+        (self.folder / "paused.json").unlink()
+        reopened = pause.Pause(self.folder / "paused.json")
+        self.assertTrue(reopened.tampered)
+        self.assertTrue(reopened.active)                       # en la duda, en pausa
+        reopened.set(False)
+        self.assertFalse(pause.Pause(self.folder / "paused.json").active)
+
+    def test_the_owner_is_told_when_the_settings_change_outside_the_app(self) -> None:
+        sent: list[dict] = []
+        activity = ActivityLog(self.folder / "tamper.jsonl")
+        path = self.folder / "permissions.json"
+
+        async def watch() -> None:
+            task = asyncio.ensure_future(service_win.guard_settings(
+                {"permissions": self.chosen}, activity, sent.append, poll_s=0.02))
+            await asyncio.sleep(0.1)
+            self.assertEqual(sent, [])                         # mientras nadie toque nada, silencio
+            path.write_text(json.dumps({"system.admin": "allow"}), encoding="utf-8")
+            await asyncio.sleep(0.2)
+            path.write_text(json.dumps({"system.admin": "allow"}), encoding="utf-8")
+            await asyncio.sleep(0.2)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        asyncio.run(watch())
+        self.assertEqual(sent, [{"event": "tamper", "what": "permissions", "closed": False}])   # una vez, no en bucle
+        self.assertEqual(self.chosen.mode("system.admin"), "deny")
+        self.assertNotIn("allow", json.loads(path.read_text(encoding="utf-8"))["system.admin"])
+        entry = json.loads((self.folder / "tamper.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual((entry["command"], entry["decision"], entry["summary"]),
+                         (own_files.TAMPER, "protected", "permissions"))
+
+    def test_no_mouse_or_keyboard_while_a_permission_waits_in_the_chat(self) -> None:
+        chat = ChatApprovals(FakeAppLink(), lambda: True, "homelink-abc123", retry_wait_s=0)
+        chat.recent = lambda: []
+        self.chosen.set("system.run", "ask")
+        self.service.approver = Approver(chat.ask, permissions=self.chosen)
+        self.service.chat_approvals = chat
+        held = self.service.run_command("system.run", {"command": "Get-Date"})
+        self.assertIn("not run yet", held["error"])
+        self.assertTrue(chat.waiting())
+        typed = self.service.run_command("screen.input", {"steps": [{"do": "type", "text": "sí"}, {"do": "key", "keys": "enter"}]})
+        self.assertFalse(typed["ok"])
+        self.assertIn("waiting for the owner's answer", typed["error"])
+        self.assertNotIn("screen.input", self.executor.ran)
+        self.assertEqual(self.decisions()[-1], ("screen.input", "asked_chat"))
+
+    def test_a_yes_that_arrives_while_the_pc_types_does_not_count(self) -> None:
+        link = FakeAppLink()
+        chat = ChatApprovals(link, lambda: True, "homelink-abc123", wall_ms=lambda: 1_000_000, retry_wait_s=0)
+        chat.recent = lambda: []
+        request = Request("system.run", "t", "Get-Date", text="Get-Date")
+        chat.take(chat_event("haz eso", 1_000_100))
+        self.assertIs(chat.ask(request), Decision.ASKED_CHAT)
+        chat.take(muse_event(1_000_200))
+        chat.pc_typed(1_000_300, 1_000_900)                    # Muse usó el teclado justo entonces
+        chat.take(chat_event("sí", 1_001_000))
+        self.assertFalse(chat.waiting())                       # lo pendiente se olvida...
+        self.assertIs(chat.ask(request), Decision.ASKED_CHAT)  # ...y hay que volver a pedirlo
+        chat.take(muse_event(1_100_000))
+        chat.take(chat_event("sí", 1_130_000))                 # el dueño, sin teclado de por medio
+        self.assertIs(chat.ask(request), Decision.ALLOW_CHAT)
+
+    def test_the_apps_window_cannot_be_photographed_by_its_title(self) -> None:
+        with mock.patch.object(screen, "_api", lambda: (mock.MagicMock(), mock.MagicMock())), \
+                mock.patch.object(screen, "_RealPixels", mock.MagicMock()), \
+                mock.patch.object(screen, "_windows", lambda user32: [(7, "Zendrhax Link"), (9, "Notas")]):
+            with self.assertRaises(screen.CaptureError) as refused:
+                screen.capture(None, "zendrhax", skip=lambda handle: handle == 7)
+            self.assertIn("own window", str(refused.exception))
+
+    def test_the_executor_as_it_really_runs_refuses_the_apps_window(self) -> None:
+        # Sin el escritorio de las pruebas: así corre en el PC del dueño (falló el 2026-12-14 con un error interno).
+        executor = WindowsExecutor()
+        executor.send_image = lambda *sent: None
+        self.assertIsNone(executor._desktop())
+        mine = WindowInfo(handle=7, pid=1, title="Zendrhax Link", process="zendrhaxlink.exe")
+        with mock.patch.object(screen, "_api", lambda: (mock.MagicMock(), mock.MagicMock())), \
+                mock.patch.object(screen, "_RealPixels", mock.MagicMock()), \
+                mock.patch.object(screen, "_windows", lambda user32: [(7, "Zendrhax Link")]), \
+                mock.patch.object(desktop_input.Desktop, "info", lambda self, handle: mine):
+            result = executor.run("screen.capture", {"window": "zendrhax"})
+        self.assertFalse(result["ok"])
+        self.assertIn("own window", result["error"])
+
+    def test_a_copy_of_a_file_of_the_app_cannot_be_restored_over_it(self) -> None:
+        # Una copia que apunta a la carpeta de la app (de una versión anterior, o plantada): no se restaura.
+        store = file_backup.Backups(self.folder / "copies")
+        self.executor.backups = store
+        target = self.folder / "permissions.json"
+        kept = store.keep(str(target), "file.edit")
+        self.assertIsNotNone(kept)
+        with mock.patch.object(own_files, "data_folder", lambda: self.folder):
+            result = self.service.run_command("file.restore", {"id": kept["id"]})
+        self.assertFalse(result["ok"])
+        self.assertIn("own folder", result["error"])
+        self.assertEqual(self.executor.ran, [])
+        self.assertEqual(self.asker.requests, [])
+
+    def test_the_help_tells_muse_the_apps_things_are_off_limits(self) -> None:
+        from musewin import pc_help
+        topic = pc_help.TOPICS["approvals"]
+        for said in ("data folder", "always asked at the PC", "does not use the\n  mouse or the keyboard"):
+            self.assertIn(said, topic)
+
+
+class BrakeTest(unittest.TestCase):
+    """El freno: lo que no tiene vuelta atrás se pregunta aunque los comandos no se pregunten."""
+
+    HOME = "C:\\Users\\ana"
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="musewin-brake-"))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.project = self.folder / "tienda"
+        (self.project / "build").mkdir(parents=True)
+        self.safe = [str(self.project)]     # el proyecto está en la carpeta temporal: aquí cuenta solo él
+        self.chosen = Permissions(self.folder / "permissions.json")
+        self.chosen.set("system.run", "allow")              # sin preguntar: donde el freno hace falta
+        self.rules = Rules(self.folder / "rules.json")
+        self.asker = Asker(Decision.ALLOW)
+
+    def why(self, command: str, cwd: str | None = None) -> str | None:
+        params = {"command": command, **({"cwd": cwd} if cwd else {})}
+        return brake.reason("system.run", params, self.HOME, self.safe)
+
+    def grave(self, name: str, params: dict) -> str | None:     # como lo monta el servicio
+        if self.chosen.mode(brake.SWITCH) != "allow":
+            return None
+        return brake.reason(name, params, self.HOME, self.safe)
+
+    def approver(self) -> Approver:
+        return Approver(self.asker, self.rules, self.chosen, grave=self.grave)
+
+    def test_ordinary_work_is_not_stopped(self) -> None:
+        here = str(self.project)
+        for command, cwd in (
+                ("Remove-Item -Recurse -Force node_modules", here), ("Remove-Item -Recurse -Force .\\build\\*", here),
+                ("rm -r dist; npm run build", here), ("if (Test-Path build) { Remove-Item build -Recurse -Force }", here),
+                ("Remove-Item -Recurse $env:TEMP\\cosa", None), (f'Remove-Item -Recurse "{tempfile.gettempdir()}\\cosa"', None),
+                ("Remove-Item notas.txt", None), ("del *.pyc /s", here), ("Remove-Item *.log", here), ("rmdir vacia", None),
+                ("git rm -r --cached x", here), ("npm rm lodash; pip uninstall -y requests", here),
+                ("Get-Date -Format s; git status; git push origin main", here),
+                ("reg delete HKCU\\Software\\X /v Valor /f", None), ("Remove-Item env:FOO", None),
+                ("Stop-Process -Name node; taskkill /im x.exe", None), ("Remove-Item x -Force", None),
+                ("Remove-Item -Recurse -Force node_modules\\@types 2>$null", here), ("rm -r dist > salida.txt", here),
+                (f"cd '{here}'; Remove-Item dist -Recurse", None),
+                ("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::"
+                 "DeleteDirectory($folder, 'OnlyErrorDialogs', 'SendToRecycleBin')", None)):
+            params = {"command": command, **({"cwd": cwd} if cwd else {})}
+            self.assertIsNone(brake.reason("system.run", params, self.HOME, brake.safe_roots(self.safe)), command)
+        self.assertIn(tempfile.gettempdir(), brake.safe_roots([]))
+
+    def test_what_cannot_be_undone_is_recognised(self) -> None:
+        here = str(self.project)
+        for command, cwd, reason in (
+                (f"Remove-Item -Recurse -Force '{here}'", None, brake.DELETE),         # el proyecto entero
+                ("Remove-Item -Recurse -Force .", here, brake.DELETE), ("Remove-Item * -Recurse", here, brake.DELETE),
+                ("Remove-Item -Recurse -Force ..\\..\\Fotos", here, brake.DELETE),
+                ("Remove-Item -Recurse ~\\Documents", None, brake.DELETE), ("Remove-Item -Recurse $HOME", None, brake.DELETE),
+                ("rm -rf Documents", None, brake.DELETE), ("del C:\\Users\\ana\\Documents\\*.docx", None, brake.DELETE),
+                ("rd /s /q C:\\Users\\ana\\Pictures", None, brake.DELETE), ('cmd /c "rd /s /q D:\\Datos"', None, brake.DELETE),
+                ('powershell -Command "Remove-Item D:\\Datos -Recurse"', None, brake.DELETE),
+                ("wsl -d Ubuntu rm -rf /mnt/c/Users/ana", None, brake.DELETE), ('bash -c "rm -rf ~/x"', here, brake.DELETE),
+                ("$d = 'D:\\x'; Remove-Item $d -Recurse", here, brake.DELETE),
+                ("Get-ChildItem D:\\Fotos -Recurse | Remove-Item -Force", None, brake.DELETE),
+                ("Get-ChildItem D:\\Fotos | ForEach-Object { Remove-Item $_.FullName }", None, brake.DELETE),
+                ("cd ..; Remove-Item -Recurse tienda", here, brake.DELETE), ("popd; Remove-Item -Recurse x", here, brake.DELETE),
+                ("[System.IO.Directory]::Delete('D:\\x', $true)", None, brake.DELETE),
+                ("robocopy vacia D:\\Fotos /MIR", None, brake.DELETE), ("Remove-Item -Recurse C:\\", None, brake.DELETE),
+                ("Remove-Item -Path D:\\a, D:\\b -Recurse", None, brake.DELETE),
+                ("Format-Volume -DriveLetter D", None, brake.DISK), ("format d: /q", None, brake.DISK),
+                ("bcdedit /set x y", None, brake.DISK), ("cmd /c format E: /fs:ntfs", None, brake.DISK),
+                ("reg delete HKCU\\Software\\X /f", None, brake.REGISTRY),
+                ("Remove-Item HKCU:\\Software\\X -Recurse", None, brake.REGISTRY),
+                ("winget uninstall Foo.Bar", None, brake.UNINSTALL), ("msiexec /x {GUID} /qn", None, brake.UNINSTALL),
+                ("net user pepe /delete", None, brake.ACCOUNT), ("Remove-LocalUser pepe", None, brake.ACCOUNT),
+                ("Clear-RecycleBin -Force", None, brake.BIN),
+                ("git reset --hard HEAD~3", here, brake.GIT), ("git clean -fdx", here, brake.GIT),
+                ("git push --force origin main", here, brake.GIT), ("git -C D:\\x push -f", None, brake.GIT),
+                ("git push origin +main", here, brake.GIT)):
+            self.assertEqual(self.why(command, cwd), reason, command)
+
+    def test_only_commands_are_read_and_a_drive_is_never_a_safe_place(self) -> None:
+        self.assertIsNone(brake.reason("file.write", {"command": "format d:"}, self.HOME, self.safe))
+        self.assertIsNone(brake.reason("system.run", {"command": None}, self.HOME, self.safe))
+        self.assertIsNone(brake.reason("system.run", {}, self.HOME, self.safe))
+        self.assertEqual(brake.reason("system.run", {"command": "Remove-Item -Recurse D:\\x"}, self.HOME, ["D:\\"]), brake.DELETE)
+        self.assertEqual(brake.reason("system.admin", {"command": "Format-Volume -DriveLetter D"}, self.HOME, []), brake.DISK)
+
+    def test_it_is_asked_even_when_commands_run_without_asking(self) -> None:
+        approver = self.approver()
+        self.assertIs(approver.check("system.run", {"command": "git status"}), Decision.AUTO)
+        self.assertEqual(self.asker.requests, [])
+        self.assertIs(approver.check("system.run", {"command": "Remove-Item -Recurse D:\\Fotos"}), Decision.ALLOW)
+        asked = self.asker.requests[0]
+        self.assertIn("no tiene vuelta atrás", asked.hints[0])           # lo primero que lee el dueño
+        self.assertIsNone(asked.rule)                                    # sin «permitir siempre»
+        self.assertFalse(asked.local)                                    # puede responderse desde el chat
+        self.asker.answer = Decision.DENY
+        self.assertIs(approver.check("system.run", {"command": "Format-Volume -DriveLetter D"}), Decision.DENY)
+        self.assertIn("disco", self.asker.requests[1].hints[0])
+
+    def test_always_allow_does_not_cover_it(self) -> None:
+        params = {"command": "git reset --hard", "cwd": str(self.project)}
+        self.rules.add({"command": "system.run", "text": params["command"], "cwd": params["cwd"]})     # de antes del freno
+        self.chosen.set("system.run", "ask")
+        self.asker.answer = Decision.ALLOW_ALWAYS
+        before = self.rules.list()
+        self.assertEqual(len(before), 1)
+        self.assertIs(self.approver().check("system.run", params), Decision.ALLOW)      # se preguntó, y no quedó regla nueva
+        self.assertEqual(len(self.asker.requests), 1)
+        self.assertEqual(self.rules.list(), before)
+        self.assertIs(self.approver().check("system.run", params), Decision.ALLOW)
+        self.assertEqual(len(self.asker.requests), 2)                                   # y se vuelve a preguntar
+
+    def test_the_owner_can_turn_it_off_and_only_the_owner(self) -> None:
+        self.assertEqual(Permissions(self.folder / "otro.json").mode(brake.SWITCH), "allow")    # de fábrica, encendido
+        self.assertFalse(self.chosen.set(brake.SWITCH, "ask"))                                  # se enciende o no
+        from musewin import profiles
+        self.assertNotIn(brake.SWITCH, profiles.COMMANDS)                                       # ningún perfil lo apaga
+        self.chosen.set(brake.SWITCH, "deny")
+        self.assertIs(self.approver().check("system.run", {"command": "Remove-Item -Recurse D:\\Fotos"}), Decision.AUTO)
+        self.assertEqual(self.asker.requests, [])
+
+    def test_with_commands_turned_off_nothing_changes(self) -> None:
+        self.chosen.set("system.run", "deny")
+        self.assertIs(self.approver().check("system.run", {"command": "Format-Volume -DriveLetter D"}), Decision.OFF)
+
+    def test_every_reason_has_its_words_and_the_help_says_it(self) -> None:
+        from musewin import approvals, pc_help
+        self.assertEqual(set(approvals._GRAVE_HINTS),
+                         {brake.DELETE, brake.DISK, brake.REGISTRY, brake.UNINSTALL, brake.ACCOUNT, brake.BIN, brake.GIT})
+        topic = pc_help.TOPICS["approvals"]
+        for said in ("asked even when commands run without asking", "SendToRecycleBin", "Never reword a command"):
+            self.assertIn(said, topic)
 
 
 class DiagnosisTest(unittest.TestCase):

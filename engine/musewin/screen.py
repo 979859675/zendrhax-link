@@ -20,6 +20,7 @@ import struct
 import zlib
 from ctypes import wintypes
 from dataclasses import dataclass
+from typing import Callable
 
 MAX_EDGE = 1920
 MAX_BYTES = 2 * 1024 * 1024 - 8192      # el límite de Muse, con margen
@@ -147,6 +148,10 @@ def _monitors(user32) -> list[dict]:
     return found
 
 
+OWN_WINDOW = ("that is the Muse app's own window, where the owner decides what you may do; you cannot take "
+              "a picture of it or act on it. `device.help` says what the app has")
+
+
 def _windows(user32) -> list[tuple[int, str]]:
     """Las ventanas que el dueño tiene a la vista, de delante hacia atrás."""
     dwm = None
@@ -241,12 +246,17 @@ def _shrunk(grab, sw: int, sh: int) -> tuple[bytes, int, int, float]:
     raise CaptureError("the picture is too large to send even after shrinking it")
 
 
-def capture(monitor: int | None = None, window: str | None = None) -> Capture:
-    """La pantalla principal, la número ``monitor`` (0: todas juntas) o la ventana cuyo título contiene ``window``."""
+def capture(monitor: int | None = None, window: str | None = None,
+            skip: Callable[[int], bool] | None = None) -> Capture:
+    """La pantalla principal, la número ``monitor`` (0: todas juntas) o la ventana cuyo título contiene ``window``.
+
+    ``skip`` dice qué ventana no se fotografía por su nombre: la de la propia app. Si es la que toca, no se
+    pasa a otra con un título parecido: se dice que no, igual que al leerla.
+    """
     user32, gdi32 = _api()
     with _RealPixels():
         if window:
-            return _capture_window(user32, gdi32, window)
+            return _capture_window(user32, gdi32, window, skip)
         screens = _monitors(user32)
         if not screens:
             raise CaptureError("no screen found")
@@ -273,10 +283,12 @@ def capture(monitor: int | None = None, window: str | None = None) -> Capture:
         return Capture(png, width, height, what, area, scale)
 
 
-def _capture_window(user32, gdi32, wanted: str) -> Capture:
+def _capture_window(user32, gdi32, wanted: str, skip: Callable[[int], bool] | None = None) -> Capture:
     matches = [(handle, title) for handle, title in _windows(user32) if wanted.lower() in title.lower()]
     if not matches:
         raise CaptureError(f"no open window has {wanted!r} in its title")
+    if skip is not None and skip(matches[0][0]):     # la que se habría fotografiado es de la propia app
+        raise CaptureError(OWN_WINDOW)
     handle, title = matches[0]
     if user32.IsIconic(handle):
         raise Minimized(f"the window {title!r} is minimized. {Minimized.HOW}")

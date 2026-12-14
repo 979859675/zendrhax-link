@@ -40,6 +40,7 @@ En el registro queda qué pasó y cuándo, nunca el texto de ningún mensaje.
 
 from __future__ import annotations
 
+import collections
 import hashlib
 import logging
 import threading
@@ -58,6 +59,7 @@ RETRY_WAIT_S = 3.0      # Muse repite el comando nada más leer el «sí»: un m
 UNSEEN_MS = 120_000     # sin haber visto nada del chat, lo anterior a esto no puede ser la pregunta de Muse
 MAX_QUESTIONS = 8
 MAX_ANSWER_CHARS = 24
+TYPED_NEAR_MS = 5_000   # un «sí» que llega mientras el PC teclea (o justo entonces) pudo teclearlo Muse: no cuenta
 # Como administrador se responde en el PC: el aviso de Windows solo se acepta allí.
 ADMIN = frozenset({"system.admin"})        # solo por el chat si el dueño lo encendió aparte
 
@@ -157,9 +159,25 @@ class ChatApprovals:
         self._lock = threading.Lock()
         self._questions: dict[str, _Question] = {}
         self._last_ms: int | None = None        # la hora del servidor de lo último visto en el chat
+        # Cuándo usó Muse el ratón y el teclado sin que nadie lo viera antes (``pc_typed``).
+        self._typed: collections.deque[tuple[int, int]] = collections.deque(maxlen=16)
         # Los últimos mensajes del chat, con la forma de los eventos. None sin conexión: entonces
         # no se puede leer la respuesta y solo queda la ventana. Lo pone el servicio.
         self.recent: Callable[[], list] | None = None
+
+    def waiting(self) -> bool:
+        """Hay un permiso esperando la respuesta del dueño en el chat."""
+        with self._lock:
+            self._forget_old()
+            return any(question.decision is None for question in self._questions.values())
+
+    def pc_typed(self, start_ms: int, end_ms: int) -> None:
+        """Muse acaba de usar el ratón y el teclado de este PC, entre esas dos horas del reloj."""
+        with self._lock:
+            self._typed.append((start_ms, end_ms))
+
+    def _typed_near(self, at_ms: int) -> bool:
+        return any(start - TYPED_NEAR_MS <= at_ms <= end + TYPED_NEAR_MS for start, end in self._typed)
 
     def take(self, event: object) -> None:
         """Cada evento del chat pasa por aquí. Nunca lanza."""
@@ -169,6 +187,7 @@ class ChatApprovals:
             spoke, message = muse_spoke_at(event), read(event, self._node_id)
             answered: list[_Question] = []
             decision = None
+            typed = False
             with self._lock:
                 if isinstance(at_ms, int) and not isinstance(at_ms, bool):
                     self._last_ms = at_ms if self._last_ms is None else max(self._last_ms, at_ms)
@@ -189,12 +208,20 @@ class ChatApprovals:
                 if not asked:
                     return
                 decision = answer_in(message.text)
+                if decision is Decision.ALLOW_CHAT and self._typed_near(message.at_ms):
+                    # Con el ratón y el teclado, Muse puede escribir en un chat abierto en el navegador:
+                    # un «sí» que coincide con eso no se puede dar por del dueño.
+                    decision, typed = None, True
                 for key, question in asked:
                     if decision is None:        # el dueño habla de otra cosa: un «sí» posterior no es para esto
                         del self._questions[key]
                     else:
                         question.decision, question.decided_at = decision, self._now()
                         answered.append(question)
+            if typed:
+                log.warning("chat approval: a yes arrived while this PC was typing; not counted, "
+                            "%d held request(s) dropped", len(asked))
+                return
             if decision is None:
                 log.info("chat approval: the owner wrote something else; %d held request(s) dropped", len(asked))
                 return
@@ -204,7 +231,7 @@ class ChatApprovals:
             log.exception("chat approval: could not read a chat event")
 
     def ask(self, request: Request) -> Decision:
-        if not self._enabled() or (request.command in ADMIN and not self._admin()):
+        if request.local or not self._enabled() or (request.command in ADMIN and not self._admin()):
             return self._link.ask(request)
         key = key_of(request)
         with self._lock:

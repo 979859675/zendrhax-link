@@ -60,6 +60,16 @@ This app lets an AI use your PC: run commands, change files, see the screen
 and control the mouse and keyboard, even as administrator if you allow it.
 
 - Every permission you set to "without asking" is your decision.
+- With "Run commands" set to "without asking", Muse can change any file on your
+  PC, including this app's own permissions: you are handing over the key. The
+  app blocks the shortcuts and tells you if its settings change from outside,
+  but it is not a vault against an agent with free commands.
+- What cannot be undone is always asked, even with commands set to "without
+  asking": deleting whole folders outside your projects, formatting a disk,
+  touching the boot settings, deleting registry keys, uninstalling, deleting an
+  account, emptying the Recycle Bin or discarding work in git. You can turn it
+  off. It only reads the text of the command: it stops mistakes, it is not a
+  guarantee.
 - You can stop Muse at any time with "Pause Muse", on the icon next to the
   clock or under Permissions: the PC refuses everything until you resume. If
   you choose so, pausing also closes the terminals Muse left open.

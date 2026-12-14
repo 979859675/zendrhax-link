@@ -22,7 +22,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
+        _cards = [RunCard, BrakeCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -136,6 +136,9 @@ public sealed partial class PermissionsView : UserControl
             {
                 Text = Loc.T("Este perfil deja a Muse hacer más que ahora. Cambia esto:") + "\n\n" +
                     PermissionProfiles.Explain(changes) + "\n\n" +
+                    (changes.Any(change => change is { Command: "system.run", To: "allow" })
+                        ? Loc.T("Con los comandos sin preguntar, Muse puede cambiar cualquier archivo de este PC, incluidos estos permisos.") + "\n\n"
+                        : "") +
                     Loc.T("«Sin preguntar» quiere decir que Muse lo hará sin que lo veas antes. " +
                           "Todo seguirá apareciendo en Actividad, y puedes cambiar de perfil cuando quieras."),
                 TextWrapping = TextWrapping.Wrap,
@@ -209,6 +212,7 @@ public sealed partial class PermissionsView : UserControl
         {
             "ask" when card.AlwaysAsks => await ConfirmAdministrator(),
             "ask" when card.Command == "screen.input" && Saved(card) == "deny" => await ConfirmInput(),
+            "deny" when card.Command == "system.brake" => await ConfirmBrakeOff(),
             "allow" when card.Command == "chat.approve" => await ConfirmChat(),
             "allow" when card.Command == "chat.approve.admin" => await ConfirmChatAdministrator(),
             "allow" when card.Command == "pause.terminals" && _engine.Paused && _engine.Sessions.Count > 0
@@ -222,6 +226,29 @@ public sealed partial class PermissionsView : UserControl
             return;
         }
         _engine.SetPermission(card.Command, mode);
+    }
+
+    /// <summary>Sin el freno, con los comandos sin preguntar nadie ve antes lo que no tiene vuelta atrás: se dice al apagarlo.</summary>
+    private async Task<bool> ConfirmBrakeOff()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Dejar de preguntar lo que no tiene vuelta atrás?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "Con esto apagado y los comandos en «sin preguntar», Muse podrá borrar carpetas enteras, formatear " +
+                    "un disco o desinstalar programas sin que nadie lo vea antes.\n\n" +
+                    "Las copias de 14 días solo cubren lo que Muse cambia con sus herramientas de archivos, no lo " +
+                    "que borra un comando."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Apagarlo"),
+            CloseButtonText = Loc.T("Dejarlo encendido"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
     /// <summary>Encenderlo ya en pausa cierra las terminales abiertas en ese momento: se avisa antes.</summary>
@@ -344,7 +371,8 @@ public sealed partial class PermissionsView : UserControl
         {
             "system.run" => Loc.T(
                 "Muse podrá ejecutar cualquier comando en tu PC sin que lo veas antes: " +
-                "abrir programas, borrar archivos o cambiar ajustes."),
+                "abrir programas, borrar archivos o cambiar ajustes.") + "\n\n" + Loc.T(
+                "Con los comandos sin preguntar, Muse puede cambiar cualquier archivo de este PC, incluidos estos permisos."),
             "screen.capture" => Loc.T(
                 "Muse podrá mirar tu pantalla cuando quiera, sin avisarte antes. Verá lo que tengas a la vista " +
                 "en ese momento, también lo privado."),

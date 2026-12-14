@@ -14,7 +14,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-STATE = tempfile.mkdtemp(prefix="musewin-test-")
+# Como en un PC de verdad: la carpeta de datos de la app es una carpeta propia y el estado va dentro.
+STATE = os.path.join(tempfile.mkdtemp(prefix="musewin-test-"), "state")
+os.makedirs(STATE)
 os.environ["MUSEGADGET_STATE_DIR"] = STATE
 os.environ.pop("MUSEGADGET_SDK_TOKEN", None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

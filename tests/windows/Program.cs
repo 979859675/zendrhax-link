@@ -154,4 +154,38 @@ foreach (var id in new[] { "look", "careful", "work", "free", "mine" })
 }
 engine.Handle("""{"event":"profiles","current":"mine","saved":true,"profiles":[],"mine":{"system.run":"allow","system.admin":"ask","screen.capture":"ask","screen.input":"deny","file.read":"allow","file.write":"allow"}}""");
 Check(engine.Profile == "mine" && engine.Profiles.Count == 1 && engine.Profiles[0].Id == PermissionProfiles.Mine, "«Mi perfil» guardado se ofrece");
+
+// Lo que es de la propia app: un cambio hecho por fuera se le cuenta al dueño, y lo bloqueado se ve en Actividad.
+var tampers = new List<(string What, bool Closed)>();
+engine.Tampered += (what, closed) => tampers.Add((what, closed));
+engine.Handle("""{"event":"tamper","what":"permissions","closed":true}""");
+Check(tampers.Count == 1 && tampers[0] == ("permissions", true), "el motor avisa de que los ajustes cambiaron sin pasar por la app");
+var planted = ActivityEntry.Parse(System.Text.Json.JsonDocument.Parse(
+    """{"time":"2026-12-14T10:00:00+0000","command":"app.tamper","summary":"permissions closed","decision":"protected","ok":false}""").RootElement)!;
+Check(planted.Kind == "Cambio en los ajustes hecho fuera de la app" && planted.Detail == "Los permisos: cambio hecho con la app cerrada"
+    && planted.Outcome == "Se dejó como estaba" && planted.Result == "blocked", "Actividad cuenta el cambio hecho con la app cerrada");
+var live = ActivityEntry.Parse(System.Text.Json.JsonDocument.Parse(
+    """{"time":"2026-12-14T10:00:00+0000","command":"app.tamper","summary":"rules","decision":"protected","ok":false}""").RootElement)!;
+Check(live.Detail == "Las reglas de «permitir siempre»: cambio hecho desde fuera de la app", "y el hecho con la app abierta");
+var refused = ActivityEntry.Parse(System.Text.Json.JsonDocument.Parse(
+    """{"time":"2026-12-14T10:00:00+0000","command":"file.write","summary":"C:\\\\datos\\\\permissions.json @0","decision":"protected","ok":false}""").RootElement)!;
+Check(refused.Outcome == "Bloqueado: es de la propia app" && !refused.Allowed && refused.Result == "blocked",
+    "un archivo de la app que Muse quiso tocar sale como bloqueado");
 await engine.StopAsync();
+
+Check(ChatLinks.Outside("https://github.com/owner/repo/issues/1", true, false) == "https://github.com/owner/repo/issues/1",
+    "un enlace externo del chat se abre en el navegador del dueño");
+Check(ChatLinks.Outside("http://example.com", true, false) == "http://example.com/", "también un enlace http");
+foreach (var kept in new[] { "https://muse.ai/settings", "https://gadgets.muse.ai/settings/sdk-tokens", "https://auth.meta.com/login",
+    "https://www.facebook.com/dialog/oauth", "https://MUSE.AI./x", "https://www.instagram.com/accounts/login" })
+{
+    Check(ChatLinks.Outside(kept, true, false) is null, $"{new Uri(kept).Host} se queda en la app");
+}
+Check(ChatLinks.Outside("https://notmuse.ai/x", true, false) is not null && ChatLinks.Outside("https://muse.ai.example.com/x", true, false) is not null,
+    "un dominio que solo se parece al de Muse no cuenta como suyo");
+Check(ChatLinks.Outside("https://accounts.example.com/oauth", true, true) is null, "una ventana con medidas (inicio de sesión) se queda en la app");
+Check(ChatLinks.Outside("https://example.com", false, false) is null, "una ventana que el dueño no pidió no abre su navegador");
+foreach (var odd in new[] { null, "", "about:blank", "file:///C:/Windows/notepad.exe", "ms-settings:privacy", "javascript:alert(1)", "/relativo", "mailto:a@example.com" })
+{
+    Check(ChatLinks.Outside(odd, true, false) is null, $"«{odd}» no sale de la app");
+}

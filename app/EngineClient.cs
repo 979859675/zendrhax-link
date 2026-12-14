@@ -109,6 +109,8 @@ public sealed class ActivityEntry
         "allow_chat" => Loc.T("Lo permitiste desde el chat"),
         "off" => Loc.T("Desactivado en Permisos"),
         "paused" => Loc.T("Muse estaba en pausa"),
+        "protected" when Command == "app.tamper" => Loc.T("Se dejó como estaba"),
+        "protected" => Loc.T("Bloqueado: es de la propia app"),
         "owner" => Ok ? Loc.T("Lo deshiciste tú desde Actividad") : Loc.T("Quisiste deshacerlo desde Actividad, pero falló"),
         _ when !Ok => Loc.T("Permitido, pero falló"),
         "always" => Loc.T("Permitido siempre"),
@@ -140,6 +142,7 @@ public sealed class ActivityEntry
         "device.help" => Loc.T("Consultar qué puede hacer en este PC"),
         "device.presence" => Loc.T("Ver si estás en el PC"),
         "pc.notice" => Loc.T("Aviso del PC a Muse"),
+        "app.tamper" => Loc.T("Cambio en los ajustes hecho fuera de la app"),
         _ => Command,
     };
 
@@ -148,6 +151,20 @@ public sealed class ActivityEntry
     {
         get
         {
+            if (Command == "app.tamper")
+            {
+                var closed = Summary.EndsWith(" closed", StringComparison.Ordinal);
+                var what = (closed ? Summary[..^7] : Summary) switch
+                {
+                    "permissions" => Loc.T("Los permisos"),
+                    "rules" => Loc.T("Las reglas de «permitir siempre»"),
+                    "pause" => Loc.T("La pausa de Muse"),
+                    var other => other,
+                };
+                return closed
+                    ? Loc.T("{0}: cambio hecho con la app cerrada", what)
+                    : Loc.T("{0}: cambio hecho desde fuera de la app", what);
+            }
             if (Command is "file.read" or "file.write" or "file.text")
             {
                 var at = Summary.LastIndexOf(" @", StringComparison.Ordinal);
@@ -484,6 +501,9 @@ public sealed class EngineClient
     /// <summary>Muse ha escrito un mensaje nuevo en el chat; lleva su texto, recortado.</summary>
     public event Action<string>? MuseMessage;
 
+    /// <summary>Permisos, reglas o pausa cambiaron sin pasar por la app: qué ("permissions", "rules", "pause") y si fue con la app cerrada.</summary>
+    public event Action<string, bool>? Tampered;
+
     public EngineClient(DispatcherQueue ui)
     {
         _ui = ui;
@@ -564,6 +584,8 @@ public sealed class EngineClient
             start.ArgumentList.Add(argument);
         }
         start.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+        // El motor no deja que Muse toque ni lea las ventanas de este proceso, se llame como se llame el ejecutable.
+        start.Environment["MUSEWIN_APP_PID"] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["PYTHONUNBUFFERED"] = "1";
         start.Environment["PYTHONIOENCODING"] = "utf-8";
         // Que otro Python instalado en el PC no cambie de dónde carga el motor sus piezas.
@@ -906,6 +928,9 @@ public sealed class EngineClient
                     break;
                 case "diagnosis":
                     Diagnosed?.Invoke(ReadDiagnosis(message));
+                    break;
+                case "tamper":
+                    Tampered?.Invoke(ActivityEntry.Text(message, "what"), Flag(message, "closed"));
                     break;
                 case "pause":
                     Paused = Flag(message, "paused");

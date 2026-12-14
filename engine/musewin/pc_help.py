@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from musegadget.executor import error, ok
 
+from musewin import brake
 from musewin import permissions as modes
 from musewin import projects as project_list
 
@@ -120,7 +121,22 @@ How approvals work on this PC.
   undone (deleting, overwriting, uninstalling, system settings): is it clearly what they asked
   for, is there a way back (Recycle Bin, a copy)? If in doubt, ask in the chat first.
   Afterwards, say what you changed.
+- What cannot be undone is asked even when commands run without asking, unless the owner
+  turned that off, and no "always allow" covers it: deleting whole folders or many files at
+  once outside their projects (topic `projects`) and the temp folder, deleting a whole
+  project, formatting or wiping a disk, boot settings, deleting registry keys, uninstalling
+  programs, deleting a user account, emptying the Recycle Bin, and `git reset --hard`,
+  `git clean -f` or a forced `git push`. Say in `reason` what will be lost. Take the way
+  back when there is one; sending a folder to the Recycle Bin is not asked:
+  `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($folder, 'OnlyErrorDialogs', 'SendToRecycleBin')`
+  (`DeleteFile` for one file). Never reword a command to get past the question.
 - Always pass `reason`: one short sentence in the owner's language, without technical words.
+- The app's own things are the owner's alone: its windows, its data folder (permissions,
+  rules, pause, keys, records) and its installed program. File commands refuse them whatever
+  the permissions say, a command that names that folder is always asked at the PC, and a
+  change made there from outside is undone and shown to the owner. Never try another way in.
+- While a permission waits for the owner's answer in the chat, this PC does not use the
+  mouse or the keyboard for you.
 """,
     "clipboard": """\
 The owner's clipboard, from inside `system.run` (PowerShell):
@@ -216,7 +232,7 @@ Seeing and using the screen.
   picture, so use it when reading is not enough (games, video, drawings).
 - `screen.input` clicks, types and presses keys. Point with `element`, a number from your last
   `screen.read`; its result brings a new reading, or a new picture when the window can't be
-  read. It never acts on this app's own windows. Never type passwords or payment details.
+  read. It never reads or acts on this app's own windows. Never type passwords or payment details.
 - A minimized window: if you may use `screen.input` without asking, `screen.read` and
   `screen.capture` restore it for you. Otherwise restore it yourself with `screen.input`, that
   `window` and one `wait` step.
@@ -352,7 +368,8 @@ Limits of this PC as a device.
   are kept 7 days. `system.admin` output over the limit is still cut.
 - Raw file transfer is 64 KiB a call. Pictures to the chat: 2 MB.
 - Nothing works while the app is closed or the PC is asleep or off.
-- The PC cannot send files to the chat or act on this app's own windows.
+- The PC cannot send files to the chat, and it never reads or acts on this app's own windows
+  or files (topic `approvals`).
 """,
 }
 
@@ -370,6 +387,11 @@ def _overview(state: State) -> str:
     lines += [WORKING, "", "What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
     for name, label in _KINDS:
         lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")
+    if state.modes.get("system.run") == modes.ALLOW:
+        lines.append(
+            "- What cannot be undone (deleting whole folders, disks, uninstalling...): still asked first, see topic `approvals`"
+            if state.modes.get(brake.SWITCH, modes.ALLOW) == modes.ALLOW else
+            "- What cannot be undone: the owner turned its question off. Nobody sees those commands first: you are the only check")
     presence = state.modes.get("device.presence", modes.ALLOW) == modes.ALLOW
     lines.append("- Whether the owner is at the PC (device.presence): " + (
         "turned off by the owner" if not presence else

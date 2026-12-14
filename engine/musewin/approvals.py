@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from musewin import desktop_input, permissions as modes, text_files
+from musewin import brake, desktop_input, own_files, permissions as modes, text_files
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ class Decision(enum.Enum):
     ASKED_CHAT = "asked_chat"   # no se ejecuta aún: la pregunta está en el chat, esperando al dueño
     PAUSED = "paused"           # el dueño tiene la app en pausa (``pause``): no se ejecuta nada
     OWNER = "owner"             # lo hizo el propio dueño desde la app (deshacer un cambio)
+    PROTECTED = "protected"     # toca lo que es de la propia app (``own_files``): no se ejecuta ni se pregunta
 
     @property
     def allowed(self) -> bool:
@@ -75,6 +76,7 @@ class Request:
     hints: tuple[str, ...] = ()     # qué puede hacer el comando, deducido aquí al leerlo
     action: str = ""                # al guardar un archivo: "create" u "overwrite"
     steps: tuple[dict, ...] = ()    # con el ratón y el teclado: cada paso, para contárselo al dueño
+    local: bool = False             # se responde en la ventana del PC, nunca desde el chat
 
 
 Ask = Callable[[Request], Decision]
@@ -116,10 +118,22 @@ _SCREEN_HINT = ("Verá todo lo que haya a la vista en ese momento, también lo p
                 "mensajes, correos o contraseñas que estén en pantalla")
 
 
+# Un comando que nombra la carpeta de la app (``own_files.names``).
+_OWN_HINT = "Nombra la carpeta de la propia app, donde están tus permisos y claves: por eso se pregunta siempre aquí"
 _GLOB_HINT = "Verá los nombres de los archivos de esa carpeta y de las que tiene dentro, no su contenido"
 _GREP_HINT = "Verá las líneas donde aparezca ese texto, en cualquier archivo de esa carpeta"
 _READ_HINT = "Verá los textos que haya en esa ventana, también los privados. Las contraseñas no se leen"
 _INPUT_READ_HINT = "Después leerá lo que quede en esa ventana, para comprobar el resultado"
+# El freno (``brake``): por qué este comando se pregunta aunque los comandos estén en «sin preguntar».
+_GRAVE_HINTS = {
+    brake.DELETE: "Borra carpetas enteras o muchos archivos a la vez, fuera de tus proyectos: no tiene vuelta atrás, por eso se pregunta siempre",
+    brake.DISK: "Formatea o borra un disco, o cambia el arranque de Windows: no tiene vuelta atrás, por eso se pregunta siempre",
+    brake.REGISTRY: "Borra claves enteras del registro de Windows: no tiene vuelta atrás, por eso se pregunta siempre",
+    brake.UNINSTALL: "Desinstala programas o componentes de Windows: por eso se pregunta siempre",
+    brake.ACCOUNT: "Borra una cuenta de usuario de Windows: no tiene vuelta atrás, por eso se pregunta siempre",
+    brake.BIN: "Vacía la Papelera de reciclaje, que es la vuelta atrás de lo borrado: por eso se pregunta siempre",
+    brake.GIT: "Descarta trabajo sin guardar o reescribe el historial en git: no tiene vuelta atrás, por eso se pregunta siempre",
+}
 _INPUT_HINTS = (
     "Mientras lo hace, no toques el ratón ni el teclado. Para pararlo, mueve el ratón o mantén pulsada Esc",
     "Si la pantalla ha cambiado desde la última foto, puede pulsar en otro sitio",
@@ -282,7 +296,7 @@ def summary(name: str, params: dict) -> str:
         return str(params.get("path", ""))
     if name == "file.backups":
         return str(params.get("path") or "")
-    if name == "pc.notice":
+    if name in ("pc.notice", own_files.TAMPER):
         return str(params.get("what", ""))[:300]
     if name == "screen.capture":
         kind, target = _capture_kind(params), _capture_target(params)
@@ -323,7 +337,37 @@ class Rules:
         self.path = path
         self._on_change = on_change
         self._lock = threading.Lock()
-        self._rules = self._load()
+        # Un archivo que no es el que la app guardó (cambiado con la app cerrada) no da ningún permiso.
+        self.tampered = own_files.broken(path)
+        self._rules = [] if self.tampered else self._load()
+        if self.tampered:
+            log.warning("rules: the file is not the one this app saved; no saved rule counts")
+            try:
+                self._save()
+            except OSError:
+                pass
+        else:
+            own_files.seal(path)
+
+    def _save(self) -> list[dict]:
+        current = [dict(rule) for rule in self._rules]
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        partial = self.path.with_suffix(".tmp")
+        partial.write_text(json.dumps(current, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(partial, self.path)
+        own_files.seal(self.path)
+        return current
+
+    def verify(self) -> bool:
+        """True si el archivo ya no dice lo que la app guardó (alguien lo cambió por fuera): se repone."""
+        with self._lock:
+            if self._load() == self._rules and not own_files.broken(self.path):
+                return False
+            try:
+                self._save()
+            except OSError:
+                pass
+            return True
 
     def _load(self) -> list[dict]:
         try:
@@ -351,11 +395,7 @@ class Rules:
     def _change(self, edit: Callable[[list], list]) -> None:
         with self._lock:
             self._rules = edit(self._rules)
-            current = [dict(rule) for rule in self._rules]
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            partial = self.path.with_suffix(".tmp")
-            partial.write_text(json.dumps(current, ensure_ascii=False, indent=1), encoding="utf-8")
-            os.replace(partial, self.path)
+            current = self._save()
         if self._on_change is not None:
             self._on_change(current)
 
@@ -371,10 +411,12 @@ def _clean_rule(item: object) -> dict | None:
 
 class Approver:
     def __init__(self, ask: Ask, rules: Rules | None = None,
-                 permissions: Permissions | None = None) -> None:
+                 permissions: Permissions | None = None,
+                 grave: Callable[[str, dict], str | None] | None = None) -> None:
         self._ask = ask
         self._rules = rules
         self._permissions = permissions
+        self._grave = grave             # el freno: el motivo si el comando no tiene vuelta atrás
         self._asking = threading.Lock()     # una pregunta en pantalla cada vez
         self._lock = threading.Lock()
         self._continuations: dict[tuple[str, str], float] = {}
@@ -397,7 +439,11 @@ class Approver:
         mode = self._permissions.mode(name) if self._permissions is not None else modes.default_mode(name)
         if mode == modes.DENY:
             return Decision.OFF
-        if mode == modes.ALLOW:
+        # Un comando que nombra la carpeta de la app se pregunta siempre, y en el PC (``own_files``).
+        guarded = own_files.names(name, params)
+        # Y lo que no tiene vuelta atrás, también, si el dueño no apagó el freno (``brake``).
+        grave = self._grave(name, params) if self._grave is not None else None
+        if mode == modes.ALLOW and not guarded and grave is None:
             return Decision.AUTO
         key = _continuation_key(name, params)
         try:
@@ -406,7 +452,8 @@ class Approver:
             offset = 0
         if key is not None and offset > 0 and self._continues(key):
             return Decision.ALLOW
-        rule = rule_for(name, params) if self._rules is not None else None
+        asked_always = guarded or grave is not None      # ningún «permitir siempre» lo cubre
+        rule = rule_for(name, params) if self._rules is not None and not asked_always else None
         if rule is not None and self._rules.allows(rule):
             return Decision.RULE
         title, detail = describe(name, params)
@@ -414,8 +461,12 @@ class Approver:
         sees = self._permissions.mode("screen.capture") if self._permissions is not None else modes.ASK
         if name == "screen.input" and sees != modes.DENY:
             shown["hints"] = (*shown["hints"], _INPUT_READ_HINT)
+        if grave is not None:
+            shown["hints"] = (_GRAVE_HINTS.get(grave, _GRAVE_HINTS[brake.DELETE]), *shown["hints"])
+        if guarded:
+            shown["hints"] = (_OWN_HINT, *shown["hints"])
         with self._asking:
-            decision = self._ask(Request(name, title, detail, rule, **shown))
+            decision = self._ask(Request(name, title, detail, rule, local=guarded, **shown))
         if decision is Decision.ALLOW_ALWAYS:
             if rule is None:
                 decision = Decision.ALLOW

@@ -86,6 +86,13 @@
                                          Glyph="&#xE756;"
                                          Header="Ejecutar comandos" />
 
+                <controls:PermissionCard x:Name="BrakeCard"
+                                         CanAsk="False"
+                                         Command="system.brake"
+                                         Description="Aunque los comandos estén en «sin preguntar», se te pregunta antes de borrar carpetas enteras fuera de tus proyectos, formatear un disco, tocar el arranque, borrar claves del registro, desinstalar programas, borrar una cuenta, vaciar la Papelera o descartar trabajo en git. Solo lee el texto del comando: frena los errores, no es una garantía."
+                                         Glyph="&#xE7BA;"
+                                         Header="Preguntar siempre lo que no tiene vuelta atrás" />
+
                 <controls:PermissionCard x:Name="AdminCard"
                                          AlwaysAsks="True"
                                          Command="system.admin"

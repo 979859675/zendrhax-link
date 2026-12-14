@@ -47,6 +47,7 @@ public partial class App : Application
         _toasts = Toasts.TryStart(() => _ui.TryEnqueue(OpenChat));
         _engine.StatusChanged += () => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + _engine.StatusText);
         _engine.MuseMessage += OnMuseMessage;
+        _engine.Tampered += OnTampered;
         _engine.Asked += ShowApproval;
         _engine.AskClosed += CloseApproval;
         _engine.ApprovalsInvalidated += CloseApprovals;
@@ -151,6 +152,36 @@ public partial class App : Application
         {
             _main.Show("chat");
             ShowMain();
+        }
+    }
+
+    private void OpenActivity()
+    {
+        if (!_quitting)
+        {
+            _main.Show("activity");
+            ShowMain();
+        }
+    }
+
+    /// <summary>Los ajustes cambiaron sin pasar por la app: el dueño tiene que saberlo siempre.</summary>
+    private void OnTampered(string what, bool closed)
+    {
+        if (_quitting)
+        {
+            return;
+        }
+        var title = Loc.T("Alguien cambió los ajustes de Zendrhax Link desde fuera");
+        var text = (what, closed) switch
+        {
+            ("permissions", true) => Loc.T("Los permisos se cambiaron con la app cerrada y han vuelto a los de fábrica. Revísalos."),
+            ("rules", true) => Loc.T("Las reglas de «permitir siempre» se cambiaron con la app cerrada y se han quitado."),
+            ("pause", true) => Loc.T("La pausa se cambió con la app cerrada: Muse sigue en pausa hasta que la quites."),
+            _ => Loc.T("Se han dejado como estaban. Míralo en Actividad."),
+        };
+        if (_toasts?.Show(title, text, () => _ui.TryEnqueue(OpenActivity)) != true)
+        {
+            _tray.Notify(title, text);
         }
     }
 

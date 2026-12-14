@@ -271,6 +271,17 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
 - **Ventanas que Muse no puede tocar:** las de esta app (ahí es donde el dueño
   le da o le quita permiso: no puede pulsar su propio "Permitir"), los avisos
   de seguridad de Windows y los programas que corren como administrador.
+- **Cómo reconoce el motor la app** (`desktop_input.own`): por el nombre del
+  programa (`zendrhaxlink.exe` y el anterior, `musewindows.exe`) y por el
+  número de proceso que la app le pasa al arrancarlo (`MUSEWIN_APP_PID`), que
+  vale aunque el ejecutable se llame de otra forma. De la 0.1.15 a la 0.1.45
+  el motor solo miraba el nombre anterior al cambio de nombre, así que la
+  barrera no saltaba: con ratón y teclado permitidos, Muse podía pulsar en la
+  ventana de la app, y «la ventana de delante» podía ser la de permiso. Lo
+  avisó un usuario el 2026-12-14. Desde entonces `screen.read` tampoco lee la
+  ventana de la app cuando Muse la pide por su título (antes solo se la
+  saltaba al elegir «la de delante»). Una prueba compara ahora el nombre del
+  guardia con el del proyecto y el del instalador.
 - **El dueño manda:** si mueve el ratón o mantiene pulsada Esc, se deja lo que
   quedaba y a Muse se le dice que pregunte antes de seguir.
 - La ventana de permiso cuenta los pasos en orden y sin coordenadas ("Hacer
@@ -893,6 +904,87 @@ en directo sin hora, así que la respuesta se confirma leyendo el historial
 cuando Muse repite el comando. Cada comando distinto necesita su «sí». El
 registro del motor (`chat approval: ...`) dice qué pasó en cada paso.
 
+### Lo que es de la propia app (`own_files.py`)
+
+En `%LOCALAPPDATA%\MuseWindows` están los permisos, las reglas de «permitir
+siempre», la pausa, el token, las claves del dispositivo, la sesión del chat y
+Actividad. Quien escriba ahí se da permisos sin pasar por ninguna ventana (lo
+avisó un usuario el 2026-12-14, junto con el fallo del guardia de ventanas).
+Lo que hay:
+
+- **Los comandos de archivos lo rechazan siempre.** `file.read`, `file.text`,
+  `file.glob`, `file.grep`, `file.write`, `file.edit`, `file.create` y
+  `file.restore` devuelven un error si la ruta cae en esa carpeta, diga lo que
+  diga el permiso, y antes de validar o preguntar nada. Escribir en la carpeta
+  donde está instalado el programa se rechaza igual (el motor es código que se
+  puede cambiar). La ruta se compara resuelta (enlaces, mayúsculas, `\\?\`,
+  nombres cortos, otra entrada a la misma carpeta) y las búsquedas desde más
+  arriba no entran. Excepción: leer la salida larga de un comando
+  (`long_output`). En Actividad queda como «Bloqueado: es de la propia app».
+- **Un comando que nombre esa carpeta se pregunta siempre en el PC**, aunque
+  los comandos estén en «sin preguntar»: nunca por el chat ni con «permitir
+  siempre», y la ventana lo dice. Solo lee el texto del comando: es un freno,
+  no un muro.
+- **Sello.** Lo que la app guarda (permisos, reglas, pausa) deja al lado la
+  huella de lo guardado (`.seal`). Cada 3 s se compara el archivo con lo que
+  la app tiene en memoria: si alguien lo cambió, se repone, se anota en
+  Actividad y sale un aviso de Windows. Al arrancar, si el archivo no es el
+  que la app selló, se cambió con la app cerrada: los permisos vuelven a los
+  de fábrica, las reglas se quitan y la pausa se queda puesta, y se avisa. Un
+  archivo sin sello (de una versión anterior) se acepta y se sella.
+- **Sin ratón ni teclado mientras un permiso espera en el chat.** Con el
+  ratón y el teclado en «sin preguntar», Muse podría teclear el «sí» en un
+  chat abierto en el navegador, que llega como escrito por el dueño. Mientras
+  haya una pregunta esperando, `screen.input` no se ejecuta; y un «sí» que
+  llega a la vez que el PC teclea no cuenta.
+- **La ventana de la app** tampoco se fotografía por su título
+  (`screen.capture`), igual que no se lee ni se pulsa.
+
+**Lo que no impide.** Con «Ejecutar comandos» en «sin preguntar», Muse actúa
+con el usuario de Windows del dueño: puede escribir en esa carpeta escondiendo
+la ruta, rehacer el sello o cambiar Actividad. La app lo dice al quitar la
+pregunta («…puede cambiar cualquier archivo de este PC, incluidos estos
+permisos») y en la portada. Cerrarlo de verdad exige separar el motor en un
+servicio de Windows con otro usuario.
+
+### El freno: lo que no tiene vuelta atrás (`brake.py`)
+
+Con «Ejecutar comandos» en «sin preguntar» nadie ve el comando antes de que se
+ejecute, y las copias de 14 días solo cubren lo que Muse cambia con sus
+herramientas de archivos: lo que borra un comando no tiene copia. Por eso hay
+comandos que se preguntan aunque el permiso diga que no:
+
+- **Borrar en bloque** (`Remove-Item -Recurse`, `rm -r`, `rd /s`, `del /s`, un
+  borrado con comodines, o uno que recibe por tubería lo que borra) cuando el
+  destino no está dentro de un proyecto del dueño (página Proyectos) ni de la
+  carpeta temporal. Borrar `node_modules` o `build` dentro de un proyecto no
+  frena; borrar el proyecto entero, sí. Se sigue la carpeta de trabajo (`cwd`,
+  `cd`) y se resuelven `~`, `$HOME` y las variables de entorno; una ruta que
+  no se sabe leer (`$carpeta`, otro intérprete como WSL o bash) frena.
+  También `[IO.Directory]::Delete`, `rmtree` y `robocopy /MIR`.
+- **Discos y arranque:** `Format-Volume`, `format X:`, `Clear-Disk`,
+  `diskpart`, `bcdedit`, `cipher /w`, borrar puntos de restauración.
+- **Registro:** `reg delete` de una clave entera, `Remove-Item` sobre `HKCU:`.
+- **Desinstalar:** `winget`/`choco`/`scoop uninstall`, `msiexec /x`,
+  `Remove-AppxPackage`, quitar componentes de Windows.
+- **Cuentas:** `Remove-LocalUser`, `net user … /delete`.
+- **La Papelera:** `Clear-RecycleBin`.
+- **git:** `reset --hard`, `clean -f`, `push --force`.
+
+Se pregunta como cualquier permiso (ventana del PC o chat), con el motivo en
+primer lugar, y un «permitir siempre» no lo cubre ni se ofrece. Lo que no
+frena queda como estaba: `taskkill`, `pip uninstall` o borrar un archivo
+suelto solo llevan la nota de `caution.py`. Mandar una carpeta a la Papelera
+no frena, y la ayuda de Muse le da la receta: es la salida con vuelta atrás.
+
+El interruptor es `system.brake` («Preguntar siempre lo que no tiene vuelta
+atrás», en Permisos › Acciones). Viene encendido, ningún perfil lo toca y
+apagarlo pide confirmación.
+
+**Lo que no ve.** Solo lee el texto del comando: un script que borra por
+dentro, un programa propio o un comando armado con variables pasan. Frena el
+error, que es lo corriente; no a quien quiera saltárselo.
+
 ### Sesiones (`muse-session`)
 
 `system.run` arranca un PowerShell nuevo cada vez y dura 10 minutos como mucho.
@@ -985,6 +1077,13 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 - Icono en la bandeja: clic para abrir, clic derecho para el menú (sigue el
   modo claro u oscuro de Windows). Cerrar la ventana la deja en la bandeja;
   "Cerrar Muse" la cierra de verdad. `--tray` arranca sin abrir la ventana.
+- Enlaces del chat (`ChatLinks.cs`): un enlace externo que el chat abre en
+  ventana nueva va al navegador predeterminado, donde el dueño tiene sus
+  sesiones. Se quedan en la app las páginas de Muse y de cuenta de Meta
+  (`muse.ai`, `meta.com`, `meta.ai`, `facebook.com`, `instagram.com` y sus
+  subdominios), las ventanas que piden medidas (los diálogos de inicio de
+  sesión), las que el dueño no pidió y todo lo que no sea http(s). La
+  navegación dentro de la propia página no se toca.
 - Memoria: lo que más ocupa es el navegador del chat (WebView2, 400–600 MB con
   muse.ai abierto). Con la ventana cerrada un minuto, la app lo suelta y se
   queda en unos 200 MB entre app y motor; al reabrirla, el chat se vuelve a
@@ -1111,6 +1210,19 @@ adjunto y la etiqueta `v0.1.N`. En Configuración › Actualizaciones:
   conservando la vinculación y los permisos.
 - Lleva la guía de vinculación (`docs/`) y los scripts de WSL (`engine/tools/wsl/`).
 - Emparejar un PC nuevo sigue siendo el paso de WSL de abajo.
+
+### Paquete de winget (`installer/winget.ps1`)
+
+    powershell -ExecutionPolicy Bypass -File installer/winget.ps1 -Version 0.1.44
+
+Escribe en `dist/winget/manifests/z/Zendrhax/ZendrhaxLink/<versión>/` los
+cuatro archivos del paquete `Zendrhax.ZendrhaxLink` a partir de las plantillas
+de `installer/winget/` y los valida con `winget validate`. No instala ni envía
+nada. Antes comprueba que la release `v<versión>` está publicada y que el
+instalador de `dist/` pesa y tiene la huella del publicado. El paquete se
+envía aparte, como una petición a `microsoft/winget-pkgs`, una por versión;
+no hace falta enviarlas todas. El código de salida 7 del instalador (la app
+está abierta) se declara como «en uso por la aplicación».
 
 ## Emparejado (una sola vez, desde WSL)
 

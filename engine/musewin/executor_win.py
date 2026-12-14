@@ -789,7 +789,8 @@ class WindowsExecutor(base.Executor):
         return None     # el de verdad; las pruebas ponen otro
 
     def _capture(self, monitor: int | None, window: str | None):
-        return screen.capture(monitor, window)
+        desktop = self._desktop() or desktop_input.Desktop()
+        return screen.capture(monitor, window, skip=lambda handle: desktop_input.own(desktop.info(handle)))
 
     def _read_window(self, window: str | None):
         return screen_text.read(window)

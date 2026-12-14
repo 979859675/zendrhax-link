@@ -63,6 +63,15 @@ la pantalla y manejar el ratón y el teclado, incluso como administrador si lo
 permites.
 
 - Cada permiso que pongas en "sin preguntar" es decisión tuya.
+- Con "Ejecutar comandos" en "sin preguntar", Muse puede cambiar cualquier
+  archivo de tu PC, también los permisos de esta app: es darle la llave. La app
+  frena los atajos y te avisa si sus ajustes cambian por fuera, pero no es una
+  caja fuerte frente a un agente con comandos libres.
+- Lo que no tiene vuelta atrás se pregunta siempre, aunque los comandos estén en
+  "sin preguntar": borrar carpetas enteras fuera de tus proyectos, formatear un
+  disco, tocar el arranque, borrar claves del registro, desinstalar, borrar una
+  cuenta, vaciar la Papelera o descartar trabajo en git. Puedes apagarlo. Solo
+  lee el texto del comando: frena errores, no es una garantía.
 - Puedes parar a Muse en cualquier momento con "Pausar a Muse", en el icono
   junto al reloj o en Permisos: el PC rechaza todo hasta que reanudes. Si lo
   eliges, la pausa cierra también las terminales que Muse dejó abiertas.

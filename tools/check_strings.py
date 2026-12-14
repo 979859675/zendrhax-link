@@ -78,9 +78,11 @@ def engine_keys() -> set[str]:
             keys.update(text for _pattern, text in ast.literal_eval(node.value))
         if "_SCREEN_HINT" in names:
             keys.add(ast.literal_eval(node.value))
+        if "_GRAVE_HINTS" in names:
+            keys.update(constant.value for constant in node.value.values)
         if "_INPUT_HINTS" in names:
             keys.update(ast.literal_eval(node.value))
-        if {"_READ_HINT", "_INPUT_READ_HINT", "_GLOB_HINT", "_GREP_HINT"} & set(names):
+        if {"_READ_HINT", "_INPUT_READ_HINT", "_GLOB_HINT", "_GREP_HINT", "_OWN_HINT"} & set(names):
             keys.add(ast.literal_eval(node.value))
     return keys
 

@@ -13,10 +13,15 @@ dañado o un valor desconocido vuelven a lo normal, nunca a algo más permisivo.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from pathlib import Path
 from typing import Callable
+
+from musewin import own_files
+
+log = logging.getLogger(__name__)
 
 ASK, ALLOW, DENY = "ask", "allow", "deny"
 
@@ -40,6 +45,8 @@ MODES = {
     "pc.awake": (ALLOW, DENY),
     # Tampoco: que la pausa cierre además las terminales que Muse dejó abiertas (pause.py).
     "pause.terminals": (ALLOW, DENY),
+    # Tampoco: que lo que no tiene vuelta atrás se pregunte aunque los comandos no se pregunten (brake.py).
+    "system.brake": (ALLOW, DENY),
     # No es un comando de Muse: es que el PC le escriba cuando ocurre algo que él encargó (muse-watch).
     "pc.notice": (ALLOW, DENY),
     # Tampoco: es que el dueño pueda responder a los permisos desde el chat cuando no está en el PC.
@@ -58,7 +65,7 @@ MODES = {
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
     "device.health": ALLOW, "device.presence": ALLOW, "presence.app": DENY, "pc.awake": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
-    "chat.approve.admin": DENY, "pause.terminals": DENY,
+    "chat.approve.admin": DENY, "pause.terminals": DENY, "system.brake": ALLOW,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
 }
 
@@ -84,15 +91,53 @@ class Permissions:
         self.path = path
         self._on_change = on_change
         self._lock = threading.Lock()
-        self._modes = dict(DEFAULTS)
+        self._unsaved = False       # una restricción que el disco no dejó guardar
+        # El archivo no es el que la app guardó: se cambió con la app cerrada. Se vuelve a lo de fábrica.
+        self.tampered = own_files.broken(path)
+        self._modes = dict(DEFAULTS) if self.tampered else self._on_disk() or dict(DEFAULTS)
+        if self.tampered:
+            log.warning("permissions: the file is not the one this app saved; back to the defaults")
+            try:
+                self._save(self._modes)
+            except OSError:
+                pass
+        else:
+            own_files.seal(path)
+
+    def _on_disk(self) -> dict | None:
+        """Lo que el archivo dice ahora, completo; None si está pero no se entiende."""
         try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return dict(DEFAULTS)
         except (OSError, ValueError):
-            saved = None
-        if isinstance(saved, dict):
-            for command, mode in saved.items():
-                if command in MODES and mode in MODES[command]:
-                    self._modes[command] = mode
+            return None
+        if not isinstance(saved, dict):
+            return None
+        found = dict(DEFAULTS)
+        for command, mode in saved.items():
+            if command in MODES and mode in MODES[command]:
+                found[command] = mode
+        return found
+
+    def _save(self, current: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        partial = self.path.with_suffix(".tmp")
+        partial.write_text(json.dumps(current, indent=1), encoding="utf-8")
+        os.replace(partial, self.path)
+        own_files.seal(self.path)
+
+    def verify(self) -> bool:
+        """True si el archivo ya no dice lo que la app guardó (alguien lo cambió por fuera): se repone."""
+        with self._lock:
+            changed = not self._unsaved and (self._on_disk() != self._modes or own_files.broken(self.path))
+            if changed or self._unsaved:
+                try:
+                    self._save(self._modes)
+                    self._unsaved = False
+                except OSError:
+                    pass
+            return changed
 
     def mode(self, command: str) -> str:
         with self._lock:
@@ -109,15 +154,13 @@ class Permissions:
         with self._lock:
             current = {**self._modes, command: mode}
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                partial = self.path.with_suffix(".tmp")
-                partial.write_text(json.dumps(current, indent=1), encoding="utf-8")
-                os.replace(partial, self.path)
+                self._save(current)
             except OSError:
                 # Una restricción sigue activa durante la sesión aunque falle el disco.
                 order = (DENY, ASK, ALLOW)
                 if order.index(mode) < order.index(self._modes[command]):
                     self._modes[command] = mode
+                    self._unsaved = True
                 return False
             self._modes = current
         if self._on_change is not None:
@@ -137,15 +180,13 @@ class Permissions:
         with self._lock:
             current = {**self._modes, **modes}
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                partial = self.path.with_suffix(".tmp")
-                partial.write_text(json.dumps(current, indent=1), encoding="utf-8")
-                os.replace(partial, self.path)
+                self._save(current)
             except OSError:
                 order = (DENY, ASK, ALLOW)
                 for command, mode in modes.items():
                     if order.index(mode) < order.index(self._modes[command]):
                         self._modes[command] = mode
+                        self._unsaved = True
                 return False
             self._modes = current
         if self._on_change is not None:

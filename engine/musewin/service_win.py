@@ -16,6 +16,7 @@ import collections
 import ctypes
 import json
 import logging
+import os
 import platform
 import sys
 import threading
@@ -34,7 +35,8 @@ from musewin import app_update, awake, caution, file_backup, first_setup, long_o
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
-from musewin import diagnosis, notices, pair_assistant, pause, profiles, senses, sessions, watches
+from musewin import brake as irreversible, desktop_input, diagnosis, notices, own_files, pair_assistant, pause, profiles, senses
+from musewin import sessions, text_files, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -49,6 +51,13 @@ GUIDE_FILE = Path(__file__).with_name("data") / "guide.md"
 # Lo que se añade a la negativa cuando el permiso que hay que pedir en el chat es para system.admin.
 _ADMIN_IN_CHAT = (" This one runs as administrator: say so in your question, in those words, and that it can "
                   "change anything on the PC.")
+
+# Con el ratón y el teclado en «sin preguntar», Muse podría teclear el «sí» en un chat abierto en el navegador.
+_INPUT_WAITS = ("not run: a permission is waiting for the owner's answer in the chat, and until they answer "
+                "(or it expires) this PC does not use the mouse or the keyboard for you. End your turn and wait "
+                "for their answer")
+TAMPER_CHECK_S = 3.0        # cada cuánto se mira si los ajustes siguen como la app los guardó
+TAMPER_QUIET_S = 600.0      # de un mismo archivo no se avisa más a menudo
 
 _REFUSALS = {
     Decision.DENY: "the owner declined this command on the PC; do not retry it, ask them first",
@@ -201,15 +210,27 @@ class WindowsService(Service):
                                      int((time.monotonic() - started) * 1000))
             return result
         decision = Decision.DENY
+        backups = getattr(self.executor, "backups", None)
+        outputs = getattr(self.executor, "outputs", None)
+        # Lo que es de la propia app no se lee ni se cambia, diga lo que diga el permiso (``own_files``).
+        aimed = backups.resolved(params) if name == file_backup.RESTORE and backups is not None else params
+        shut = own_files.refusal(name, aimed, text_files.where, outputs.holds if outputs is not None else None)
+        waits = (name == "screen.input" and self.chat_approvals is not None and self.approver is not None
+                 and self.approver.modes().get("screen.input") == modes.ALLOW and self.chat_approvals.waiting())
+        if shut or waits:
+            log.info("%s not run: %s", name, "it is the app's own folder" if shut else "a chat answer is awaited")
+            result = error(shut or _INPUT_WAITS)
+            if self.activity is not None:
+                self.activity.record(name, params, Decision.PROTECTED if shut else Decision.ASKED_CHAT, result,
+                                     int((time.monotonic() - started) * 1000))
+            return result
         objection = getattr(self.executor, "objection", None)
         problem = objection(name, params) if objection is not None else None
         if problem:      # una petición mal hecha no llega a preguntarse ni se anota como negada
             log.info("%s not run: the request is not valid", name)
             return error(problem)
-        backups = getattr(self.executor, "backups", None)
         if name == file_backup.RESTORE and backups is not None:
             params = backups.resolved(params)   # el dueño ve qué archivo es, no un identificador
-        outputs = getattr(self.executor, "outputs", None)
         try:
             if (outputs is not None and name in ("file.text", "file.grep", "file.read")
                     and outputs.holds(params.get("path"))):
@@ -220,7 +241,10 @@ class WindowsService(Service):
                 decision, result = Decision.PAUSED, error(pause.REFUSAL)
                 log.info("%s not run: paused", name)
             elif decision.allowed:
+                began_ms = int(time.time() * 1000)
                 result = self.executor.run(name, params, timeout_ms)
+                if name == "screen.input" and self.chat_approvals is not None:
+                    self.chat_approvals.pc_typed(began_ms, int(time.time() * 1000))
                 cut = getattr(self.executor, "was_cut", None)
                 if cut is not None and cut() and self._paused(name):
                     decision, result = Decision.PAUSED, error(pause.STOPPED)
@@ -555,6 +579,34 @@ async def sense_pc(service: WindowsService, watching: senses.Senses, allowed: Ca
             log.exception("sensing the PC failed")
 
 
+async def guard_settings(kept: dict, activity: ActivityLog | None, send: Callable[[dict], None] | None,
+                         poll_s: float = TAMPER_CHECK_S) -> None:
+    """Permisos, reglas y pausa solo los cambia el dueño desde la app: si cambian por fuera, se reponen y se avisa."""
+    told: dict[str, float] = {}
+    first = True
+    while True:
+        for what, holder in kept.items():
+            closed = first and bool(getattr(holder, "tampered", False))
+            try:
+                changed = closed or await asyncio.to_thread(holder.verify)
+            except Exception:
+                log.exception("own files: could not check %s", what)
+                continue
+            now = time.monotonic()
+            if not changed or now - told.get(what, -TAMPER_QUIET_S) < TAMPER_QUIET_S:
+                continue
+            told[what] = now
+            log.warning("own files: %s changed outside the app%s; put back", what,
+                        " while it was closed" if closed else "")
+            if activity is not None:
+                activity.record(own_files.TAMPER, {"what": what + (" closed" if closed else "")}, Decision.PROTECTED,
+                                {"ok": False, "error": "changed outside the app; put back"}, 0)
+            if send is not None:
+                send({"event": "tamper", "what": what, "closed": closed})
+        first = False
+        await asyncio.sleep(poll_s)
+
+
 async def tell_update(service: WindowsService, update: app_update.AppUpdate, allowed: Callable[[], bool],
                       activity: ActivityLog | None, poll_s: float = 20.0) -> None:
     """Le dice a Muse, una vez por versión, que hay una versión nueva de la app.
@@ -611,6 +663,9 @@ def run(app: bool = False) -> int:
     identity = identity_module.load_or_create()
     link = AppLink() if app else None
     send = link.send if link else None
+    if app:
+        # Muse no toca ni lee las ventanas de la app: se reconocen por nombre y por este proceso (desktop_input.own).
+        log.info("own windows: the app is process %s", os.environ.get(desktop_input.APP_PID_VAR) or "not given (by name only)")
     # Para la página «Diagnóstico»: cómo va la conexión, en contadores y sin un solo dato del dueño.
     journal = diagnosis.Journal()
     logging.getLogger().addHandler(journal)
@@ -673,12 +728,19 @@ def run(app: bool = False) -> int:
         journal, token_problem=first_setup.token_problem, paused=lambda: brake.active,
         modes=permissions.as_dict, data_dir=config.state_dir().parent, pairing=pairing, version=__version__)
 
+    def grave(name: str, params: dict) -> str | None:
+        """El freno: lo que no tiene vuelta atrás se pregunta siempre, si el dueño no lo apagó."""
+        if permissions.mode(irreversible.SWITCH) != "allow":
+            return None
+        mine = [item["path"] for item in listed.listing() if not item["missing"]]
+        return irreversible.reason(name, params, executor.account.home, irreversible.safe_roots(mine))
+
     async def main() -> None:
         service = WindowsService(
             identity=identity,
             executor=executor,
             sdk_token=sdk_token,
-            approver=Approver(chat.ask if chat else ask_with_dialog, rules, permissions),
+            approver=Approver(chat.ask if chat else ask_with_dialog, rules, permissions, grave=grave),
             chat_approvals=chat,
             activity=ActivityLog(activity_log_path(),
                                  on_record=(lambda entry: send({"event": "activity", "entry": entry}))
@@ -820,7 +882,9 @@ def run(app: bool = False) -> int:
             if not pairing.recover():
                 pairing.refresh()
         activity = service.activity
-        tasks = [asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
+        kept = {"permissions": permissions, "rules": rules, "pause": brake}
+        tasks = [asyncio.ensure_future(guard_settings(kept, activity, send)),
+                 asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
                  asyncio.ensure_future(sense_pc(service, watching, may_notify, activity)),
                  asyncio.ensure_future(tell_update(service, update, may_notify, activity)),
                  asyncio.ensure_future(keep_awake(keeper))]

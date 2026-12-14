@@ -35,6 +35,8 @@ import time
 import tempfile
 from pathlib import Path
 
+from musewin import own_files
+
 MAX_TEXT_BYTES = 192 * 1024         # por respuesta: lo mismo que ya puede devolver system.run
 DEFAULT_LINES = 2000
 MAX_LINES = 20000
@@ -208,6 +210,7 @@ def _walk(folder: str, pattern: str, deadline: float):
     wanted = pattern.lower()
     depth = None if "**" in pattern else pattern.count("/")
     home = os.path.normcase(str(Path.home()))
+    shut = own_files.shut()     # la carpeta de la propia app: ni se entra ni se enseña
     for current, folders, files in os.walk(folder, topdown=True, onerror=None):
         if time.monotonic() > deadline:
             yield None, None
@@ -215,6 +218,7 @@ def _walk(folder: str, pattern: str, deadline: float):
         inside = os.path.relpath(current, folder)
         level = 0 if inside == "." else inside.count(os.sep) + 1
         folders[:] = [] if depth is not None and level >= depth else _pruned(folders, wanted)
+        folders[:] = [name for name in folders if os.path.normcase(os.path.join(current, name)) not in shut]
         if os.path.normcase(current) == home:
             # .gradle, .nuget, .vscode...: lo que los programas dejan en la carpeta del dueño.
             folders[:] = [name for name in folders if not name.startswith(".") or name.lower() in wanted]

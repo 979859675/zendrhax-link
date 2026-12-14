@@ -3,6 +3,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.Web.WebView2.Core;
 
 namespace MuseWindows;
 
@@ -98,7 +99,40 @@ public sealed partial class MainWindow : Window
         if (_web is null)
         {
             _web = new WebView2 { Source = new Uri(ChatAddress) };
+            _web.CoreWebView2Initialized += OnChatReady;
             WebHost.Children.Add(_web);
+        }
+    }
+
+    private static void OnChatReady(WebView2 sender, CoreWebView2InitializedEventArgs args)
+    {
+        if (args.Exception is null && sender.CoreWebView2 is { } chat)
+        {
+            chat.NewWindowRequested += OnNewWindow;
+        }
+    }
+
+    /// <summary>
+    /// Un enlace externo del chat se abre en el navegador del dueño. Sin esto, el
+    /// navegador interno abre una ventana suelta que no tiene sus sesiones.
+    /// </summary>
+    private static void OnNewWindow(CoreWebView2 sender, CoreWebView2NewWindowRequestedEventArgs args)
+    {
+        var features = args.WindowFeatures;
+        var target = ChatLinks.Outside(args.Uri, args.IsUserInitiated, features.HasSize || features.HasPosition);
+        if (target is null)
+        {
+            return;
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
+            args.Handled = true;
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Sin navegador que lo abra, se queda como antes: en una ventana de la app.
+            Paths.LogAppError(error);
         }
     }
 

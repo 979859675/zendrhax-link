@@ -33,7 +33,11 @@ MAX_WAIT_S = 5.0
 MAX_SCROLL = 30
 MAX_VIEW_AGE_S = 300        # una foto más vieja ya no dice dónde están las cosas
 TAKEOVER_PX = 12            # lo que tiene que moverse el ratón para entender que lo cogió el dueño
-OWN_APP = "musewindows.exe"
+# La propia app, por su nombre de hoy y por el anterior al cambio de nombre. La app
+# dice además su número de proceso al arrancar el motor: vale aunque el ejecutable
+# se llame de otra forma.
+OWN_APPS = ("zendrhaxlink.exe", "musewindows.exe")
+APP_PID_VAR = "MUSEWIN_APP_PID"
 SECURITY_PROMPTS = ("consent.exe", "credentialuibroker.exe", "logonui.exe")
 
 POINTER_STEPS = ("click", "double_click", "right_click", "move", "drag", "scroll")
@@ -103,6 +107,17 @@ class WindowInfo:
     title: str = ""
     process: str = ""               # el nombre del programa, en minúsculas
     elevated: bool = False          # corre como administrador (o no se deja mirar)
+
+
+def own(info: WindowInfo) -> bool:
+    """La ventana es de la propia app: ahí decide el dueño, y Muse ni la toca ni la lee."""
+    if info.process in OWN_APPS:
+        return True
+    try:
+        app = int(os.environ.get(APP_PID_VAR, "") or 0)
+    except ValueError:
+        app = 0
+    return bool(app) and info.pid == app
 
 
 _view: View | None = None
@@ -286,7 +301,7 @@ def _where(view: View | None, step: Step, desktop: "Desktop | None") -> str:
 def _guard(info: WindowInfo, index: int) -> None:
     """Las ventanas que Muse no puede tocar."""
     step = f"step {index}: " if index else ""
-    if info.process == OWN_APP:
+    if own(info):
         raise InputError(f"{step}that is the Muse app's own window, where the owner decides what you "
                          "may do; you cannot click or type in it")
     if info.process in SECURITY_PROMPTS:

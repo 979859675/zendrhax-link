@@ -27,6 +27,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from musewin import own_files
+
 log = logging.getLogger(__name__)
 
 # Lo único que sigue respondiendo en pausa: los ajustes de la app. (La guía, ``device.guide``,
@@ -64,7 +66,41 @@ class Pause:
         self._on_change = on_change
         self._lock = threading.Lock()
         self._since = ""
+        # El archivo de la pausa no es el que la app dejó (o falta el que dejó): en la duda, en pausa.
+        self.tampered = own_files.broken(path)
         self._active = self._load()
+        if self.tampered:
+            log.warning("pause: the pause file is not the one this app left; staying paused")
+            if not self._active:
+                self._active, self._since = True, time.strftime("%Y-%m-%dT%H:%M:%S%z")
+            try:
+                self._write()
+            except OSError:
+                pass
+        else:
+            own_files.seal(path)
+
+    def _write(self) -> None:
+        """Deja el archivo como está la pausa en memoria."""
+        if self._active:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temp = self.path.with_suffix(".tmp")
+            temp.write_text(json.dumps({"since": self._since}), encoding="utf-8")
+            os.replace(temp, self.path)
+        else:
+            self.path.unlink(missing_ok=True)
+        own_files.seal(self.path)
+
+    def verify(self) -> bool:
+        """True si la pausa del disco no es la que la app dejó (alguien la cambió por fuera): se repone."""
+        with self._lock:
+            if self.path.exists() == self._active and not own_files.broken(self.path):
+                return False
+            try:
+                self._write()
+            except OSError:
+                pass
+            return True
 
     def _load(self) -> bool:
         try:
@@ -104,6 +140,7 @@ class Pause:
                     temp = self.path.with_suffix(".tmp")
                     temp.write_text(json.dumps({"since": self._since}), encoding="utf-8")
                     os.replace(temp, self.path)
+                    own_files.seal(self.path)
                 except OSError as exc:
                     saved = False
                     log.warning("pause: could not be saved (%s); it holds until the engine restarts",
@@ -113,6 +150,7 @@ class Pause:
                     self.path.unlink(missing_ok=True)
                     self._active = False
                     self._since = ""
+                    own_files.seal(self.path)
                 except OSError as exc:      # si no se puede guardar que se quitó, sigue puesta
                     saved = False
                     log.warning("pause: could not be lifted (%s); still paused", type(exc).__name__)

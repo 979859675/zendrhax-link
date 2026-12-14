@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: Zendrhax.ZendrhaxLink
+PackageVersion: __VERSION__
+MinimumOSVersion: 10.0.19041.0
+InstallerType: inno
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+ProductCode: '{6F0B8C52-3D0E-4B7C-9C1E-5A6D2E7B41F3}_is1'
+ReleaseDate: __DATE__
+AppsAndFeaturesEntries:
+- DisplayName: Zendrhax Link
+  Publisher: Zendrhax
+  ProductCode: '{6F0B8C52-3D0E-4B7C-9C1E-5A6D2E7B41F3}_is1'
+ExpectedReturnCodes:
+- InstallerReturnCode: 7
+  ReturnResponse: packageInUseByApplication
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/rody8708/zendrhax-link/releases/download/v__VERSION__/ZendrhaxLink-Setup-__VERSION__.exe
+  InstallerSha256: __SHA256__
+ManifestType: installer
+ManifestVersion: 1.28.0

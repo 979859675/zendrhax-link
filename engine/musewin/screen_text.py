@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from musewin import screen
-from musewin.desktop_input import OWN_APP, Desktop
+from musewin.desktop_input import Desktop, own
 
 SCRIPT = Path(__file__).with_name("data") / "read_window.ps1"
 READ_TIMEOUT_S = 15
@@ -149,10 +149,10 @@ def _in_front(desktop: Desktop) -> int:
     permiso, que se está cerrando): "la de delante" es la que hay justo detrás.
     """
     front = desktop.foreground()
-    if front.handle and front.process != OWN_APP:
+    if front.handle and not own(front):
         return front.handle
     for handle in desktop.open_windows():
-        if not desktop.minimized(handle) and desktop.info(handle).process != OWN_APP:
+        if not desktop.minimized(handle) and not own(desktop.info(handle)):
             return handle
     return 0
 
@@ -165,6 +165,9 @@ def read(window: str | None = None, desktop: Desktop | None = None, run=_run_scr
             handle = desktop.find(window)
             if not handle:
                 raise ReadError(f"no open window has {window!r} in its title")
+            if own(desktop.info(handle)):
+                raise ReadError("that is the Muse app's own window, where the owner decides what you may do; "
+                                "you cannot read it or act on it. `device.help` says what the app has")
         else:
             handle = _in_front(desktop)
             if not handle:

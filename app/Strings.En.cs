@@ -902,5 +902,51 @@ internal static class Strings
             "Muse is paused, so turning this on closes right now the terminals it left open, with whatever is " +
             "running in them. This cannot be undone.",
         ["Cerrarlas"] = "Close them",
+        ["Nombra la carpeta de la propia app, donde están tus permisos y claves: por eso se pregunta siempre aquí"] =
+            "It names the app's own folder, where your permissions and keys are: that is why it is always asked here",
+        ["Se dejó como estaba"] = "It was put back as it was",
+        ["Bloqueado: es de la propia app"] = "Blocked: it belongs to the app itself",
+        ["Cambio en los ajustes hecho fuera de la app"] = "Settings changed from outside the app",
+        ["Los permisos"] = "The permissions",
+        ["Las reglas de «permitir siempre»"] = "The \"always allow\" rules",
+        ["La pausa de Muse"] = "The pause of Muse",
+        ["{0}: cambio hecho con la app cerrada"] = "{0}: changed while the app was closed",
+        ["{0}: cambio hecho desde fuera de la app"] = "{0}: changed from outside the app",
+        ["Alguien cambió los ajustes de Zendrhax Link desde fuera"] = "Someone changed the Zendrhax Link settings from outside",
+        ["Los permisos se cambiaron con la app cerrada y han vuelto a los de fábrica. Revísalos."] =
+            "The permissions were changed while the app was closed and are back to the defaults. Review them.",
+        ["Las reglas de «permitir siempre» se cambiaron con la app cerrada y se han quitado."] =
+            "The \"always allow\" rules were changed while the app was closed and have been removed.",
+        ["La pausa se cambió con la app cerrada: Muse sigue en pausa hasta que la quites."] =
+            "The pause was changed while the app was closed: Muse stays paused until you lift it.",
+        ["Se han dejado como estaban. Míralo en Actividad."] = "They were put back as they were. See Activity.",
+        ["Con los comandos sin preguntar, Muse puede cambiar cualquier archivo de este PC, incluidos estos permisos."] =
+            "With commands not asked first, Muse can change any file on this PC, including these permissions.",
+        ["Preguntar siempre lo que no tiene vuelta atrás"] =
+            "Always ask before what cannot be undone",
+        ["Aunque los comandos estén en «sin preguntar», se te pregunta antes de borrar carpetas enteras fuera de tus proyectos, formatear un disco, tocar el arranque, borrar claves del registro, desinstalar programas, borrar una cuenta, vaciar la Papelera o descartar trabajo en git. Solo lee el texto del comando: frena los errores, no es una garantía."] =
+            "Even with commands set to “without asking”, you are asked before deleting whole folders outside your projects, formatting a disk, touching the boot settings, deleting registry keys, uninstalling programs, deleting an account, emptying the Recycle Bin or discarding work in git. It only reads the text of the command: it stops mistakes, it is not a guarantee.",
+        ["¿Dejar de preguntar lo que no tiene vuelta atrás?"] =
+            "Stop asking before what cannot be undone?",
+        ["Con esto apagado y los comandos en «sin preguntar», Muse podrá borrar carpetas enteras, formatear un disco o desinstalar programas sin que nadie lo vea antes.\n\nLas copias de 14 días solo cubren lo que Muse cambia con sus herramientas de archivos, no lo que borra un comando."] =
+            "With this off and commands set to “without asking”, Muse can delete whole folders, format a disk or uninstall programs without anyone seeing it first.\n\nThe 14-day copies only cover what Muse changes with its file tools, not what a command deletes.",
+        ["Apagarlo"] =
+            "Turn it off",
+        ["Dejarlo encendido"] =
+            "Leave it on",
+        ["Borra carpetas enteras o muchos archivos a la vez, fuera de tus proyectos: no tiene vuelta atrás, por eso se pregunta siempre"] =
+            "It deletes whole folders or many files at once, outside your projects: it cannot be undone, so it is always asked",
+        ["Formatea o borra un disco, o cambia el arranque de Windows: no tiene vuelta atrás, por eso se pregunta siempre"] =
+            "It formats or wipes a disk, or changes how Windows boots: it cannot be undone, so it is always asked",
+        ["Borra claves enteras del registro de Windows: no tiene vuelta atrás, por eso se pregunta siempre"] =
+            "It deletes whole keys from the Windows registry: it cannot be undone, so it is always asked",
+        ["Desinstala programas o componentes de Windows: por eso se pregunta siempre"] =
+            "It uninstalls programs or Windows components, so it is always asked",
+        ["Borra una cuenta de usuario de Windows: no tiene vuelta atrás, por eso se pregunta siempre"] =
+            "It deletes a Windows user account: it cannot be undone, so it is always asked",
+        ["Vacía la Papelera de reciclaje, que es la vuelta atrás de lo borrado: por eso se pregunta siempre"] =
+            "It empties the Recycle Bin, which is the way back for what was deleted, so it is always asked",
+        ["Descarta trabajo sin guardar o reescribe el historial en git: no tiene vuelta atrás, por eso se pregunta siempre"] =
+            "It discards unsaved work or rewrites history in git: it cannot be undone, so it is always asked",
     };
 }
