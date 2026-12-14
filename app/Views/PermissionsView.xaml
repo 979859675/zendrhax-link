@@ -21,7 +21,7 @@
                      Severity="Informational" />
 
             <controls:SettingCard Margin="0,0,0,8"
-                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha; puedes cerrarlas en la pestaña «Terminales»."
+                                  Description="El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que Muse dejó abiertas siguen en marcha, salvo que en la pestaña «Terminales» elijas cerrarlas al pausar."
                                   Glyph="&#xE769;"
                                   Header="Pausar a Muse">
                 <ToggleSwitch x:Name="PauseSwitch"
@@ -158,6 +158,12 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Text="Las terminales que Muse dejó abiertas. No tienen ventana, pero aquí puedes ver lo que hay en cada una, escribir en ella o cerrarla."
                            TextWrapping="Wrap" />
+                <controls:PermissionCard x:Name="PauseTerminalsCard"
+                                         CanAsk="False"
+                                         Command="pause.terminals"
+                                         Description="Al pausar a Muse se cierran también estas terminales, con lo que esté en marcha dentro (una compilación, un servidor). Viene apagado: sin esto, la pausa las deja seguir."
+                                         Glyph="&#xE769;"
+                                         Header="Cerrarlas al pausar a Muse" />
                 <TextBlock x:Name="NoSessionsText" Text="Ninguna ahora mismo." />
                 <ItemsControl x:Name="SessionsList">
                     <ItemsControl.ItemTemplate>

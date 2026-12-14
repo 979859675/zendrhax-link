@@ -22,7 +22,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard];
+        _cards = [RunCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -211,6 +211,8 @@ public sealed partial class PermissionsView : UserControl
             "ask" when card.Command == "screen.input" && Saved(card) == "deny" => await ConfirmInput(),
             "allow" when card.Command == "chat.approve" => await ConfirmChat(),
             "allow" when card.Command == "chat.approve.admin" => await ConfirmChatAdministrator(),
+            "allow" when card.Command == "pause.terminals" && _engine.Paused && _engine.Sessions.Count > 0
+                => await ConfirmCloseTerminalsNow(),
             "allow" when card.CanAsk => await ConfirmWithoutAsking(card),
             _ => true,
         };
@@ -220,6 +222,25 @@ public sealed partial class PermissionsView : UserControl
             return;
         }
         _engine.SetPermission(card.Command, mode);
+    }
+
+    /// <summary>Encenderlo ya en pausa cierra las terminales abiertas en ese momento: se avisa antes.</summary>
+    private async Task<bool> ConfirmCloseTerminalsNow()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Cerrar ahora las terminales abiertas?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T("Muse está en pausa, así que al encenderlo se cierran ya las terminales que dejó abiertas, con lo que esté en marcha dentro. No se puede deshacer."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Cerrarlas"),
+            CloseButtonText = Loc.T("Cancelar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
     /// <summary>Como administrador Muse llega a todo el PC: se explica antes de encenderlo.</summary>

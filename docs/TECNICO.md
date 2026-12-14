@@ -763,9 +763,19 @@ el menú del icono junto al reloj ("Pausar a Muse" / "Reanudar a Muse").
 - La ventana muestra una barra de aviso con "Reanudar a Muse" en todas las
   páginas, y el estado de la cabecera y del icono dice "En pausa".
 
-Lo que no hace: no cierra las terminales de `muse-session` que Muse dejó
-abiertas ni lo que corra dentro (se cierran desde Permisos), y no puede cortar
-un comando de administrador ya lanzado, porque corre elevado.
+- Las terminales de `muse-session` que Muse dejó abiertas: de fábrica la pausa
+  no las toca (no es Muse actuando) y se cierran a mano en Permisos ›
+  Terminales. Con el interruptor "Cerrarlas al pausar a Muse" de esa pestaña
+  (`pause.terminals`, apagado de fábrica), la pausa las cierra también, con lo
+  que corra dentro: se les pide a todas que cierren, se espera 3 s una sola
+  vez y a la que siga abierta se le mata el árbol de procesos
+  (`sessions.stop_open`). Encenderlo ya en pausa las cierra en ese momento, y
+  la app lo avisa antes. Es un ajuste del dueño: ningún perfil lo toca y Muse
+  no tiene comando que lo cambie; su ayuda le dice que una terminal que falta
+  pudo cerrarla el dueño.
+
+Lo que no hace: no puede cortar un comando de administrador ya lanzado, porque
+corre elevado.
 
 Probado: `PauseTest` (rechazo, ayuda, reinicio, corte de un comando en
 marcha, cierre de preguntas) y, en la copia de desarrollo con el motor de
@@ -1154,6 +1164,16 @@ el usuario pulsa el botón:
   si no existe, apunta que no había ninguna. A partir de ahí, una distribución
   con ese nombre cuya identidad no coincida se conserva y se usa un nombre
   nuevo con sufijo. Eliminar desde la app requiere que la identidad coincida.
+- **Al crearla.** Antes de `wsl --install` se apunta el nombre como pendiente
+  (solo si ese nombre no existe todavía). Al acabar se espera hasta 20 s a que
+  Windows apunte su identidad. Si no llega, se mira la lista de `wsl` y se dice
+  cuál de las dos cosas pasó: `linux_missing` (el instalador dijo que acabó
+  pero la distribución no está; lo típico es que falte reiniciar) o
+  `linux_unreadable` (está, pero su identidad no se puede leer). En el segundo
+  caso, el siguiente intento no la descarga otra vez: como el nombre pendiente
+  no existía antes, es de la app, y solo se vuelve a leer su identidad. Hasta
+  la 0.1.42 los dos casos salían como "no se pudo verificar que este Linux
+  pertenezca a Zendrhax Link" y cada reintento descargaba otra copia.
 - **Devolución del adaptador.** `usbipd detach` se ejecuta al acabar, al
   fallar y al cancelar. Mientras está prestado hay una marca
   (`bluetooth-lent.json`); si el motor muere a medias, al arrancar lo devuelve.

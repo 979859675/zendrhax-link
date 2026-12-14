@@ -38,6 +38,8 @@ MODES = {
     "presence.app": (ALLOW, DENY),
     # Tampoco es un comando: que el PC no se suspenda mientras Muse trabaja (awake.py).
     "pc.awake": (ALLOW, DENY),
+    # Tampoco: que la pausa cierre además las terminales que Muse dejó abiertas (pause.py).
+    "pause.terminals": (ALLOW, DENY),
     # No es un comando de Muse: es que el PC le escriba cuando ocurre algo que él encargó (muse-watch).
     "pc.notice": (ALLOW, DENY),
     # Tampoco: es que el dueño pueda responder a los permisos desde el chat cuando no está en el PC.
@@ -56,7 +58,7 @@ MODES = {
 DEFAULTS = {
     "system.run": ASK, "system.admin": DENY, "screen.capture": ASK, "screen.input": DENY, "file.read": ASK, "file.write": ASK,
     "device.health": ALLOW, "device.presence": ALLOW, "presence.app": DENY, "pc.awake": ALLOW, "pc.notice": ALLOW, "chat.approve": DENY,
-    "chat.approve.admin": DENY,
+    "chat.approve.admin": DENY, "pause.terminals": DENY,
     "sense.disk": DENY, "sense.crash": DENY, "sense.downloads": DENY, "sense.restart": DENY, "sense.act": DENY,
 }
 

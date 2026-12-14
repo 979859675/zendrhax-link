@@ -693,6 +693,18 @@ def run(app: bool = False) -> int:
         if link is not None:
             loop = asyncio.get_running_loop()
 
+            def close_terminals() -> None:
+                """En pausa y con el interruptor del dueño, se cierran las terminales que Muse dejó."""
+                if not brake.active or permissions.mode(pause.TERMINALS) != "allow":
+                    return
+
+                def work() -> None:     # en un hilo: cerrar por las buenas puede tardar unos segundos
+                    pause.close_terminals(brake, permissions.mode(pause.TERMINALS),
+                                          lambda: sessions.stop_open(sessions_dir()))
+                    link.send({"event": "sessions", "sessions": sessions.listing(sessions_dir())})
+
+                threading.Thread(target=work, name="musewin-pause-terminals", daemon=True).start()
+
             def on_op(message: dict) -> None:
                 if message.get("op") == "forget_rule":
                     rules.remove(message.get("rule"))
@@ -703,6 +715,8 @@ def run(app: bool = False) -> int:
                     link.send(presets.snapshot(permissions.as_dict()))
                     if message.get("command") == "pc.awake":
                         keeper.refresh()        # apagarlo suelta el PC al momento
+                    if message.get("command") == pause.TERMINALS:
+                        close_terminals()       # encenderlo ya en pausa las cierra ahora
                 elif message.get("op") == "set_profile":
                     chosen = presets.modes(message.get("profile"))
                     saved = chosen is not None and permissions.set_many(chosen)
@@ -722,6 +736,7 @@ def run(app: bool = False) -> int:
                         if cut:
                             log.info("pause: %d running command(s) cut off", cut)
                     link.send(brake.snapshot(saved))
+                    close_terminals()
                 elif message.get("op") in ("backup_show", "backup_restore"):
                     # Lo pide el dueño desde Actividad. En un hilo: comparar o copiar puede tardar.
                     threading.Thread(

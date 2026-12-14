@@ -53,6 +53,7 @@ OWNER = "wsl-managed.json"
 MARKER = "bluetooth-lent.json"
 LINUX_STATE = "/var/lib/musegadget-windows"     # donde pair.sh deja la copia de identidad y token
 BACK_WAIT_S = 60
+IDENTITY_WAIT_S = 20        # lo que se espera a que Windows apunte la distribución recién creada
 AWAKE_S = 3600              # lo más que se mantiene despierto el Linux de vinculación
 
 # Instalar WSL como administrador. El wsl.exe que trae Windows a veces solo dice que no está
@@ -614,24 +615,58 @@ class Assistant:
             self._restart = True
             raise Problem("restart_needed")
 
-    def _do_linux(self) -> None:
+    def _listed(self) -> set[str]:
         code, out = self.tools.run(["wsl.exe", "--list", "--quiet"], 30)
         if code:
             raise Problem("linux_failed", out)
-        if self.distro.lower() in {line.strip().lower() for line in out.splitlines()}:
-            # Una instalación anterior sin identificador queda intacta.
-            self.distro = f"{DISTRO}-{os.urandom(4).hex()}"
-        code = self.tools.stream(["wsl.exe", "--install", UBUNTU, "--name", self.distro, "--no-launch"], 3600,
-                                 self._say, self._stop)
-        if code != 0:
-            raise Problem("linux_failed", self._tail())
-        registration = self.tools.distro_id(self.distro)
-        if not registration:
-            raise Problem("linux_identity")
+        return {line.strip().lower() for line in out.splitlines()}
+
+    def _record(self, record: dict) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         temp = self._owner.with_suffix(".tmp")
-        temp.write_text(json.dumps({"name": self.distro, "id": registration}), encoding="utf-8")
+        temp.write_text(json.dumps(record), encoding="utf-8")
         os.replace(temp, self._owner)
+
+    def _pending(self) -> str:
+        """El nombre con el que esta app empezó a crear su Linux sin llegar a apuntar su identidad."""
+        try:
+            owner = json.loads(self._owner.read_text(encoding="utf-8"))
+            if owner.get("pending") is True and owner["name"] == self.distro:
+                return self.distro
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            pass
+        return ""
+
+    def _do_linux(self) -> None:
+        listed = self._listed()
+        if self._pending() and self.distro.lower() in listed:
+            # Un intento anterior la descargó (ese nombre no existía antes) y falló al leer su
+            # identidad: es de esta app. No se descarga otra; solo se vuelve a mirar.
+            self._say(f"'{self.distro}' was already downloaded by an earlier attempt; checking it again.")
+        else:
+            if self.distro.lower() in listed:
+                # Una instalación anterior sin identificador queda intacta.
+                self.distro = f"{DISTRO}-{os.urandom(4).hex()}"
+            # Se apunta antes de crearla, y solo porque ese nombre no existe todavía.
+            self._record({"name": self.distro, "id": "", "pending": True})
+            code = self.tools.stream(["wsl.exe", "--install", UBUNTU, "--name", self.distro, "--no-launch"], 3600,
+                                     self._say, self._stop)
+            if code != 0:
+                raise Problem("linux_failed", self._tail())
+        registration = None
+        for _ in range(IDENTITY_WAIT_S):    # Windows puede tardar un momento en apuntarla
+            registration = self.tools.distro_id(self.distro)
+            if registration:
+                break
+            self.tools.sleep(1)
+        if not registration:
+            # Que se vea cuál de las dos cosas pasó: el mensaje y el arreglo son distintos.
+            present = self.distro.lower() in self._listed()
+            self._say(f"wsl.exe said it finished, but '{self.distro}' is " + (
+                "listed with no readable identity in the registry (HKCU Lxss)." if present
+                else "not in the list of distributions: nothing was installed."))
+            raise Problem("linux_unreadable" if present else "linux_missing", self._tail(4))
+        self._record({"name": self.distro, "id": registration})
         code, out = self.tools.run(self._in_linux("true"), 300)
         if code != 0:
             self._say(out)

@@ -25,6 +25,16 @@ internal static class Strings
         ["No se pudo verificar que este Linux pertenezca a Zendrhax Link. Se ha conservado."] =
             "Could not verify that this Linux distribution belongs to Zendrhax Link. It has been kept.",
         ["Primero hay que devolver el adaptador Bluetooth original."] = "Return the original Bluetooth adapter first.",
+        ["No se pudo hacer este paso como administrador. Vuelve a intentarlo; si se repite, mira «Detalles técnicos»."] =
+            "This step could not be done as administrator. Try again; if it happens again, see “Technical details”.",
+        ["Windows dijo que había instalado el Linux de vinculación, pero no aparece. Reinicia el PC, abre esta app y " +
+         "pulsa «Continuar». Si sigue igual, mira «Detalles técnicos»."] =
+            "Windows said it installed the pairing Linux, but it is not there. Restart the PC, open this app and " +
+            "press “Continue”. If it happens again, see “Technical details”.",
+        ["El Linux de vinculación se descargó, pero Windows no deja comprobar que es el de esta app. Reinicia el PC y " +
+         "pulsa «Continuar»: no se descargará otra vez. Si sigue igual, mira «Detalles técnicos»."] =
+            "The pairing Linux was downloaded, but Windows does not let this app check that it is its own. Restart " +
+            "the PC and press “Continue”: it will not be downloaded again. If it happens again, see “Technical details”.",
         ["¿Cerrar sin confirmar los permisos?"] = "Close without confirming permissions?",
         ["Al reiniciar pueden volver los permisos anteriores. Puedes cancelar y reintentar el guardado."] =
             "Previous permissions may return when restarting. You can cancel and retry saving.",
@@ -681,10 +691,11 @@ internal static class Strings
             "Muse is paused: this PC refuses everything it asks for until you resume.",
         ["El freno de mano: al encenderlo, este PC rechaza todo lo que pida Muse, corta lo que tuviera a medias y " +
          "deja de escribirle, hasta que lo apagues. También está en el icono junto al reloj. Las terminales que " +
-         "Muse dejó abiertas siguen en marcha; puedes cerrarlas en la pestaña «Terminales»."] =
+         "Muse dejó abiertas siguen en marcha, salvo que en la pestaña «Terminales» elijas cerrarlas al pausar."] =
             "The handbrake: while it is on, this PC refuses everything Muse asks for, cuts off whatever it was " +
             "in the middle of and stops writing to it, until you turn it off. It is also on the icon next to " +
-            "the clock. Terminals Muse left open keep running; you can close them in the “Terminals” tab.",
+            "the clock. Terminals Muse left open keep running, unless you choose in the “Terminals” tab to " +
+            "close them when pausing.",
 
         // Diagnóstico
         ["Abrir Configuración"] = "Open Settings",
@@ -847,5 +858,18 @@ internal static class Strings
             "Each kind of action has its own switch: off, asking you every time, or without asking.",
         ["Para dar los permisos cuando no estás delante del PC. Viene apagado."] =
             "For giving permissions when you are away from the PC. It comes switched off.",
+
+        // La pausa que también cierra las terminales
+        ["Cerrarlas al pausar a Muse"] = "Close them when pausing Muse",
+        ["Al pausar a Muse se cierran también estas terminales, con lo que esté en marcha dentro (una compilación, " +
+         "un servidor). Viene apagado: sin esto, la pausa las deja seguir."] =
+            "Pausing Muse also closes these terminals, with whatever is running in them (a build, a server). " +
+            "It comes switched off: without it, a pause lets them keep running.",
+        ["¿Cerrar ahora las terminales abiertas?"] = "Close the open terminals now?",
+        ["Muse está en pausa, así que al encenderlo se cierran ya las terminales que dejó abiertas, con lo que " +
+         "esté en marcha dentro. No se puede deshacer."] =
+            "Muse is paused, so turning this on closes right now the terminals it left open, with whatever is " +
+            "running in them. This cannot be undone.",
+        ["Cerrarlas"] = "Close them",
     };
 }

@@ -12,8 +12,10 @@ un freno, no un permiso más: no pregunta, no mira reglas y vale para todo.
 
 Se guarda en un archivo: una pausa sobrevive a reiniciar el motor, la app o
 el PC. Pausar vale aunque no se pueda guardar; reanudar, solo si se guardó.
-Lo que ya quedó en marcha en una terminal de ``muse-session`` no se toca: no
-es Muse actuando, y el dueño la cierra desde la app si quiere.
+Lo que ya quedó en marcha en una terminal de ``muse-session`` no es Muse
+actuando, y de fábrica no se toca: el dueño la cierra desde la app si quiere.
+Si enciende «Cerrarlas al pausar a Muse» (``pause.terminals``), la pausa las
+cierra también, con lo que hubiera en marcha dentro (``close_terminals``).
 """
 from __future__ import annotations
 
@@ -37,6 +39,23 @@ REFUSAL = ("the owner has paused Zendrhax Link on this PC: nothing you ask for r
 STOPPED = ("stopped: the owner paused Zendrhax Link on this PC while this was running, so it was cut off "
            "part-way and may have left things half done. Do not retry or clean up until they resume; tell "
            "the owner, in the chat, what you were doing.")
+
+
+TERMINALS = "pause.terminals"       # el interruptor del dueño, guardado con los permisos
+
+
+def close_terminals(brake: "Pause", mode: object, close: Callable[[], int]) -> int:
+    """Cierra las terminales que Muse dejó abiertas, si hay pausa y el dueño lo eligió.
+
+    ``close`` las cierra y dice cuántas eran. Sin pausa o con el interruptor apagado no se
+    llama: una terminal solo se cierra sola cuando el dueño ha pedido las dos cosas.
+    """
+    if not brake.active or mode != "allow":
+        return 0
+    closed = close()
+    if closed:
+        log.info("pause: %d terminal(s) closed", closed)
+    return closed
 
 
 class Pause:

@@ -227,7 +227,8 @@ program that asks questions, use `muse-session` inside it: a terminal that stays
 keeps its folder, variables and running programs. `muse-session help` shows every action:
 start, send, read, run (a background job), keys and -Tty (a real terminal for full-screen
 programs), list, stop. The owner can watch these terminals in the app. At most 8; all end
-when the app closes.
+when the app closes. The owner can also close them, one by one or all at once when they
+pause this PC: if a terminal is gone, do not assume its job finished; check, and tell them.
 """,
     "watch": """\
 Having this PC message you later, in the chat: `muse-watch`, inside `system.run`.
@@ -363,6 +364,9 @@ def _overview(state: State) -> str:
             "PAUSED: the owner has paused Zendrhax Link on this PC. Nothing you ask for runs here until they "
             "resume it (from the tray icon or the app); only device.help answers. Do not keep trying: tell "
             "the owner, in the chat, what you could not do. What follows applies again once they resume.", ""]
+        if state.modes.get("pause.terminals") == modes.ALLOW:
+            lines[-2] += (" The owner chose to close your muse-session terminals when pausing: they are gone, "
+                          "with whatever was running in them.")
     lines += [WORKING, "", "What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
     for name, label in _KINDS:
         lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")

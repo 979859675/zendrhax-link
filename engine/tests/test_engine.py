@@ -208,7 +208,7 @@ class PermissionsTest(unittest.TestCase):
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "chat.approve.admin": "deny", "pause.terminals": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
@@ -245,7 +245,7 @@ class PermissionsTest(unittest.TestCase):
         self.path.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(self.path).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "chat.approve.admin": "deny", "pause.terminals": "deny", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
@@ -3896,6 +3896,83 @@ class PairAssistantTest(unittest.TestCase):
         self.tools.distro_id = real
         self.assertTrue(self.assistant.look()["linux"])
 
+    def fresh_pc(self) -> None:
+        """Un PC con WSL pero sin Linux de vinculación, y con constancia de que no lo había."""
+        self.tools.distros = ["Ubuntu-24.04"]
+        (self.folder / pair_assistant.OWNER).write_text('{"name": "", "id": ""}', encoding="utf-8")
+        self.assistant = self.make()
+
+    def test_an_identity_that_takes_a_moment_is_waited_for(self):
+        self.fresh_pc()
+        answers = iter([None, None, "simulated-guid"])
+        self.tools.distro_id = lambda name: next(answers, "simulated-guid")
+        state = self.go()
+        self.assertIsNone(state["problem"])
+        self.assertEqual(self.steps(state)["linux"], "done")
+        owner = json.loads((self.folder / pair_assistant.OWNER).read_text(encoding="utf-8"))
+        self.assertEqual(owner, {"name": pair_assistant.DISTRO, "id": "simulated-guid"})
+
+    def test_a_linux_windows_says_it_installed_but_is_not_there_is_said_plainly(self):
+        self.fresh_pc()
+        real = self.tools.stream
+
+        def nothing_installed(argv, timeout_s, on_line, stop):       # lo típico: Windows debe reiniciar
+            if argv[:2] == ["wsl.exe", "--install"]:
+                self.tools.calls.append(" ".join(argv))
+                on_line("Changes will not be effective until the system is rebooted.")
+                return 0
+            return real(argv, timeout_s, on_line, stop)
+        self.tools.stream = nothing_installed
+        state = self.go()
+        self.assertEqual((state["problem"]["code"], state["problem"]["step"]), ("linux_missing", "linux"))
+        self.assertIn("not in the list of distributions", state["problem"]["detail"])
+        self.assertIn("until the system is rebooted", state["problem"]["detail"])
+        self.assertEqual(self.steps(state)["linux"], "failed")
+        self.tools.stream = real                                     # tras reiniciar, el mismo paso la instala
+        state = self.go()
+        self.assertIsNone(state["problem"])
+        self.assertEqual(self.steps(state)["linux"], "done")
+        self.assertEqual(self.tools.distros, ["Ubuntu-24.04", pair_assistant.DISTRO])       # con el mismo nombre
+
+    def test_a_linux_whose_identity_cannot_be_read_is_not_downloaded_twice(self):
+        self.fresh_pc()
+        real, self.tools.distro_id = self.tools.distro_id, lambda name: None
+        state = self.go()
+        self.assertEqual((state["problem"]["code"], state["problem"]["step"]), ("linux_unreadable", "linux"))
+        self.assertIn("no readable identity", state["problem"]["detail"])
+        self.assertEqual(len(self.called("wsl.exe --install Ubuntu")), 1)
+        self.assertEqual(self.called("--exec"), [])                  # sin identidad no se arranca ni se toca
+        state = self.go()                                            # otra vez: sigue sin poder leerse
+        self.assertEqual(state["problem"]["code"], "linux_unreadable")
+        self.assertEqual(len(self.called("wsl.exe --install Ubuntu")), 1)       # y no se baja otra copia
+        self.assertEqual(self.tools.distros, ["Ubuntu-24.04", pair_assistant.DISTRO])
+        self.assistant = self.make()                                 # ni tras reiniciar la app
+        self.tools.distro_id = real
+        state = self.go()
+        self.assertIsNone(state["problem"])
+        self.assertEqual(self.steps(state)["linux"], "done")
+        self.assertEqual(len(self.called("wsl.exe --install Ubuntu")), 1)
+        owner = json.loads((self.folder / pair_assistant.OWNER).read_text(encoding="utf-8"))
+        self.assertEqual(owner, {"name": pair_assistant.DISTRO, "id": "simulated-guid"})
+
+    def test_a_linux_with_that_name_made_by_someone_else_is_left_alone_and_another_is_made(self):
+        self.fresh_pc()
+        self.tools.distros.append(pair_assistant.DISTRO)             # no la hizo la app: no hay nada pendiente
+        state = self.go()
+        self.assertIsNone(state["problem"])
+        made = [name for name in self.tools.distros if name.startswith(pair_assistant.DISTRO + "-")]
+        self.assertEqual(len(made), 1)
+        self.assertEqual(self.assistant.distro, made[0])
+        self.assertFalse(self.called("--unregister"))
+
+    def test_every_problem_of_the_assistant_has_a_text_in_the_app(self):
+        source = (ENGINE / "musewin" / "pair_assistant.py").read_text(encoding="utf-8")
+        shown = (ENGINE.parent / "app" / "Views" / "SetupView.xaml.cs").read_text(encoding="utf-8")
+        codes = set(re.findall(r'Problem\(\s*"([a-z_]+)"', source)) | {"linux_unreadable", "linux_missing"}
+        self.assertGreater(len(codes), 15)
+        for code in sorted(codes):
+            self.assertIn(f'"{code}" => Loc.T(', shown, code)
+
     def test_a_linux_that_appears_later_is_not_adopted(self):
         (self.folder / pair_assistant.OWNER).unlink()
         self.tools.distros = ["Ubuntu-24.04"]
@@ -4474,6 +4551,60 @@ class PauseTest(unittest.TestCase):
     def test_the_pc_does_not_write_to_muse_while_paused(self) -> None:
         source = (ENGINE / "musewin" / "service_win.py").read_text(encoding="utf-8")
         self.assertIn('permissions.mode("pc.notice") != "deny" and not brake.active', source)
+
+    def test_a_pause_closes_the_terminals_only_if_the_owner_chose_that(self) -> None:
+        root = self.folder / "sessions"
+        patcher = mock.patch("musewin.executor_win.sessions_dir", return_value=root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(sessions.stop_all, root)
+        for name in ("uno", "dos"):
+            self.assertTrue(self.executor.run("system.run", {"command": f"muse-session start {name}"})["ok"])
+        # Una, ocupada con algo que no acaba solo: también se cierra, y su proceso no queda vivo.
+        self.assertTrue(self.executor.run("system.run", {"command": "muse-session send dos 'Start-Sleep 600' -Wait 1"})["ok"])
+        busy_pid = json.loads((root / "dos" / "meta.json").read_text(encoding="utf-8"))["pid"]
+
+        def open_now() -> list[str]:
+            return sorted(item["name"] for item in sessions.listing(root))
+
+        def close() -> int:
+            return self.pause_module.close_terminals(
+                self.brake, self.chosen.mode(self.pause_module.TERMINALS), lambda: sessions.stop_open(root))
+
+        self.assertEqual(self.chosen.mode("pause.terminals"), "deny")       # de fábrica, la pausa las deja
+        self.brake.set(True)
+        self.assertEqual(close(), 0)
+        self.assertEqual(open_now(), ["dos", "uno"])
+        self.brake.set(False)
+        self.chosen.set("pause.terminals", "allow")                         # sin pausa, el interruptor no cierra nada
+        self.assertEqual(close(), 0)
+        self.assertEqual(open_now(), ["dos", "uno"])
+        self.brake.set(True)                                                # las dos cosas: se cierran todas
+        started = time.monotonic()
+        self.assertEqual(close(), 2)
+        self.assertLess(time.monotonic() - started, 12)
+        self.assertEqual(open_now(), [])
+        self.assertFalse(sessions._pid_alive(busy_pid))
+        self.assertEqual(close(), 0)
+
+    def test_only_the_owner_decides_that_a_pause_closes_the_terminals(self) -> None:
+        self.assertEqual(Permissions(self.folder / "otro.json").mode("pause.terminals"), "deny")
+        self.assertFalse(self.chosen.set("pause.terminals", "ask"))         # se enciende o no: no se pregunta
+        self.assertEqual(self.chosen.mode("pause.terminals"), "deny")
+        from musewin import profiles
+        self.assertNotIn("pause.terminals", profiles.COMMANDS)              # ningún perfil lo toca
+        for module in ("executor_win.py", "sessions.py", "watches.py", "approvals.py", "chat_approval.py"):
+            self.assertNotIn("pause.terminals", (ENGINE / "musewin" / module).read_text(encoding="utf-8"), module)
+        service = (ENGINE / "musewin" / "service_win.py").read_text(encoding="utf-8")
+        self.assertEqual(service.count("sessions.stop_open("), 1)           # un solo sitio las cierra en bloque
+        self.assertIn("if not brake.active or permissions.mode(pause.TERMINALS) != \"allow\":", service)
+
+    def test_help_tells_muse_when_a_pause_closed_its_terminals(self) -> None:
+        self.brake.set(True)
+        self.assertNotIn("close your muse-session terminals", self.service.run_command("device.help", {})["payload"]["text"])
+        self.chosen.set("pause.terminals", "allow")
+        text = self.service.run_command("device.help", {})["payload"]["text"]
+        self.assertIn("The owner chose to close your muse-session terminals when pausing", text)
 
 
 class DiagnosisTest(unittest.TestCase):

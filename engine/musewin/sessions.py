@@ -980,6 +980,32 @@ def stop(root: Path, name: object) -> bool:
     return True
 
 
+def stop_open(root: Path, patience_s: float = 3.0) -> int:
+    """Cierra todas las sesiones abiertas a la vez. Devuelve cuántas eran.
+
+    Se les pide a todas que cierren y se espera un poco, una sola vez para todas; a la que
+    siga abierta (ocupada con algo que no suelta) se le mata el árbol de procesos. Así una
+    pausa no tarda más por haber muchas terminales.
+    """
+    try:
+        found = [state for state in _sessions(root) if state.open]
+    except OSError:
+        return 0
+    for state in found:
+        with contextlib.suppress(OSError):
+            _ask_host(state.directory, {"stop": True})
+    deadline = time.monotonic() + patience_s
+    while time.monotonic() < deadline and any(State(state.directory).open for state in found):
+        time.sleep(POLL_S)
+    for state in found:
+        latest = State(state.directory)
+        if latest.open:
+            _kill_tree(latest.meta.get("child_pid"))
+            _kill_tree(latest.meta.get("pid"))
+        _forget(state.directory)
+    return len(found)
+
+
 def stop_all(root: Path) -> None:
     """Cierra y olvida todas las sesiones. Lo llama el motor al arrancar y al salir."""
     try:
