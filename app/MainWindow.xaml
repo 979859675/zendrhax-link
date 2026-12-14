@@ -93,6 +93,7 @@
                         IsSettingsVisible="False"
                         DisplayModeChanged="OnMenuModeChanged"
                         ItemInvoked="OnItemInvoked"
+                        PaneClosed="OnMenuClosed" PaneClosing="OnMenuClosing" PaneOpening="OnMenuOpening"
                         OpenPaneLength="222"
                         CompactModeThresholdWidth="640" ExpandedModeThresholdWidth="1000"
                         PaneDisplayMode="Auto" IsPaneOpen="True"
@@ -120,6 +121,21 @@
                             <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="{ThemeResource SystemColorWindowColor}" />
                         </ResourceDictionary>
                     </ResourceDictionary.ThemeDictionaries>
+                    <!-- El título de sección de Windows pierde su altura al recoger el menú y todo lo de abajo salta. -->
+                    <Style x:Key="MenuSection" TargetType="NavigationViewItemHeader">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="NavigationViewItemHeader">
+                                    <Grid Height="40">
+                                        <ContentPresenter Margin="16,0,0,0" VerticalAlignment="Center"
+                                                          Content="{TemplateBinding Content}"
+                                                          FontSize="14" FontWeight="SemiBold"
+                                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
                 </ResourceDictionary>
             </NavigationView.Resources>
             <NavigationView.MenuItems>
@@ -138,7 +154,13 @@
                         <FontIcon Glyph="&#xE81C;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItemHeader Content="Control" />
+                <NavigationViewItemHeader Style="{StaticResource MenuSection}">
+                    <TextBlock x:Name="ControlHeader" Text="Control">
+                        <TextBlock.OpacityTransition>
+                            <ScalarTransition Duration="0:0:0.12" />
+                        </TextBlock.OpacityTransition>
+                    </TextBlock>
+                </NavigationViewItemHeader>
                 <NavigationViewItem x:Name="PermissionsItem" Content="Permisos" Tag="permissions">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xEA18;" />
@@ -159,19 +181,16 @@
                         <FontIcon Glyph="&#xE7B3;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItemHeader Content="Sistema" />
+                <NavigationViewItemHeader Style="{StaticResource MenuSection}">
+                    <TextBlock x:Name="SystemHeader" Text="Sistema">
+                        <TextBlock.OpacityTransition>
+                            <ScalarTransition Duration="0:0:0.12" />
+                        </TextBlock.OpacityTransition>
+                    </TextBlock>
+                </NavigationViewItemHeader>
                 <NavigationViewItem x:Name="SetupItem" Content="Conexión" Tag="setup">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE71B;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem x:Name="ReloadItem"
-                                    Content="Recargar Muse"
-                                    SelectsOnInvoked="False"
-                                    Tag="reload">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE72C;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem x:Name="DiagnosisItem" Content="Diagnóstico" Tag="diagnosis">
@@ -182,6 +201,15 @@
                 <NavigationViewItem x:Name="SettingsItem" Content="Configuración" Tag="settings">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE713;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <!-- El último: solo sale en el chat, y así no mueve a los demás. -->
+                <NavigationViewItem x:Name="ReloadItem"
+                                    Content="Recargar Muse"
+                                    SelectsOnInvoked="False"
+                                    Tag="reload">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE72C;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
@@ -228,6 +256,19 @@
                 <views:WatchView x:Name="WatchPage" Visibility="Collapsed" />
                 <views:DiagnosisView x:Name="DiagnosisPage" Visibility="Collapsed" />
                 <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
+                <!-- Tapa la página nueva y se desvanece. Atenuar la página misma deja el chat en negro un instante. -->
+                <Border x:Name="Veil" Background="{ThemeResource LinkCanvas}" IsHitTestVisible="False" Opacity="0">
+                    <Border.Resources>
+                        <Storyboard x:Key="Unveil">
+                            <DoubleAnimation Storyboard.TargetName="Veil" Storyboard.TargetProperty="Opacity"
+                                             From="1" To="0" Duration="0:0:0.3">
+                                <DoubleAnimation.EasingFunction>
+                                    <SineEase EasingMode="EaseInOut" />
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </Border.Resources>
+                </Border>
                 </Grid>
             </Grid>
         </NavigationView>

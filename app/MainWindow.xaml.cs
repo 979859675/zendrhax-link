@@ -26,6 +26,10 @@ public sealed partial class MainWindow : Window
     private WebView2? _web;
     private bool _closeForReal;
     private bool _setupOffered;
+    private bool _fittingMenu;
+    private bool _menuFolded;
+    private bool _ownerClosedMenu;
+    private readonly Windows.UI.ViewManagement.UISettings _system = new();
     private int _pending;
     public event Action? ReviewRequested;
 
@@ -91,22 +95,62 @@ public sealed partial class MainWindow : Window
         FitMenu();
     }
 
+    private bool ChatInWideWindow =>
+        Shell.ActualWidth >= WideWindow && ReferenceEquals(Nav.SelectedItem, ChatItem);
+
     /// <summary>
-    /// En el chat el menú se recoge a los iconos, para que Muse tenga el sitio; su botón lo despliega por
-    /// encima, sin mover la página. En las demás páginas vuelve a quedarse desplegado si cabe.
+    /// En el chat el menú se recoge a los iconos, para que Muse tenga el sitio, y al salir se vuelve a abrir.
+    /// Primero se cierra, que es lo que Windows anima, y solo después cambia de modo (OnMenuClosed): cambiar de
+    /// modo con el menú abierto lo quita de golpe. En ese modo su botón lo despliega por encima, sin mover la página.
     /// </summary>
     private void FitMenu()
     {
-        var wide = Shell.ActualWidth >= WideWindow;
-        var chat = ReferenceEquals(Nav.SelectedItem, ChatItem);
-        Nav.IsPaneToggleButtonVisible = chat || !wide;
-        var mode = chat && wide ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
-        if (Nav.PaneDisplayMode == mode)
+        _fittingMenu = true;
+        if (ChatInWideWindow)
         {
-            return;
+            _menuFolded = true;
+            if (Nav.PaneDisplayMode != NavigationViewPaneDisplayMode.LeftCompact)
+            {
+                if (Nav.IsPaneOpen) Nav.IsPaneOpen = false;
+                else Nav.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftCompact;
+            }
         }
-        Nav.PaneDisplayMode = mode;
-        Nav.IsPaneOpen = wide && !chat;
+        else
+        {
+            if (Nav.PaneDisplayMode != NavigationViewPaneDisplayMode.Auto)
+            {
+                Nav.PaneDisplayMode = NavigationViewPaneDisplayMode.Auto;
+            }
+            if (_menuFolded && Shell.ActualWidth >= WideWindow)
+            {
+                _menuFolded = false;
+                Nav.IsPaneOpen = !_ownerClosedMenu;
+            }
+        }
+        _fittingMenu = false;
+    }
+
+    private void OnMenuClosed(NavigationView sender, object args)
+    {
+        if (ChatInWideWindow)
+        {
+            Nav.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftCompact;
+        }
+    }
+
+    // Los títulos de las secciones se apagan con el menú recogido, pero conservan su sitio: los iconos no se mueven.
+    private void OnMenuOpening(NavigationView sender, object args) => MenuMoves(true);
+
+    private void OnMenuClosing(NavigationView sender, NavigationViewPaneClosingEventArgs args) => MenuMoves(false);
+
+    private void MenuMoves(bool opens)
+    {
+        ControlHeader.Opacity = SystemHeader.Opacity = opens ? 1 : 0;
+        // Si el dueño lo recoge con su botón fuera del chat, al volver del chat sigue recogido.
+        if (!_fittingMenu && Shell.ActualWidth >= WideWindow && !ReferenceEquals(Nav.SelectedItem, ChatItem))
+        {
+            _ownerClosedMenu = !opens;
+        }
     }
 
     /// <summary>En una ventana estrecha el botón del menú flota sobre la página: se le deja su sitio para que no tape el título.</summary>
@@ -304,7 +348,17 @@ public sealed partial class MainWindow : Window
         ReloadItem.Visibility = ShowIf(page == "chat");
         SetupPage.Visibility = ShowIf(page == "setup");
         GuidePage.Visibility = Visibility.Collapsed;
+        FadeIn();
         FitMenu();
+    }
+
+    /// <summary>La página nueva aparece poco a poco, salvo que el dueño tenga las animaciones de Windows apagadas.</summary>
+    private void FadeIn()
+    {
+        if (_system.AnimationsEnabled)
+        {
+            ((Microsoft.UI.Xaml.Media.Animation.Storyboard)Veil.Resources["Unveil"]).Begin();
+        }
     }
 
     /// <summary>La guía para vincular ocupa el sitio de «Conexión» mientras se lee.</summary>
