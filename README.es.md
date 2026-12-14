@@ -129,6 +129,9 @@ app lo hace a través de un Linux pequeño propio:
 - Le presta tu adaptador Bluetooth a ese Linux unos minutos y lo devuelve al
   terminar, al fallar o al cancelar. Mientras tanto Windows se queda sin
   Bluetooth.
+- Al acabar deja de compartir el adaptador, y Windows pide administrador otra
+  vez. Si vinculaste con la 0.1.47 o anterior sigue compartido en tu red
+  local: la app te avisa y tiene el botón para dejar de compartirlo.
 - En algunos PC el adaptador no vuelve hasta apagar el PC del todo. La app
   te lo dice si pasa.
 - Se ha hecho de principio a fin en dos PC. Con otros adaptadores está sin
@@ -167,7 +170,10 @@ inventados. Hay más en [`media/`](media).
   que actives. Lo que Meta hace con ello lo rigen sus
   [términos](https://muse.ai/terms) y su [privacidad](https://muse.ai/privacy).
 - El token, la vinculación, los permisos, el historial de Actividad y los
-  registros se quedan en tu PC.
+  registros se quedan en tu PC. El token y las claves de la vinculación van
+  cifrados para tu cuenta de Windows, y el historial oculta lo que parece una
+  contraseña o una clave. Ninguna de las dos cosas protege de un programa que
+  ya corra con tu cuenta.
 - Una vez al día la app pregunta a GitHub si hay una versión nueva. Se apaga
   en Configuración.
 

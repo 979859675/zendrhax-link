@@ -22,6 +22,7 @@ public sealed partial class DiagnosisView : UserControl
     private bool _running;
     private bool _ranOnce;
     private bool _again;
+    private bool _stale;        // lo que se arregló en otra página: al volver se comprueba de nuevo
     private string _report = "";
 
     /// <summary>Un arreglo está en otra página: "setup", "permissions" o "settings".</summary>
@@ -48,8 +49,9 @@ public sealed partial class DiagnosisView : UserControl
     /// <summary>La página se abre: la primera vez comprueba sola.</summary>
     public void Open()
     {
-        if (!_ranOnce)
+        if (!_ranOnce || _stale)
         {
+            _stale = false;
             Run();
         }
     }
@@ -197,6 +199,11 @@ public sealed partial class DiagnosisView : UserControl
             case "return_bt":
                 _engine.ReturnBluetooth();
                 PageRequested?.Invoke("setup");     // allí se ve cómo vuelve
+                break;
+            case "unshare_bt":
+                _stale = true;
+                _engine.StopSharingBluetooth();
+                PageRequested?.Invoke("setup");     // allí se ve el resultado
                 break;
             case "restart":
                 _engine.Restart();

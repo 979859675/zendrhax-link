@@ -1,15 +1,39 @@
+# Versiones exactas y su huella: pip rechaza cualquier archivo que no sea este mismo.
+# Son las de Python 3.13 en Windows de 64 bits. Al subir una, hay que cambiar también su
+# huella (PyPI la da en https://pypi.org/pypi/NOMBRE/VERSION/json).
+--require-hashes
+--only-binary :all:
+
 # Las mismas que el SDK oficial
-cryptography>=3.3.2
-websockets>=15
+cryptography==51.0.1 \
+    --hash=sha256:4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854 \
+    --hash=sha256:f2fba05f966c2b3e7f04b7978ffaf79c6c857d1535b8345968bd81958ff3f89b
+websockets==17.4 \
+    --hash=sha256:203e42eb77e06f85778a908b34c5ad032f34e98a68ef33920d6685c1e65a9420 \
+    --hash=sha256:c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9
+
+# Las que necesita cryptography
+cffi==2.1.1 \
+    --hash=sha256:1aa5645c30469b09530c4ebca77ebf8f17618293c58f8549cb1a543a50236e7d
+pycparser==3.12 \
+    --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
 
 # API de Windows (Bluetooth LE) para Python
-winrt-runtime==3.2.1
-winrt-Windows.Foundation==3.2.1
-winrt-Windows.Foundation.Collections==3.2.1
-winrt-Windows.Storage.Streams==3.2.1
-winrt-Windows.Devices.Enumeration==3.2.1
-winrt-Windows.Devices.Bluetooth==3.2.1
-winrt-Windows.Devices.Bluetooth.GenericAttributeProfile==3.2.1
+winrt-runtime==3.2.1 \
+    --hash=sha256:3c1fdcaeedeb2920dc3b9039db64089a6093cad2be56a3e64acc938849245a6d
+winrt-Windows.Foundation==3.2.1 \
+    --hash=sha256:6e98617c1e46665c7a56ce3f5d28e252798416d1ebfee3201267a644a4e3c479
+winrt-Windows.Foundation.Collections==3.2.1 \
+    --hash=sha256:5e12a6e75036ee90484c33e204b85fb6785fcc9e7c8066ad65097301f48cdd10
+winrt-Windows.Storage.Streams==3.2.1 \
+    --hash=sha256:202c5875606398b8bfaa2a290831458bb55f2196a39c1d4e5fa88a03d65ef915
+winrt-Windows.Devices.Enumeration==3.2.1 \
+    --hash=sha256:6ca40d334734829e178ad46375275c4f7b5d6d2d4fc2e8879690452cbfb36015
+winrt-Windows.Devices.Bluetooth==3.2.1 \
+    --hash=sha256:6703dfbe444ee22426738830fb305c96a728ea9ccce905acfdf811d81045fdb3
+winrt-Windows.Devices.Bluetooth.GenericAttributeProfile==3.2.1 \
+    --hash=sha256:8d8d89f01e9b6931fb48217847caac3227a0aeb38a5b7782af71c2e7b262ec30
 
-# Pruebas
-pytest
+# La que necesita winrt-runtime
+typing_extensions==4.16.0 \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8

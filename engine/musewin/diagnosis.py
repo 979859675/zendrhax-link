@@ -271,6 +271,9 @@ def checks(facts: dict) -> list[dict]:
         found.append(_check("bluetooth", INFO if paired else FAIL, "none"))
     else:
         found.append(_check("bluetooth", OK, "working"))
+    if not pairing.get("busy") and bluetooth == "ok" and pairing.get("adapter"):
+        # Vincular lo comparte por USB/IP; después ya no hace falta y usbipd escucha en la red local.
+        found.append(_check("sharing", WARN, "shared") if pairing.get("shared") else _check("sharing", OK, "private"))
     steps = {str(step.get("id")): step.get("state") for step in pairing.get("steps") or [] if isinstance(step, dict)}
     missing = [name for name in ("wsl", "linux", "usbipd") if steps.get(name) != "done"]
     vm = pairing.get("vm")

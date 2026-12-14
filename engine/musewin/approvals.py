@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ctypes
 import enum
+import hashlib
 import json
 import logging
 import os
@@ -29,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from musewin import brake, desktop_input, own_files, permissions as modes, text_files
+from musewin import brake, desktop_input, own_files, permissions as modes, redact, text_files
 from musewin.permissions import Permissions
 
 log = logging.getLogger(__name__)
@@ -52,6 +53,7 @@ class Decision(enum.Enum):
     ALLOW_CHAT = "allow_chat"   # el dueño respondió «sí» desde el chat (``chat_approval``)
     DENY_CHAT = "deny_chat"     # ... o «no»
     ASKED_CHAT = "asked_chat"   # no se ejecuta aún: la pregunta está en el chat, esperando al dueño
+    BUSY_CHAT = "busy_chat"     # ni se ejecuta ni se pregunta: otra petición espera ya la respuesta del dueño
     PAUSED = "paused"           # el dueño tiene la app en pausa (``pause``): no se ejecuta nada
     OWNER = "owner"             # lo hizo el propio dueño desde la app (deshacer un cambio)
     PROTECTED = "protected"     # toca lo que es de la propia app (``own_files``): no se ejecuta ni se pregunta
@@ -77,9 +79,19 @@ class Request:
     action: str = ""                # al guardar un archivo: "create" u "overwrite"
     steps: tuple[dict, ...] = ()    # con el ratón y el teclado: cada paso, para contárselo al dueño
     local: bool = False             # se responde en la ventana del PC, nunca desde el chat
+    exact: str = ""                 # huella de lo que se ejecutaría, entero (``exact_of``)
 
 
 Ask = Callable[[Request], Decision]
+
+
+def exact_of(name: str, params: dict) -> str:
+    """La huella del comando y de todos sus parámetros, enteros: lo que se ve en un permiso puede ir
+    recortado (un archivo largo, un comando largo), y un «sí» del chat vale solo para lo que se pidió, igual
+    hasta el último carácter. ``reason`` queda fuera: es lo que Muse cuenta, no se ejecuta."""
+    kept = {key: value for key, value in params.items() if key != "reason"} if isinstance(params, dict) else {}
+    body = json.dumps([name, kept], sort_keys=True, ensure_ascii=False, default=repr)
+    return hashlib.sha256(body.encode("utf-8", "replace")).hexdigest()
 
 MAX_REASON_CHARS = 300
 
@@ -466,7 +478,8 @@ class Approver:
         if guarded:
             shown["hints"] = (_OWN_HINT, *shown["hints"])
         with self._asking:
-            decision = self._ask(Request(name, title, detail, rule, local=guarded, **shown))
+            decision = self._ask(Request(name, title, detail, rule, local=guarded, exact=exact_of(name, params),
+                                         **shown))
         if decision is Decision.ALLOW_ALWAYS:
             if rule is None:
                 decision = Decision.ALLOW
@@ -540,12 +553,51 @@ class ActivityLog:
                 if files[index - 1].exists():
                     os.replace(files[index - 1], files[index])
 
+    def scrub(self) -> int:
+        """Repasa lo ya guardado (de versiones que no ocultaban nada) y devuelve cuántas líneas cambió."""
+        changed = 0
+        with self._lock:
+            for path in [self.path] + [Path(f"{self.path}.{n}") for n in range(1, ACTIVITY_ARCHIVES + 1)]:
+                try:
+                    lines = path.read_text(encoding="utf-8").splitlines()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                kept, touched = [], 0
+                for line in lines:
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        entry = None
+                    if isinstance(entry, dict):
+                        clean = {key: redact.hide(entry[key]) for key in ("summary", "error")
+                                 if isinstance(entry.get(key), str)}
+                        if any(clean[key] != entry[key] for key in clean):
+                            entry.update(clean)
+                            line, touched = json.dumps(entry, ensure_ascii=False), touched + 1
+                    kept.append(line)
+                if not touched:
+                    continue
+                partial = path.with_name(path.name + ".new")
+                try:
+                    stamp = path.stat().st_mtime      # la antigüedad decide cuándo se borra: se conserva
+                    partial.write_text("".join(line + "\n" for line in kept), encoding="utf-8", newline="\n")
+                    os.utime(partial, (stamp, stamp))
+                    os.replace(partial, path)
+                    changed += touched
+                except OSError as exc:
+                    log.warning("could not clean the activity log: %s", type(exc).__name__)
+                    try:
+                        partial.unlink()
+                    except OSError:
+                        pass
+        return changed
+
     def record(self, name: str, params: dict, decision: Decision,
                result: dict, duration_ms: int) -> None:
         entry = {
             "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "command": name,
-            "summary": summary(name, params),
+            "summary": redact.hide(summary(name, params)),      # sin lo que parezca una contraseña o una clave
             "decision": decision.value,
             "ok": bool(result.get("ok")),
             "duration_ms": duration_ms,
@@ -554,7 +606,7 @@ class ActivityLog:
         if isinstance(payload, dict) and isinstance(payload.get("backup"), str):
             entry["backup"] = payload["backup"]
         if not entry["ok"]:
-            entry["error"] = str(result.get("error", ""))[:300]
+            entry["error"] = redact.hide(str(result.get("error", ""))[:300])
         try:
             with self._lock:
                 self.path.parent.mkdir(parents=True, exist_ok=True)

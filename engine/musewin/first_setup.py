@@ -12,7 +12,7 @@ import os
 
 from musegadget import config
 
-from musewin import bt_name
+from musewin import bt_name, secret_store
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def save_token(token: object) -> str | None:
     partial = target.with_name(target.name + ".new")
     try:
         config._make_dir(directory)
-        partial.write_text(token + "\n", encoding="utf-8")
+        partial.write_text(secret_store.token_text(token), encoding="utf-8")
         os.replace(partial, target)
     except OSError as exc:
         log.warning("could not save the SDK token: %s", type(exc).__name__)

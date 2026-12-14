@@ -79,6 +79,7 @@ sh setup-bluetooth.sh</pre>
 
   <li><strong>Open pairing.</strong> In the same Linux terminal:
     <pre>sh pair.sh "/mnt/c/Users/YOUR_USER/AppData/Local/MuseWindows/state"</pre>
+    It asks for the SDK token, because the one the app keeps is encrypted by Windows: paste it (it is not shown).
     It stays open for ten minutes and shows a name like <code>MuseGadgetXXXXXX</code>.</li>
 
   <li><strong>On your phone:</strong> Muse app › Settings › Devices › Add device, choose that name
@@ -87,6 +88,10 @@ sh setup-bluetooth.sh</pre>
 
   <li><strong>Give Bluetooth back to Windows:</strong>
     <pre>usbipd detach --busid 1-14</pre></li>
+
+  <li><strong>Stop sharing it.</strong> Otherwise it stays offered to your local network, even after a restart.
+    In an administrator terminal:
+    <pre>usbipd unbind --busid 1-14</pre></li>
 
   <li><strong>Go back to Zendrhax Link</strong> and press “I did it, check” in “Getting started”.</li>
 </ol>

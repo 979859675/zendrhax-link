@@ -41,7 +41,9 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from musewin import elevated
+from musegadget import config
+
+from musewin import elevated, secret_store
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +54,9 @@ WINGET_ID = "dorssel.usbipd-win"
 STEPS = ("wsl", "linux", "usbipd", "share", "pair")
 OWNER = "wsl-managed.json"
 MARKER = "bluetooth-lent.json"
+# usbipd comparte un dispositivo hasta que se le diga lo contrario, también tras reiniciar, y su servicio
+# escucha en la red local. Si el permiso lo dio esta app, lo retira al acabar de vincular.
+SHARED = "bluetooth-shared.json"
 LINUX_STATE = "/var/lib/musegadget-windows"     # donde pair.sh deja la copia de identidad y token
 BACK_WAIT_S = 60
 IDENTITY_WAIT_S = 20        # lo que se espera a que Windows apunte la distribución recién creada
@@ -209,11 +214,19 @@ class Tools:
         return done.returncode, _text(done.stdout + done.stderr)
 
     def stream(self, argv: list[str], timeout_s: float, on_line: Callable[[str], None],
-               stop: threading.Event) -> int:
-        """Como ``run``, pero entrega cada línea según sale. ``Stopped`` si el dueño cancela."""
+               stop: threading.Event, secret: dict[str, str] | None = None) -> int:
+        """Como ``run``, pero entrega cada línea según sale. ``Stopped`` si el dueño cancela.
+
+        ``secret``: variables de entorno solo para ese programa, que WSL pasa al Linux (``WSLENV``): ni en la
+        línea de comandos, que otros programas ven, ni en un archivo.
+        """
+        env = self._env()
+        if secret:
+            env = {**env, **secret}
+            env["WSLENV"] = ":".join(filter(None, [env.get("WSLENV", ""), *(f"{name}/u" for name in secret)]))
         try:
             child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, env=self._env(), creationflags=_NO_WINDOW)
+                                     stdin=subprocess.DEVNULL, env=env, creationflags=_NO_WINDOW)
         except OSError as exc:
             on_line(f"{argv[0]}: {exc}")
             return -1
@@ -410,6 +423,7 @@ class Assistant:
             "restart": self._restart, "bluetooth": self._bluetooth, "linux": bool(facts.get("linux")),
             "wsl_current": bool(facts.get("wsl", {}).get("current")), "vm": facts.get("vm", {}).get("cause", ""),
             "paired": bool(facts.get("paired")), "just_paired": self._just_paired,
+            "shared": bool(adapter.get("shared")),
         }
 
     def _state(self, step: str) -> str:
@@ -576,6 +590,10 @@ class Assistant:
 
     def remove_linux(self) -> bool:
         return self._begin_task(self._remove_linux)
+
+    def stop_sharing(self) -> bool:
+        """Lo pide el dueño: el adaptador deja de estar compartido por USB/IP."""
+        return self._begin_task(self._stop_sharing)
 
     def recover(self) -> bool:
         """Al arrancar: si el motor murió con el Bluetooth prestado, lo devuelve."""
@@ -808,6 +826,11 @@ class Assistant:
         self._say(out)
         if code != 0:
             raise Problem("share_failed", self._tail())
+        # Apuntado: este permiso lo dio la app, así que es suyo retirarlo cuando ya no haga falta.
+        self.folder.mkdir(parents=True, exist_ok=True)
+        pending = self.folder / (SHARED + ".tmp")
+        pending.write_text(json.dumps({"instance": adapter["instance"]}), encoding="utf-8")
+        os.replace(pending, self.folder / SHARED)
 
     def _in_linux(self, *command: str) -> list[str]:
         if not self._owned():
@@ -866,7 +889,7 @@ class Assistant:
             self._stage = "phone"
             self._emit()
             code = self.tools.stream(self._in_linux("sh", pair, state, *(["--force"] if force else [])), 900,
-                                     on_line, self._stop)
+                                     on_line, self._stop, self._token_for_linux())
             if outcome == "invalid_sdk_token":
                 raise Problem("invalid_token")
             if outcome == "window_closed":
@@ -879,8 +902,66 @@ class Assistant:
             self._stage = "returning"
             self._emit()
             self._finish_return(awake)
+        secret_store.seal(config, self.state_dir)       # el Linux las deja en claro
         if self.on_paired is not None:
             self.on_paired()
+        self._unshare_after_pairing()
+
+    def _token_for_linux(self) -> dict[str, str]:
+        """El token guardado está cifrado para Windows: el Linux no puede leerlo y lo recibe así."""
+        try:
+            token = config.sdk_token(self.state_dir)
+        except ValueError:
+            raise Problem("invalid_token") from None
+        return {config.SDK_TOKEN_ENV: token} if token else {}
+
+    def _shared_by_us(self) -> str:
+        """El adaptador que esta app marcó para compartir, o "" si no fue ella."""
+        try:
+            saved = json.loads((self.folder / SHARED).read_text(encoding="utf-8"))
+            return str(saved.get("instance", "")) if isinstance(saved, dict) else ""
+        except (OSError, ValueError):
+            return ""
+
+    def _unshare(self) -> None:
+        """Retira el permiso de compartir el adaptador. Pide administrador, como darlo."""
+        adapter, usbipd = self.look()["adapter"], self.tools.usbipd()
+        if self._marker() or adapter["lent"]:
+            raise Problem("return_pending")
+        if not adapter["shared"]:
+            (self.folder / SHARED).unlink(missing_ok=True)
+            return
+        if not usbipd or not adapter["busid"] or "'" in usbipd:
+            raise Problem("unshare_failed")
+        self._stage = "unsharing"
+        self._emit()
+        code, out = self.tools.admin(f"& '{usbipd}' unbind --busid {adapter['busid']}", 180)
+        self._say(out)
+        if code != 0 or self.look()["adapter"]["shared"]:
+            raise Problem("unshare_failed", self._tail())
+        (self.folder / SHARED).unlink(missing_ok=True)
+        log.info("pairing assistant: the Bluetooth adapter is no longer shared")
+
+    def _unshare_after_pairing(self) -> None:
+        """Ya vinculado, compartir el adaptador no sirve para nada: se retira si lo dio esta app."""
+        ours = self._shared_by_us()
+        if not ours or self._bluetooth != "ok":
+            return
+        try:
+            if self.look()["adapter"]["instance"].upper() == ours.upper():
+                self._unshare()
+        except Declined:
+            # Vinculado igualmente: la app sigue diciendo que está compartido hasta que se retire.
+            log.info("pairing assistant: the owner declined to stop sharing the Bluetooth adapter")
+        except Problem as problem:
+            log.info("pairing assistant: could not stop sharing the Bluetooth adapter: %s", problem.code)
+
+    def _stop_sharing(self) -> None:
+        self._problem = None
+        try:
+            self._unshare()
+        except Declined:
+            self._problem = {"code": "unshare_declined", "detail": "", "step": ""}
 
     def _wake_linux(self):
         """usbipd solo presta a un Linux en marcha, y WSL apaga el que no tiene nada abierto."""

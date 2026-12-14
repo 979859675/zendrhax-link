@@ -3,12 +3,17 @@
 Windows no puede emitir el anuncio Bluetooth que la app espera, así que el
 emparejado (que solo se hace una vez) se hace aquí con BlueZ. Usa la misma
 identidad y el mismo token que el motor de Windows y deja ``pairing.json``
-en su carpeta de estado.
+en su carpeta de estado (el motor lo cifra en cuanto lo ve).
+
+El token de Windows está cifrado y aquí no se puede leer: la app lo pasa en
+``MUSEGADGET_SDK_TOKEN``. A mano, se pide por el teclado y no se guarda.
 """
 
 from __future__ import annotations
 
+import getpass
 import logging
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -22,7 +27,17 @@ def main(windows_state: Path, force: bool) -> int:
     state = config.state_dir()
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     (state / config.OWNED_MARK_FILE).touch(mode=0o600)
-    for name in (config.IDENTITY_FILE, config.SDK_TOKEN_FILE):
+    needed = [config.IDENTITY_FILE]
+    if not os.environ.get(config.SDK_TOKEN_ENV):
+        token = windows_state / config.SDK_TOKEN_FILE
+        if token.is_file() and token.read_text(encoding="utf-8").startswith("dpapi:"):
+            if not sys.stdin.isatty():
+                print("El token SDK está cifrado por Windows; pásalo en MUSEGADGET_SDK_TOKEN.")
+                return 1
+            os.environ[config.SDK_TOKEN_ENV] = getpass.getpass("Token SDK (no se verá al escribirlo): ").strip()
+        else:
+            needed.append(config.SDK_TOKEN_FILE)
+    for name in needed:
         source = windows_state / name
         if not source.is_file():
             print(f"Falta {name} en {windows_state}; ejecuta antes el motor en Windows.")

@@ -106,6 +106,7 @@ public sealed class ActivityEntry
         "timeout" => Loc.T("No respondiste a tiempo"),
         "deny_chat" => Loc.T("Lo denegaste desde el chat"),
         "asked_chat" => Loc.T("Espera tu respuesta en el chat"),
+        "busy_chat" => Loc.T("Otra petición esperaba ya tu respuesta en el chat"),
         "allow_chat" => Loc.T("Lo permitiste desde el chat"),
         "off" => Loc.T("Desactivado en Permisos"),
         "paused" => Loc.T("Muse estaba en pausa"),
@@ -323,6 +324,9 @@ public sealed class PairingState
 
     public string Distro { get; init; } = "";
     public string Bluetooth { get; init; } = "ok";
+
+    /// <summary>usbipd sigue ofreciendo el adaptador por la red local. Solo hace falta mientras se vincula.</summary>
+    public bool Shared { get; init; }
 
     /// <summary>Existe el Linux propio de la vinculación (se puede quitar para liberar espacio).</summary>
     public bool Linux { get; init; }
@@ -798,6 +802,7 @@ public sealed class EngineClient
                         Adapter = ActivityEntry.Text(message, "adapter"),
                         Bluetooth = ActivityEntry.Text(message, "bluetooth") is { Length: > 0 } bluetooth ? bluetooth : "ok",
                         Linux = Flag(message, "linux"),
+                        Shared = Flag(message, "shared"),
                         Distro = ActivityEntry.Text(message, "distro"),
                     };
                     PairingChanged?.Invoke();
@@ -1164,6 +1169,9 @@ public sealed class EngineClient
 
     /// <summary>Devuelve a Windows el Bluetooth que se quedó prestado al Linux.</summary>
     public void ReturnBluetooth() => Send(new { op = "pairing_return" });
+
+    /// <summary>Deja de compartir el Bluetooth por USB/IP. Windows pide administrador.</summary>
+    public void StopSharingBluetooth() => Send(new { op = "pairing_unshare" });
 
     /// <summary>Borra el Linux propio de la vinculación. Se vuelve a descargar si hace falta.</summary>
     public void RemovePairingLinux() => Send(new { op = "pairing_remove_linux" });

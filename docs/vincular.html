@@ -78,6 +78,7 @@ sh setup-bluetooth.sh</pre>
 
   <li><strong>Abre la vinculación.</strong> En la misma terminal de Linux:
     <pre>sh pair.sh "/mnt/c/Users/TU_USUARIO/AppData/Local/MuseWindows/state"</pre>
+    Te pide el token SDK, porque el que guarda la app está cifrado por Windows: pégalo (no se ve).
     Queda abierta diez minutos y muestra un nombre del tipo <code>MuseGadgetXXXXXX</code>.</li>
 
   <li><strong>En el móvil:</strong> app de Muse › Ajustes › Dispositivos › Añadir dispositivo, elige ese
@@ -86,6 +87,10 @@ sh setup-bluetooth.sh</pre>
 
   <li><strong>Devuelve el Bluetooth a Windows:</strong>
     <pre>usbipd detach --busid 1-14</pre></li>
+
+  <li><strong>Deja de compartirlo.</strong> Si no, sigue ofrecido a tu red local, también tras reiniciar.
+    En una terminal de administrador:
+    <pre>usbipd unbind --busid 1-14</pre></li>
 
   <li><strong>Vuelve a Zendrhax Link</strong> y pulsa «Ya lo hice, comprobar» en «Primeros pasos».</li>
 </ol>

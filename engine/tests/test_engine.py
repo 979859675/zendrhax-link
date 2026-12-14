@@ -41,6 +41,7 @@ sys.path.insert(0, str(ENGINE.parent / "vendor" / "muse-gadget-sdk" / "linux" / 
 import musewin  # noqa: E402,F401
 from musewin.app_link import AppLink  # noqa: E402
 from musewin import pair_assistant  # noqa: E402
+from musewin import approvals, redact, secret_store  # noqa: E402
 from musewin.approvals import (  # noqa: E402
     ActivityLog, Approver, Decision, Request, Rules, hints, presentation, summary, trimmed,
 )
@@ -622,6 +623,46 @@ class FirstSetupTest(unittest.TestCase):
         for junk in ("", "hola", "mgst_corto", self.TOKEN + "x", None, 42, ["mgst"]):
             self.assertEqual(first_setup.save_token(junk), first_setup.NOT_A_TOKEN)
         self.assertEqual(config.sdk_token(), self.TOKEN)
+
+    def test_the_saved_token_is_encrypted_and_an_old_plain_one_gets_encrypted(self) -> None:
+        first_setup.save_token(self.TOKEN)
+        saved = self.file.read_text(encoding="utf-8")
+        self.assertTrue(saved.startswith(secret_store.PREFIX))
+        self.assertNotIn(self.TOKEN, saved)
+        self.file.write_text(self.TOKEN + "\n", encoding="utf-8")       # de una versión anterior
+        self.assertEqual(config.sdk_token(), self.TOKEN)
+        self.assertIn(config.SDK_TOKEN_FILE, secret_store.seal(config))
+        self.assertNotIn(self.TOKEN, self.file.read_text(encoding="utf-8"))
+        self.assertEqual(config.sdk_token(), self.TOKEN)
+        self.assertEqual(secret_store.seal(config), [])
+
+    def test_a_token_from_another_account_is_asked_for_again(self) -> None:
+        first_setup.save_token(self.TOKEN)
+        with mock.patch.object(secret_store, "unprotect", side_effect=OSError("otra cuenta")):
+            self.assertEqual(first_setup.token_problem(), first_setup.NOT_A_TOKEN)
+            self.assertFalse(first_setup.state(IDENTITY)["has_token"])
+
+    def test_the_pairing_is_saved_encrypted_through_the_sdk(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-secret-"))
+        record = {"access_token": "inventado-a", "refresh_token": "inventado-r", "access_token_saved_at": 5}
+        path = folder / config.PAIRING_FILE
+        config.save_json(config.PAIRING_FILE, record, folder)
+        self.assertEqual(list(json.loads(path.read_text(encoding="utf-8"))), [secret_store.FIELD])
+        self.assertEqual(config.load_json(config.PAIRING_FILE, folder), record)
+        path.write_text(json.dumps(record), encoding="utf-8")           # en claro: se lee igual y se cifra
+        self.assertEqual(config.load_json(config.PAIRING_FILE, folder), record)
+        self.assertEqual(secret_store.seal(config, folder), [config.PAIRING_FILE])
+        self.assertNotIn("inventado", path.read_text(encoding="utf-8"))
+        self.assertEqual(config.load_json(config.PAIRING_FILE, folder), record)
+        with mock.patch.object(secret_store, "unprotect", side_effect=OSError("otra cuenta")):
+            self.assertIsNone(config.load_json(config.PAIRING_FILE, folder))
+        # Si Windows no puede cifrar no se pierde nada: se guarda como antes.
+        with mock.patch.object(secret_store, "protect", side_effect=OSError(1, "no")):
+            config.save_json(config.PAIRING_FILE, record, folder)
+            self.assertEqual(secret_store.seal(config, folder), [])
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), record)
+        config.save_json(config.IDENTITY_FILE, {"mac": "00:11"}, folder)    # lo demás, sin cambios
+        self.assertEqual(json.loads((folder / config.IDENTITY_FILE).read_text(encoding="utf-8")), {"mac": "00:11"})
 
     def test_a_damaged_token_file_counts_as_no_token(self) -> None:
         self.file.write_text("esto no es un token\n", encoding="utf-8")
@@ -3232,6 +3273,63 @@ class CreateTest(unittest.TestCase):
         self.assertLessEqual(len(windows_guide().encode("utf-8")), 4096)
 
 
+class RedactTest(unittest.TestCase):
+    """El historial no guarda lo que parece una contraseña o una clave. Es un filtro de texto."""
+
+    SECRET = "Zq7" + "x" * 21
+
+    def test_known_shapes_are_hidden_and_the_rest_of_the_command_stays(self) -> None:
+        s = self.SECRET
+        for command, kept in (
+                (f'curl -H "Authorization: Bearer {s}" https://api.example.com/v1', "https://api.example.com/v1"),
+                (f'$env:OPENAI_API_KEY = "sk-{s}"; python run.py', "python run.py"),
+                (f"git clone https://user:{s}@example.com/repo.git", "@example.com/repo.git"),
+                (f"mysql -u root --password {s} -e 'show tables'", "show tables"),
+                (f"psql 'Server=db;Database=app;User Id=sa;Password={s};'", "Database=app"),
+                (f"curl -u admin:{s} https://example.com", "admin:"),
+                (f'ConvertTo-SecureString "{s}" -AsPlainText -Force', "-AsPlainText"),
+                (f"echo mgst_{s}", "echo "),
+                (f'$h = @{{ "x-api-key" = "{s}" }}', "x-api-key"),
+                (f"gh auth login --with-token ghp_{s}", "gh auth login"),
+        ):
+            shown = redact.hide(command)
+            self.assertNotIn(s, shown, command)
+            self.assertIn(redact.MARK, shown)
+            self.assertIn(kept, shown)
+
+    def test_ordinary_commands_are_left_alone(self) -> None:
+        for command in ("Get-ChildItem C:\\Users -Recurse | Select-Object -First 5",
+                        "git commit -m 'arreglo: el token caduca; tokens nuevos'",
+                        "npm run build -- --author=alguien", "python -m pytest -k test_login", ""):
+            self.assertEqual(redact.hide(command), command)
+        self.assertEqual(redact.hide(None), "")
+
+    def test_the_history_is_saved_without_them_and_old_lines_are_cleaned(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-redact-"))
+        path = folder / "activity.jsonl"
+        old = {"time": "2026-12-01T10:00:00+0100", "command": "system.run", "decision": "auto", "ok": False,
+               "summary": f"curl -H 'Authorization: Bearer {self.SECRET}' https://example.com",
+               "error": f"exit 1: token={self.SECRET} rejected", "duration_ms": 5}
+        plain = {"time": "2026-12-01T10:01:00+0100", "command": "system.run", "decision": "auto", "ok": True,
+                 "summary": "Get-Date", "duration_ms": 3}
+        path.write_text(json.dumps(old) + "\n" + "no es json\n" + json.dumps(plain) + "\n", encoding="utf-8")
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+        entries: list[dict] = []
+        activity = ActivityLog(path, on_record=entries.append)
+        self.assertEqual(activity.scrub(), 1)
+        self.assertEqual(activity.scrub(), 0)
+        self.assertEqual(int(path.stat().st_mtime), 1_700_000_000)      # su antigüedad no cambia
+        saved = path.read_text(encoding="utf-8")
+        self.assertNotIn(self.SECRET, saved)
+        self.assertIn("no es json", saved)
+        self.assertEqual(json.loads(saved.splitlines()[2]), plain)
+        activity.record("system.run", {"command": f"$env:API_KEY = '{self.SECRET}'; node app.js"}, Decision.AUTO,
+                        {"ok": False, "error": f"password={self.SECRET} is wrong"}, 7)
+        self.assertNotIn(self.SECRET, path.read_text(encoding="utf-8"))
+        self.assertNotIn(self.SECRET, json.dumps(entries))
+        self.assertIn("node app.js", entries[0]["summary"])
+
+
 class ChatApprovalTest(unittest.TestCase):
     """El dueño responde a un permiso desde el chat, y solo él."""
 
@@ -3300,15 +3398,105 @@ class ChatApprovalTest(unittest.TestCase):
         self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
         self.assertEqual(self.link.window, [])
 
-    def test_no_denies_and_one_answer_covers_everything_muse_was_refused(self) -> None:
+    def test_no_denies_once(self) -> None:
         self.chat.ask(self.request)
-        self.chat.ask(self.other)
         self.chat.take(muse_event(1_000_300))
         self.chat.take(muse_event(1_000_350))                   # Muse escribe dos mensajes
         self.chat.take(chat_event("No", 1_000_400))
         self.assertIs(self.chat.ask(self.request), Decision.DENY_CHAT)
-        self.assertIs(self.chat.ask(self.other), Decision.DENY_CHAT)
-        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)        # también vale una vez
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # también vale una vez
+
+    def test_one_answer_is_for_one_request(self) -> None:
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.chat.take(muse_event(1_000_300))                   # Muse ya se lo preguntó al dueño
+        self.assertIs(self.chat.ask(self.other), Decision.BUSY_CHAT)         # lo otro ni se guarda
+        self.assertFalse(Decision.BUSY_CHAT.allowed)
+        self.assertIn("one at a time", service_win._REFUSALS[Decision.BUSY_CHAT])
+        self.chat.take(chat_event("sí", 1_000_400))
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)        # el sí no era para esto: su pregunta
+        self.assertIs(self.chat.ask(self.request), Decision.ALLOW_CHAT)
+        self.chat.take(chat_event("sí", 1_000_400))             # el mismo sí no vale dos veces
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)
+        self.chat.take(muse_event(1_000_500))
+        self.chat.take(chat_event("sí", 1_000_600))
+        self.assertIs(self.chat.ask(self.other), Decision.ALLOW_CHAT)
+
+    def test_what_muse_had_not_asked_yet_gives_way_to_the_last_thing_it_wants(self) -> None:
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        self.assertIs(self.chat.ask(self.other), Decision.ASKED_CHAT)        # aún no lo había preguntado
+        self.chat.take(muse_event(1_000_300))
+        self.chat.take(chat_event("sí", 1_000_400))
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # una respuesta, una petición
+        self.assertIs(self.chat.ask(self.other), Decision.ALLOW_CHAT)
+
+    def test_a_question_asked_in_the_chat_is_found_before_another_request_is_held(self) -> None:
+        self.chat.ask(self.request)
+        # Muse preguntó, pero su mensaje no llegó en directo: está en el historial.
+        self.chat.recent = lambda: [muse_event(1_000_300)]
+        self.assertIs(self.chat.ask(self.other), Decision.BUSY_CHAT)
+
+    def test_nothing_said_before_a_request_was_held_can_be_its_question(self) -> None:
+        # Muse pregunta otra cosa y el dueño responde «sí» mientras Muse sigue trabajando.
+        said = [muse_event(1_000_300)]
+        self.chat.recent = lambda: said
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        said.append(chat_event("sí", 1_000_400))
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+
+    def test_the_yes_is_for_the_whole_command_not_for_what_fits_in_the_question(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="musewin-chat-"))
+        permissions = Permissions(folder / "permissions.json")
+        permissions.set("file.write", "ask")
+        approver = Approver(self.chat.ask, Rules(folder / "rules.json"), permissions)
+        target = str(folder / "notas.txt")
+        asked = {"path": target, "content_b64": "aG9sYQ==", "reason": "guardar la nota"}
+        self.assertIs(approver.check("file.write", dict(asked)), Decision.ASKED_CHAT)
+        self.chat.take(muse_event(1_000_300))
+        self.chat.take(chat_event("sí", 1_000_400))
+        # Mismo archivo, otro contenido: el permiso enseña lo mismo, pero no es lo que se aprobó.
+        self.assertIs(approver.check("file.write", {**asked, "content_b64": "b3Rybw=="}), Decision.ASKED_CHAT)
+        # Lo que Muse cuenta no se ejecuta: contarlo de otra forma no cambia lo aprobado.
+        self.assertIs(approver.check("file.write", {**asked, "reason": "dicho de otra forma"}), Decision.ALLOW_CHAT)
+        self.assertNotEqual(approvals.exact_of("file.write", asked),
+                            approvals.exact_of("file.write", {**asked, "content_b64": "b3Rybw=="}))
+        self.assertEqual(approvals.exact_of("file.write", asked),
+                         approvals.exact_of("file.write", {**asked, "reason": "dicho de otra forma"}))
+        long_a, long_b = "Get-Date; " * 200 + "'a'", "Get-Date; " * 200 + "'b'"
+        self.assertNotEqual(approvals.exact_of("system.run", {"command": long_a}),
+                            approvals.exact_of("system.run", {"command": long_b}))
+
+    def test_what_was_pending_does_not_outlive_the_switch_a_pause_or_a_permission_change(self) -> None:
+        self.chat.ask(self.request)
+        self.chat.take(muse_event(1_000_300))
+        self.on[0] = False                                      # el dueño apaga «responder desde el chat»
+        self.chat.take(chat_event("sí", 1_000_400))
+        self.on[0] = True
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # hay que pedirlo de nuevo
+        self.chat.take(muse_event(1_000_500))
+        self.chat.take(chat_event("sí", 1_000_600))             # un sí ya dado y sin usar...
+        self.on[0] = False
+        self.assertIs(self.chat.ask(self.request), Decision.TIMEOUT)         # ...con el interruptor apagado: ventana
+        self.on[0] = True
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)      # y tampoco vale al encenderlo
+        self.chat.take(muse_event(1_000_700))
+        self.chat.take(chat_event("sí", 1_000_800))
+        self.assertEqual(self.chat.forget("the owner paused Muse"), 1)       # pausa o cambio de permisos
+        self.assertFalse(self.chat.waiting())
+        self.assertIs(self.chat.ask(self.request), Decision.ASKED_CHAT)
+        # Administrador: sin su interruptor, lo que quedara pendiente se olvida.
+        elevated = Request("system.admin", "t", "whoami", text="whoami")
+        self.chat.forget("test")
+        self.admin[0] = True
+        self.assertIs(self.chat.ask(elevated), Decision.ASKED_CHAT)
+        self.chat.take(muse_event(1_000_900))
+        self.admin[0] = False
+        self.chat.take(chat_event("sí", 1_001_000))
+        self.admin[0] = True
+        self.assertIs(self.chat.ask(elevated), Decision.ASKED_CHAT)
+        source = Path(service_win.__file__).read_text(encoding="utf-8")
+        for why in ("the owner changed a permission", "the owner changed the permissions profile",
+                    "the owner paused Muse"):
+            self.assertIn(f'chat.forget("{why}")', source)
 
     def test_if_the_owner_writes_something_else_a_later_yes_is_not_for_this(self) -> None:
         self.chat.ask(self.request)
@@ -3568,6 +3756,9 @@ class FakePairTools:
         self.lent = False
         self.back = "OK"                  # cómo vuelve el adaptador a Windows
         self.decline = False
+        self.secrets: list[tuple[str, dict]] = []       # lo que se pasó por el entorno, y a qué programa
+        self.decline_unbind = False       # el dueño dice que no al aviso de Windows de dejar de compartir
+        self.unbind_works = True
         self.setup_code = 0
         self.outcome = "paired"
         self.paired = False
@@ -3655,8 +3846,10 @@ class FakePairTools:
                 return 0, ""
         return 0, ""
 
-    def stream(self, argv, timeout_s, on_line, stop):
+    def stream(self, argv, timeout_s, on_line, stop, secret=None):
         line = " ".join(argv)
+        if secret:
+            self.secrets.append((line, dict(secret)))
         self.calls.append(line)
         if argv[:2] == ["wsl.exe", "--install"]:
             if self.install_says:
@@ -3692,6 +3885,12 @@ class FakePairTools:
             return 0, f"The requested operation is successful.\nMUSE_VMP={self.vm_state}"
         elif "--update" in command:
             self.wsl = (2, 6, 1)
+        elif " unbind " in command:
+            if self.decline_unbind:
+                raise pair_assistant.Declined()
+            if not self.unbind_works:
+                return 1, "usbipd: error: Access denied."
+            self.shared = False
         elif " bind " in command:
             self.shared = True
         elif "/enable-feature" in command:
@@ -3819,6 +4018,95 @@ class PairAssistantTest(unittest.TestCase):
         self.assertFalse((self.folder / pair_assistant.MARKER).exists())
         stages = [seen["stage"] for seen in self.seen if seen["stage"]]
         self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "returning"])
+
+    def test_the_linux_gets_the_token_without_it_being_written_or_shown(self) -> None:
+        token = "mgst_" + "b" * 42 + "A"
+        state = self.folder / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / config.SDK_TOKEN_FILE).write_text(secret_store.token_text(token), encoding="utf-8")
+        pairing = {"access_token": "inventado-a", "refresh_token": "inventado-r"}
+        (state / config.PAIRING_FILE).write_text(json.dumps(pairing), encoding="utf-8")     # como lo deja el Linux
+        self.assertTrue(self.go(lend=True)["just_paired"])
+        self.assertEqual(len(self.tools.secrets), 1)
+        line, secret = self.tools.secrets[0]
+        self.assertIn("pair.sh", line)
+        self.assertEqual(secret, {"MUSEGADGET_SDK_TOKEN": token})
+        self.assertNotIn(token, "\n".join(self.tools.calls))
+        # Y lo que el Linux trajo en claro queda cifrado.
+        self.assertNotIn("inventado", (state / config.PAIRING_FILE).read_text(encoding="utf-8"))
+        self.assertEqual(config.load_json(config.PAIRING_FILE, state), pairing)
+
+    def test_the_real_tools_pass_it_only_to_that_program(self) -> None:
+        tools, lines = pair_assistant.Tools(), []
+        show = "print(len(os.environ.get('MUSE_PRUEBA', '')), os.environ.get('WSLENV', ''))"
+        argv = [sys.executable, "-c", "import os; " + show]
+        with mock.patch.dict(os.environ, {"WSLENV": "OTRA/p"}):
+            tools.stream(argv, 30, lines.append, threading.Event(), {"MUSE_PRUEBA": "x" * 7})
+            tools.stream(argv, 30, lines.append, threading.Event())
+        self.assertEqual([line.strip() for line in lines if line.strip()], ["7 OTRA/p:MUSE_PRUEBA/u", "0 OTRA/p"])
+
+    def test_after_pairing_the_bluetooth_stops_being_shared(self) -> None:
+        self.tools.shared = False
+        state = self.go(lend=True)
+        self.assertTrue(state["just_paired"])
+        self.assertIsNone(state["problem"])
+        calls = self.tools.calls
+        bind, unbind = self.called(" bind --busid 1-14"), self.called(" unbind --busid 1-14")
+        self.assertEqual((len(bind), len(unbind)), (1, 1))
+        # Solo cuando el adaptador ya volvió a Windows.
+        self.assertTrue(calls.index(bind[0]) < calls.index(self.called("detach")[0]) < calls.index(unbind[0]))
+        self.assertFalse(state["shared"])
+        self.assertFalse((self.folder / pair_assistant.SHARED).exists())
+        stages = [seen["stage"] for seen in self.seen if seen["stage"]]
+        self.assertEqual(list(dict.fromkeys(stages)), ["lending", "preparing", "phone", "returning", "unsharing"])
+
+    def test_a_bluetooth_the_owner_had_shared_is_left_as_it_was(self) -> None:
+        state = self.go(lend=True)          # ya estaba compartido antes de que la app hiciera nada
+        self.assertTrue(state["just_paired"])
+        self.assertEqual(self.called("ADMIN"), [])
+        self.assertTrue(state["shared"])
+        # El dueño sí puede retirarlo desde la app.
+        self.assertTrue(self.assistant.stop_sharing())
+        self.assistant.wait(20)
+        state = self.assistant.snapshot()
+        self.assertEqual(len(self.called(" unbind --busid 1-14")), 1)
+        self.assertEqual((state["shared"], state["problem"], state["bluetooth"]), (False, None, "ok"))
+
+    def test_a_failed_pairing_keeps_the_sharing_for_the_next_try(self) -> None:
+        self.tools.shared, self.tools.outcome = False, "window_closed"
+        state = self.go(lend=True)
+        self.assertEqual(state["problem"]["code"], "window_closed")
+        self.assertEqual(self.called(" unbind "), [])
+        self.assertTrue(state["shared"])
+        self.tools.outcome = "paired"       # el segundo intento vincula y entonces sí se retira
+        state = self.go(lend=True)
+        self.assertTrue(state["just_paired"])
+        self.assertEqual((len(self.called(" bind --busid")), len(self.called(" unbind --busid"))), (1, 1))
+        self.assertFalse(state["shared"])
+
+    def test_saying_no_to_stop_sharing_keeps_the_pairing_and_says_it_is_shared(self) -> None:
+        self.tools.shared, self.tools.decline_unbind = False, True
+        state = self.go(lend=True)
+        self.assertTrue(state["just_paired"])
+        self.assertIsNone(state["problem"])         # vinculó: que siga compartido no es un fallo de la vinculación
+        self.assertTrue(state["shared"])
+        self.assertTrue((self.folder / pair_assistant.SHARED).exists())
+        # Desde el botón, el no del dueño se dice sin alarma; un fallo, como fallo.
+        self.assertTrue(self.assistant.stop_sharing())
+        self.assistant.wait(20)
+        self.assertEqual(self.assistant.snapshot()["problem"]["code"], "unshare_declined")
+        self.tools.decline_unbind, self.tools.unbind_works = False, False
+        self.assertTrue(self.assistant.stop_sharing())
+        self.assistant.wait(20)
+        state = self.assistant.snapshot()
+        self.assertEqual((state["problem"]["code"], state["shared"]), ("unshare_failed", True))
+
+    def test_a_lent_bluetooth_is_returned_before_it_stops_being_shared(self) -> None:
+        self.tools.lent = True
+        self.assertTrue(self.assistant.stop_sharing())
+        self.assistant.wait(20)
+        self.assertEqual(self.assistant.snapshot()["problem"]["code"], "return_pending")
+        self.assertEqual(self.called(" unbind "), [])
 
     def test_no_restart_is_asked_when_windows_has_nothing_pending(self) -> None:
         self.tools.wsl, self.tools.distros, self.tools.vm_state = None, [], "Enabled"
@@ -5236,7 +5524,7 @@ class DiagnosisTest(unittest.TestCase):
     def test_a_healthy_pc_has_nothing_to_fix(self) -> None:
         found = self.found()
         self.assertEqual(list(found), ["token", "paired", "internet", "link", "pause", "permissions", "data",
-                                       "bluetooth", "tools"])
+                                       "bluetooth", "sharing", "tools"])
         self.assertNotIn("fail", [state for state, _ in found.values()])
         self.assertNotIn("warn", [state for state, _ in found.values()])
         self.assertEqual(found["link"], ("ok", "connected"))
@@ -5279,6 +5567,11 @@ class DiagnosisTest(unittest.TestCase):
         self.assertEqual(self.found(pairing={"adapter": ""}, paired=False)["bluetooth"], ("fail", "none"))
         self.assertEqual(self.found(pairing=None)["bluetooth"], ("info", "unknown"))
         self.assertNotIn("tools", self.found(pairing=None))
+        # Compartido por USB/IP: hace falta para vincular y sobra después.
+        self.assertEqual(self.found(pairing={"shared": True})["sharing"], ("warn", "shared"))
+        self.assertEqual(self.found()["sharing"], ("ok", "private"))
+        for other in ({"bluetooth": "lent", "shared": True}, {"busy": True, "shared": True}, {"adapter": "", "shared": True}):
+            self.assertNotIn("sharing", self.found(pairing=other))
         steps = [{"id": "wsl", "state": "done"}, {"id": "linux", "state": "todo"}, {"id": "usbipd", "state": "todo"}]
         facts = json.loads(json.dumps(self.GOOD))
         facts["paired"], facts["pairing"]["steps"] = False, steps

@@ -36,7 +36,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import sessions, text_files, watches
+from musewin import secret_store, sessions, text_files, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -71,6 +71,11 @@ _REFUSALS = {
                          "end your turn. The PC reads their answer in the chat itself, and only their very next "
                          "message counts, and only if it is that one word. After a yes, call this same command again with exactly the same "
                          "parameters: the yes works once and only for what you were refused. After a no, do not retry.",
+    Decision.BUSY_CHAT: "not run, and not held for an answer: another request of yours is already waiting for the "
+                        "owner's yes or no in the chat, and the PC takes one at a time: one answer, one command. "
+                        "Wait for the owner's next message. Then send this command again; if it needs permission, "
+                        "ask for it on its own, after the other one is settled. Never ask for two things in one "
+                        "question: a yes covers only one.",
     Decision.TIMEOUT: "the owner did not answer the approval request on the PC in time; ask them before you try again",
     Decision.OFF: "the owner has turned off this kind of action for Muse in the app on the PC "
                   "(Permisos); do not retry it, tell them in case they want to turn it on",
@@ -653,6 +658,7 @@ def run(app: bool = False) -> int:
         print("El motor ya está en marcha en este equipo.", file=sys.stderr)
         return 1
     try:
+        secret_store.seal(config)       # lo que dejaran en claro las versiones anteriores
         sdk_token = config.sdk_token()
     except ValueError as exc:
         log.warning("running without an SDK token: %s", exc)
@@ -736,15 +742,18 @@ def run(app: bool = False) -> int:
         return irreversible.reason(name, params, executor.account.home, irreversible.safe_roots(mine))
 
     async def main() -> None:
+        history = ActivityLog(activity_log_path(),
+                              on_record=(lambda entry: send({"event": "activity", "entry": entry})) if send else None)
+        cleaned = history.scrub()       # lo guardado por versiones que aún no ocultaban nada
+        if cleaned:
+            log.info("activity: %d saved line(s) had something that looked like a secret; hidden", cleaned)
         service = WindowsService(
             identity=identity,
             executor=executor,
             sdk_token=sdk_token,
             approver=Approver(chat.ask if chat else ask_with_dialog, rules, permissions, grave=grave),
             chat_approvals=chat,
-            activity=ActivityLog(activity_log_path(),
-                                 on_record=(lambda entry: send({"event": "activity", "entry": entry}))
-                                 if send else None),
+            activity=history,
             on_status=send,
             app_update=update,
             projects=listed,
@@ -772,6 +781,8 @@ def run(app: bool = False) -> int:
                     rules.remove(message.get("rule"))
                 elif message.get("op") == "set_permission":
                     saved = permissions.set(message.get("command"), message.get("mode"))
+                    if chat is not None:    # lo que esperaba un «sí» se pidió con otros permisos
+                        chat.forget("the owner changed a permission")
                     link.send({"event": "permissions", "permissions": permissions.as_dict(),
                                "saved": saved, "request": message.get("request")})
                     link.send(presets.snapshot(permissions.as_dict()))
@@ -782,6 +793,8 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "set_profile":
                     chosen = presets.modes(message.get("profile"))
                     saved = chosen is not None and permissions.set_many(chosen)
+                    if chat is not None:
+                        chat.forget("the owner changed the permissions profile")
                     if saved:
                         log.info("permissions: profile %s applied by the owner", message.get("profile"))
                     link.send({"event": "permissions", "permissions": permissions.as_dict(),
@@ -794,6 +807,8 @@ def run(app: bool = False) -> int:
                     saved = brake.set(message.get("paused") is True)
                     if brake.active:
                         cut = executor.interrupt()      # lo que estuviera a medias se corta ya
+                        if chat is not None:            # y ningún «sí» pendiente sobrevive a la pausa
+                            chat.forget("the owner paused Muse")
                         link.deny_waiting()             # y nadie se queda esperando una respuesta
                         if cut:
                             log.info("pause: %d running command(s) cut off", cut)
@@ -841,6 +856,10 @@ def run(app: bool = False) -> int:
                     pairing.give_back()
                 elif message.get("op") == "pairing_remove_linux":
                     pairing.remove_linux()
+                elif message.get("op") == "pairing_unshare":
+                    # Dejar de compartir el Bluetooth por USB/IP. Windows pide administrador al dueño.
+                    if not pairing.stop_sharing():
+                        link.send(pairing.snapshot())
                 elif message.get("op") == "project_add":
                     # Lo añade el dueño desde la app; Muse solo lee la lista.
                     problem = listed.add(message.get("path"), message.get("name"), message.get("note"))

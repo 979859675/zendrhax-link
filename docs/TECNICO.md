@@ -723,6 +723,7 @@ qué falla y cómo se arregla, y ofrece el botón que lo arregla.
 | Conexión con Muse | el motor | conectado; conectando; reintentando; credenciales rechazadas; dispositivo quitado; no le deja ahora |
 | Pausa, permisos, carpeta de datos | el motor | en pausa; todo en «No permitir»; no se puede escribir |
 | Bluetooth, virtualización y herramientas para vincular | el motor, con el asistente de vinculación | prestado al Linux, no arranca, no hay; virtualización apagada en Windows o en la BIOS; qué falta por instalar |
+| Bluetooth en la red local | el motor, con el asistente de vinculación | sin compartir; sigue compartido (botón «Dejar de compartirlo») |
 | Navegador del chat, versión | la app | falta WebView2; hay una versión nueva |
 
 Cómo lo sabe el motor:
@@ -883,6 +884,19 @@ el «sí» o «no» del dueño vale como el botón.
 - **Cuándo.** Tiene que ser el primer mensaje del dueño después de que Muse
   hablara tras la negativa, según la hora del servidor. Si el dueño escribe
   otra cosa, lo pendiente se olvida y Muse tiene que volver a pedirlo.
+- **Una respuesta, una petición.** Solo puede esperar una a la vez. Mientras
+  Muse tiene una pregunta hecha al dueño, cualquier otra cosa que necesite
+  permiso se rechaza sin guardarla (`busy_chat`) y tendrá que pedirla después,
+  con su propia pregunta. Hasta la 0.1.47, un «sí» valía para todo lo que
+  estuviera pendiente.
+- **Para lo que se pidió, entero.** La petición se identifica con una huella
+  del comando y de todos sus parámetros (`approvals.exact_of`), también el
+  contenido de un archivo que el permiso enseña recortado. Si Muse repite
+  algo distinto, aunque se vea igual, hay que volver a pedirlo. Solo queda
+  fuera `reason`, que es lo que Muse cuenta y no se ejecuta.
+- **Nada pendiente sobrevive a un cambio.** Apagar el interruptor, cambiar un
+  permiso o un perfil, o pausar a Muse borra lo que esperaba respuesta y los
+  «sí» sin usar.
 - **Límites.** No guarda "no volver a preguntarme", y para `system.admin`
   hace falta además un segundo interruptor, "Aprobar también administrador
   desde el chat" (`chat.approve.admin`, apagado de fábrica): donde Windows
@@ -1255,7 +1269,9 @@ la misma identidad y token que el motor de Windows:
    baja el firmware RTL8852CU y lo deja donde el núcleo de WSL lo lee).
 4. En WSL como root: `sh engine/tools/wsl/pair.sh /mnt/c/Users/<usuario>/AppData/Local/MuseWindows/state`
    y añadir el dispositivo en la app de Muse. Copia `pairing.json` a Windows.
-5. `usbipd detach --busid <BUSID>` devuelve el adaptador a Windows.
+   El token de Windows está cifrado: el script lo pide por el teclado.
+5. `usbipd detach --busid <BUSID>` devuelve el adaptador a Windows y, como
+   administrador, `usbipd unbind --busid <BUSID>` deja de compartirlo.
 
 La misma guía, escrita para el usuario, está en `docs/vincular.html` y se abre
 desde "Primeros pasos".
@@ -1272,7 +1288,7 @@ el usuario pulsa el botón:
 | `linux` | `wsl --install Ubuntu-24.04 --name MuseVincular --no-launch`: un Ubuntu propio, que no toca los del usuario | Una descarga de varios cientos de MB |
 | `usbipd` | `winget install dorssel.usbipd-win` | El aviso de Windows del instalador |
 | `share` | `usbipd bind --busid <el del adaptador Bluetooth>` | Administrador |
-| `pair` | `usbipd attach`, `setup-bluetooth.sh`, `pair.sh` y `usbipd detach` | La confirmación del usuario en la app |
+| `pair` | `usbipd attach`, `setup-bluetooth.sh`, `pair.sh` y `usbipd detach`; al acabar, `usbipd unbind` | La confirmación del usuario en la app, y administrador al final |
 
 - **Nada sin permiso.** El primer botón solo prepara (pasos 1 a 4). Prestar el
   Bluetooth es otro botón con su aviso: Windows se queda sin Bluetooth unos
@@ -1329,8 +1345,18 @@ el usuario pulsa el botón:
   Si no se puede comprobar el estado se conserva la marca para reintentar.
 - **Si no vuelve,** la app lo dice: prestado todavía (botón para devolverlo) o
   devuelto pero sin arrancar (apagar del todo; ver "Problemas conocidos").
-- **Sin restos.** La copia de la identidad y del token que la vinculación deja
-  en el Linux se borra al terminar. El Linux se puede quitar desde la app.
+- **Deja de compartirse.** `usbipd bind` no caduca: el servicio de usbipd
+  ofrece el adaptador a la red local (puerto 3240, que su instalador abre en
+  el cortafuegos) también tras reiniciar. Hasta la 0.1.47 la app no lo retiraba.
+  Ahora, si lo compartió ella (`bluetooth-shared.json`), lo retira al acabar de
+  vincular; Windows pide administrador otra vez. Si el dueño dice que no, o si
+  ya estaba compartido de antes, la vinculación vale igual y la app lo avisa en
+  Primeros pasos y en Diagnóstico, con un botón, y con un aviso de Windows al
+  arrancar. Si la vinculación falla no se retira, para poder reintentar.
+- **Sin restos.** La copia de la identidad que la vinculación deja en el Linux
+  se borra al terminar. El token no se escribe allí: está cifrado para Windows
+  y la app se lo pasa a ese único programa por el entorno (`WSLENV`), no en la
+  línea de comandos ni en un archivo. El Linux se puede quitar desde la app.
 - `setup-bluetooth.sh` instala lo que el SDK necesita (los paquetes de su
   instalador), pone `ca-certificates` al día (el SDK no conecta con la lista
   de 2024 que trae un Ubuntu recién descargado) y baja de kernel.org el firmware que el núcleo eche en falta,
@@ -1448,8 +1474,22 @@ RTL8852CE, `USB\VID_13D3&PID_3586`, controlador 18.4020.2412.2301, Windows
   aprobación. No guarda el texto de la conversación.
 - En tu PC quedan, en la carpeta de datos: el token y la vinculación, tus
   permisos y ajustes, el historial de Actividad (qué se hizo, cuándo y con
-  qué resultado), los registros técnicos y la sesión de muse.ai. El token no
-  va cifrado aparte: lo protege tu usuario de Windows.
+  qué resultado), los registros técnicos y la sesión de muse.ai.
+- El token y las claves de la vinculación se guardan cifrados con Windows
+  (DPAPI, `secret_store.py`) para tu cuenta: quien copie esos archivos o use
+  otra cuenta del PC no puede leerlos. Un programa que corra con tu cuenta sí
+  puede pedirle a Windows que los descifre, y Muse ejecuta comandos con ella.
+  Lo que una versión anterior dejara en claro se cifra al arrancar. Si Windows
+  ya no puede descifrarlos (otro PC, o una contraseña restablecida por un
+  administrador), hay que pegar el token y vincular otra vez. Una versión
+  anterior a esta no los sabe leer.
+- El historial oculta con `•••` lo que parece una contraseña o una clave
+  (`redact.py`): claves con prefijo conocido, `Bearer`, `nombre = valor` con un
+  nombre que suena a secreto, contraseñas dentro de una dirección. Es un filtro
+  de texto: un secreto con otra forma se guarda tal cual. No se aplica a lo que
+  Muse recibe, ni a las reglas de «no volver a preguntarme», que guardan el
+  comando entero porque tienen que reconocerlo. Lo ya guardado se repasa al
+  arrancar.
 - El asistente de vinculación descarga WSL, Ubuntu y usbipd-win de sus
   sitios oficiales, solo cuando tú lo pides.
 - La página Diagnóstico, cuando la abres o pulsas «Comprobar de nuevo», abre
@@ -1493,6 +1533,10 @@ y en cada pull request, en un Windows de GitHub recién creado:
 | Motor (Python) | Instala `engine/requirements.txt` en un entorno nuevo, pasa `engine/tests` y comprueba con `tools/check_strings.py` que cada texto de la app tiene traducción |
 | App (C#) | Compila `app/` y pasa `tests/windows` |
 
+- `engine/requirements.txt` fija cada biblioteca a una versión exacta y a la
+  huella de su archivo (`--require-hashes`): pip rechaza cualquier otro, aquí y
+  en GitHub. `installer/build.ps1` no genera el instalador si el entorno tiene
+  otra versión.
 - No genera el instalador ni publica nada, y no usa ningún secreto: el permiso
   del flujo es de solo lectura. Las releases se siguen haciendo a mano.
 - Las ramas `ci/**` también lo disparan, para probar un cambio del propio

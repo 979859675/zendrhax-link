@@ -48,6 +48,7 @@ public partial class App : Application
         _engine.StatusChanged += () => _tray.SetTooltip(Loc.T("Zendrhax Link") + ": " + _engine.StatusText);
         _engine.MuseMessage += OnMuseMessage;
         _engine.Tampered += OnTampered;
+        _engine.PairingChanged += TellIfBluetoothShared;
         _engine.Asked += ShowApproval;
         _engine.AskClosed += CloseApproval;
         _engine.ApprovalsInvalidated += CloseApprovals;
@@ -161,6 +162,33 @@ public partial class App : Application
         {
             _main.Show("activity");
             ShowMain();
+        }
+    }
+
+    private bool _sharedTold;
+
+    /// <summary>Quien vinculó con una versión anterior tiene el Bluetooth compartido por la red sin saberlo.</summary>
+    private void TellIfBluetoothShared()
+    {
+        var pairing = _engine.Pairing;
+        if (_quitting || _sharedTold || !_engine.Paired || !pairing.Shared || pairing.Busy || pairing.Bluetooth != "ok")
+        {
+            return;
+        }
+        _sharedTold = true;     // una vez por arranque; «Primeros pasos» ya no está en el menú, Diagnóstico sí
+        var title = Loc.T("El Bluetooth de este PC sigue compartido por la red local");
+        var text = Loc.T("Hizo falta para vincular y ya no. Deja de compartirlo en Diagnóstico.");
+        void Open()
+        {
+            if (!_quitting)
+            {
+                _main.Show("diagnosis");
+                ShowMain();
+            }
+        }
+        if (_toasts?.Show(title, text, () => _ui.TryEnqueue(Open)) != true)
+        {
+            _tray.Notify(title, text);
         }
     }
 

@@ -601,10 +601,10 @@ internal static class Strings
         ["El programa gratuito que presta dispositivos USB a ese Linux. Lo instala Windows y puede pedir permiso de administrador."] =
             "The free program that lends USB devices to that Linux. Windows installs it and may ask for administrator permission.",
         ["Permitir que se preste el Bluetooth"] = "Allow Bluetooth to be lent",
-        ["Marca «{0}» como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows."] =
-            "Marks “{0}” as lendable. It asks for administrator permission; Bluetooth keeps working in Windows.",
-        ["Marca el adaptador Bluetooth como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows."] =
-            "Marks the Bluetooth adapter as lendable. It asks for administrator permission; Bluetooth keeps working in Windows.",
+        ["Marca «{0}» como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar de vincular se desmarca, y Windows vuelve a pedir permiso."] =
+            "Marks “{0}” as lendable. It asks for administrator permission; Bluetooth keeps working in Windows. When pairing ends it is unmarked, and Windows asks for permission again.",
+        ["Marca el adaptador Bluetooth como prestable. Pide permiso de administrador; el Bluetooth sigue funcionando en Windows. Al terminar de vincular se desmarca, y Windows vuelve a pedir permiso."] =
+            "Marks the Bluetooth adapter as lendable. It asks for administrator permission; Bluetooth keeps working in Windows. When pairing ends it is unmarked, and Windows asks for permission again.",
         ["Vincular con el móvil"] = "Pair with your phone",
         ["Presta el Bluetooth al Linux unos minutos, vinculas desde la app de Muse y vuelve a Windows. Antes te pide confirmación."] =
             "Lends Bluetooth to the Linux for a few minutes, you pair from the Muse app, and it goes back to Windows. It asks you to confirm first.",
@@ -754,6 +754,19 @@ internal static class Strings
         ["Créalo en Muse y pégalo en Primeros pasos."] = "Create it in Muse and paste it in Getting started.",
         ["De lo que Muse puede hacer: {0} sin preguntar, {1} preguntándote y {2} sin permitir."] = "Of what Muse can do: {0} without asking, {1} asking you and {2} not allowed.",
         ["Desde que arrancó el motor: {0} conexiones, {1} avisos y {2} errores en su registro."] = "Since the engine started: {0} connections, {1} warnings and {2} errors in its log.",
+        ["Bluetooth en la red local"] = "Bluetooth on the local network",
+        ["El Bluetooth de este PC ya no está compartido."] = "This PC's Bluetooth is no longer shared.",
+        ["Dejar de compartirlo"] = "Stop sharing it",
+        ["No está compartido con otros equipos."] = "It is not shared with other computers.",
+        ["El adaptador Bluetooth sigue compartido: el programa usbipd lo ofrece a los equipos de tu red local. Solo hace falta mientras se vincula."] = "The Bluetooth adapter is still shared: the usbipd program offers it to the computers on your local network. That is only needed while pairing.",
+        ["Deja de compartirlo; Windows te pedirá permiso de administrador. Si lo compartes a propósito para otra cosa, déjalo así."] = "Stop sharing it; Windows will ask for administrator permission. If you share it on purpose for something else, leave it as it is.",
+        ["No se pudo dejar de compartir el Bluetooth: sigue compartido por la red local. Vuelve a intentarlo."] = "Could not stop sharing Bluetooth: it is still shared on the local network. Try again.",
+        ["El Bluetooth de este PC sigue compartido por la red local. Hizo falta para vincular y ya no: deja de compartirlo. Windows te pedirá permiso de administrador."] = "This PC's Bluetooth is still shared on the local network. Pairing needed that and it no longer does: stop sharing it. Windows will ask for administrator permission.",
+        ["Dejando de compartir el Bluetooth… Acepta el aviso de administrador de Windows."] = "Stopping the sharing of Bluetooth… Accept the Windows administrator prompt.",
+        ["No aceptaste el aviso de administrador de Windows, así que el Bluetooth sigue compartido por la red local."] = "You did not accept the Windows administrator prompt, so Bluetooth is still shared on the local network.",
+        ["El Bluetooth de este PC sigue compartido por la red local"] = "This PC's Bluetooth is still shared on the local network",
+        ["Hizo falta para vincular y ya no. Deja de compartirlo en Diagnóstico."] = "Pairing needed that and it no longer does. Stop sharing it in Diagnostics.",
+        ["Otra petición esperaba ya tu respuesta en el chat"] = "Another request was already waiting for your answer in the chat",
         ["Devolver el Bluetooth"] = "Return Bluetooth",
         ["Devuélvelo a Windows."] = "Return it to Windows.",
         ["Devuélvelo desde aquí o reinicia el PC."] = "Return it from here or restart the PC.",

@@ -28,6 +28,14 @@ Una respuesta solo cuenta si:
   Muse tendrá que volver a pedirlo: un «sí» posterior responde a otra cosa;
 - el mensaje entero es «sí» o «no» (o yes, permitir, allow, denegar, deny).
 
+Una respuesta, una petición. Solo puede esperar una a la vez: mientras Muse
+tiene una pregunta hecha al dueño, cualquier otra cosa que pida se rechaza sin
+guardarla (``BUSY_CHAT``) y tendrá que pedirla después, con su propia pregunta.
+Y vale para lo que se pidió, entero: la huella incluye todos los parámetros
+(``approvals.exact_of``), también el contenido de un archivo que en el permiso
+se ve recortado. Lo pendiente y los «sí» sin usar se olvidan en cuanto el dueño
+apaga el interruptor, cambia un permiso o pausa a Muse (``forget``).
+
 Qué se aprueba: el dueño lee lo que Muse le cuenta, no el comando. El «sí»
 vale para lo que el PC tenía pendiente, exacto, pero el PC no puede comprobar
 que Muse lo haya descrito bien. Por eso viene apagado, no vale para actuar
@@ -134,7 +142,7 @@ def muse_spoke_at(event: object) -> int | None:
 
 def key_of(request: Request) -> str:
     """Lo que identifica una petición: el «sí» vale para esta, exacta, y no para otra parecida."""
-    exact = "\0".join((request.command, request.detail, request.text, request.where, request.action))
+    exact = "\0".join((request.command, request.detail, request.text, request.where, request.action, request.exact))
     return hashlib.sha256(exact.encode("utf-8", "replace")).hexdigest()
 
 
@@ -179,9 +187,31 @@ class ChatApprovals:
     def _typed_near(self, at_ms: int) -> bool:
         return any(start - TYPED_NEAR_MS <= at_ms <= end + TYPED_NEAR_MS for start, end in self._typed)
 
+    def forget(self, why: str) -> int:
+        """Olvida lo que espera respuesta y los «sí» sin usar: el dueño cambió algo y ya no valen."""
+        with self._lock:
+            dropped = len(self._questions)
+            self._questions.clear()
+        if dropped:
+            log.info("chat approval: %d held request(s) and unused answer(s) dropped: %s", dropped, why)
+        return dropped
+
+    def _still_allowed(self) -> bool:
+        """Con el interruptor apagado no queda nada pendiente; sin el de administrador, nada de administrador."""
+        if not self._enabled():
+            self.forget("answering from the chat is off")
+            return False
+        if not self._admin():
+            with self._lock:
+                for key in [key for key, question in self._questions.items() if question.command in ADMIN]:
+                    del self._questions[key]
+        return True
+
     def take(self, event: object) -> None:
         """Cada evento del chat pasa por aquí. Nunca lanza."""
         try:
+            if not self._still_allowed():
+                return
             row = event.get("payload") if isinstance(event, dict) else None
             at_ms = row.get("occurred_at_ms") if isinstance(row, dict) else None
             spoke, message = muse_spoke_at(event), read(event, self._node_id)
@@ -208,6 +238,8 @@ class ChatApprovals:
                 if not asked:
                     return
                 decision = answer_in(message.text)
+                if len(asked) > 1:              # no debería haber más de una: ante la duda, ninguna
+                    decision = None
                 if decision is Decision.ALLOW_CHAT and self._typed_near(message.at_ms):
                     # Con el ratón y el teclado, Muse puede escribir en un chat abierto en el navegador:
                     # un «sí» que coincide con eso no se puede dar por del dueño.
@@ -231,14 +263,17 @@ class ChatApprovals:
             log.exception("chat approval: could not read a chat event")
 
     def ask(self, request: Request) -> Decision:
-        if request.local or not self._enabled() or (request.command in ADMIN and not self._admin()):
-            return self._link.ask(request)
         key = key_of(request)
+        if request.local or not self._still_allowed() or (request.command in ADMIN and not self._admin()):
+            with self._lock:
+                self._questions.pop(key, None)          # un «sí» del chat no sobrevive a la ventana
+            return self._link.ask(request)
         with self._lock:
             self._forget_old()
-            question = self._questions.get(key)
-        if question is not None and question.decision is None:
-            self._catch_up(question)
+            # La que espera: esta misma si Muse la repite, u otra que tapa el paso a esta.
+            waiting = next((question for question in self._questions.values() if question.decision is None), None)
+        if waiting is not None:
+            self._catch_up(waiting)
         with self._lock:
             question = self._questions.get(key)
             if question is not None:
@@ -248,10 +283,21 @@ class ChatApprovals:
                 return question.decision
         if self.recent is None:
             return self._link.ask(request)              # sin conexión no se puede leer el chat
+        if waiting is None:
+            self._look_at_recent()                      # para que nada anterior a esto pase por la pregunta
         return self._hold(key, request)
 
     def _hold(self, key: str, request: Request) -> Decision:
         with self._lock:
+            for other, question in list(self._questions.items()):
+                if question.decision is not None:
+                    continue
+                if question.asked_ms is not None:
+                    # Muse ya preguntó aquello al dueño: su respuesta es para aquello y para nada más.
+                    log.info("chat approval: %s not held; %s is already waiting for the owner's answer",
+                             request.command, question.command)
+                    return Decision.BUSY_CHAT
+                del self._questions[other]              # aún no lo había preguntado: lo último que pide es esto
             while len(self._questions) >= MAX_QUESTIONS:
                 del self._questions[next(iter(self._questions))]
             mark_ms = self._last_ms if self._last_ms is not None else self._wall_ms() - UNSEEN_MS
@@ -266,8 +312,13 @@ class ChatApprovals:
         deadline = time.monotonic() + self._retry_wait_s
         while question.asked_ms is not None and question.decision is None and time.monotonic() < deadline:
             time.sleep(0.1)
+        if question.decision is None:
+            self._look_at_recent()
+
+    def _look_at_recent(self) -> None:
+        """Pone al día lo que se sabe del chat con sus últimos mensajes, que sí traen hora."""
         recent = self.recent
-        if question.decision is not None or recent is None:
+        if recent is None:
             return
         try:
             events = recent()

@@ -58,6 +58,20 @@ if (-not $home_line) { throw "Falta el entorno del motor en $venv (python -m ven
 $python = ($home_line -replace '^home\s*=\s*', '').Trim()
 if (-not (Test-Path (Join-Path $python 'python.exe'))) { throw "No encuentro Python en $python" }
 
+# Lo que se reparte tiene que ser lo que dice requirements.txt, versión por versión.
+$installed = @{}
+foreach ($line in & (Join-Path $venv 'Scripts\python.exe') -m pip freeze --disable-pip-version-check) {
+    if ($line -match '^([^=\s]+)==(\S+)$') { $installed[($Matches[1] -replace '[-_.]+', '-').ToLower()] = $Matches[2] }
+}
+foreach ($line in Get-Content (Join-Path $root 'engine\requirements.txt')) {
+    if ($line -match '^([A-Za-z][^=\s]*)==(\S+)') {
+        $found = $installed[($Matches[1] -replace '[-_.]+', '-').ToLower()]
+        if ($found -ne $Matches[2]) {
+            throw "El entorno del motor tiene $($Matches[1]) '$found' y requirements.txt pide $($Matches[2])."
+        }
+    }
+}
+
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage, $dist | Out-Null
 

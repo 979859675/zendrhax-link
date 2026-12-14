@@ -127,6 +127,9 @@ small Linux of its own:
 - It lends your Bluetooth adapter to that Linux for a few minutes and gives
   it back when it finishes, fails or is cancelled. Meanwhile Windows has no
   Bluetooth.
+- When it is done it stops sharing the adapter, and Windows asks for
+  administrator again. If you paired with 0.1.47 or earlier it is still shared
+  on your local network: the app tells you and has the button to stop it.
 - On some PCs the adapter does not come back until the PC is fully powered
   off. The app tells you if that happens.
 - It has been done from start to finish on two PCs. Other adapters are
@@ -166,6 +169,9 @@ in [`media/`](media), with Spanish ones in [`media/capturas/`](media/capturas).
   that is covered by its [terms](https://muse.ai/terms) and
   [privacy policy](https://muse.ai/privacy).
 - The token, pairing, permissions, Activity history and logs stay on your PC.
+  The token and the pairing keys are encrypted for your Windows account, and
+  the history hides what looks like a password or a key. Neither protects you
+  from a program that already runs as you.
 - Once a day the app asks GitHub whether there is a newer version. You can
   turn that off in Settings.
 

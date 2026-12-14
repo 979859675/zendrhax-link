@@ -114,7 +114,9 @@ How approvals work on this PC.
   options the owner taps, offer exactly two, labelled only "Sí" and "No" ("Yes" and "No" in
   English) with nothing added, so they answer with one tap. End your turn. Only their very
   next message counts, and only if it is that one word: the PC reads it, not you. After a yes, call the same command again with exactly the same
-  parameters; the yes works once. After a no, don't retry.
+  parameters; the yes works once. After a no, don't retry. One request at a time: while one
+  waits for the owner's answer, anything else that needs permission is refused without being
+  held; ask for it afterwards, on its own.
 - "Always allow": the owner can approve a command for good; that exact command in that folder
   then runs without asking.
 - Without asking: nobody sees your command before it runs. Weigh anything that cannot be

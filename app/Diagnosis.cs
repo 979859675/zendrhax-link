@@ -77,6 +77,7 @@ public static class Diagnosis
         "permissions" => Loc.T("Permisos"),
         "data" => Loc.T("Carpeta de datos"),
         "bluetooth" => Loc.T("Bluetooth"),
+        "sharing" => Loc.T("Bluetooth en la red local"),
         "virtual" => Loc.T("Virtualización de Windows"),
         "tools" => Loc.T("Herramientas para vincular"),
         "webview" => Loc.T("Navegador del chat"),
@@ -91,6 +92,7 @@ public static class Diagnosis
         "settings" => Loc.T("Abrir Configuración"),
         "resume" => Loc.T("Reanudar"),
         "return_bt" => Loc.T("Devolver el Bluetooth"),
+        "unshare_bt" => Loc.T("Dejar de compartirlo"),
         "restart" => Loc.T("Reiniciar el motor"),
         "time" => Loc.T("Abrir fecha y hora"),
         _ => "",
@@ -210,6 +212,11 @@ public static class Diagnosis
                 ? (Loc.T("Este PC no tiene Bluetooth."),
                    Loc.T("Para vincular hace falta un adaptador Bluetooth; uno USB sirve."), "")
                 : (Loc.T("Ahora mismo no hay Bluetooth, pero este PC ya está vinculado y no lo necesita."), "", ""),
+
+            ("sharing", "private") => (Loc.T("No está compartido con otros equipos."), "", ""),
+            ("sharing", "shared") => (
+                Loc.T("El adaptador Bluetooth sigue compartido: el programa usbipd lo ofrece a los equipos de tu red local. Solo hace falta mientras se vincula."),
+                Loc.T("Deja de compartirlo; Windows te pedirá permiso de administrador. Si lo compartes a propósito para otra cosa, déjalo así."), "unshare_bt"),
 
             ("virtual", "ready") => (Loc.T("Activada: el Linux integrado de Windows puede arrancar."), "", ""),
             ("virtual", "feature_off") => (Loc.T("A Windows le falta activar «Plataforma de máquina virtual», que su Linux integrado necesita."), Loc.T("El asistente de Primeros pasos la activa por ti; después hay que reiniciar el PC."), "setup"),

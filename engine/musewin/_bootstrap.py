@@ -7,6 +7,8 @@ Estas cosas del SDK no funcionan en Windows tal cual:
 - El estado vive en ``/var/lib/musegadget``.
 - ``tls.py`` lee el almacén de certificados como lo hace OpenSSL en Linux
   (archivo y carpeta de CA), que en Windows no existen.
+- ``config.py`` guarda las credenciales en claro, confiando en los permisos de
+  root; aquí se cifran con Windows (``secret_store``).
 
 Aquí se sustituyen sin tocar el código de ``vendor/``. La ejecución de
 comandos (bash, procesos de Unix) se sustituye aparte, en ``executor_win.py``.
@@ -106,9 +108,11 @@ def install() -> None:
     os.environ.setdefault("MUSEGADGET_STATE_DIR", str(default_state_dir()))
 
     if sys.platform == "win32":
-        from musegadget import tls
+        from musegadget import config, tls
+        from musewin import secret_store
 
         _windows_trust_store_check(tls)
+        secret_store.install(config)
     _installed = True
 
 
