@@ -861,10 +861,10 @@ internal static class Strings
             "Muse can read files and see the screen, asking you each time. It runs no commands and changes nothing.",
         ["Lo de fábrica: Muse te pregunta antes de cada comando, cada archivo y cada mirada. Sin ratón ni administrador."] =
             "The factory setting: Muse asks you before every command, every file and every look. No mouse, no administrator.",
-        ["Comandos y archivos sin preguntar, para que trabaje seguido. Te pregunta para ver la pantalla, usar el ratón o actuar como administrador."] =
-            "Commands and files without asking, so it can work without stopping. It asks you to see the screen, use the mouse or act as administrator.",
-        ["Todo sin preguntar, también la pantalla y el ratón. Solo te pregunta para actuar como administrador."] =
-            "Everything without asking, the screen and the mouse too. It only asks you to act as administrator.",
+        ["Comandos y archivos sin preguntar, para que trabaje seguido. Te pregunta para ver la pantalla, usar el ratón o actuar como administrador. Nadie ve sus comandos antes: un error suyo puede borrar o cambiar cosas tuyas."] =
+            "Commands and files without asking, so it can work without stopping. It asks you to see the screen, use the mouse or act as administrator. Nobody sees its commands first: a mistake of its can delete or change things of yours.",
+        ["Todo sin preguntar, también la pantalla y el ratón. Solo te pregunta para actuar como administrador. Es dejarle tu sitio en el PC: actúa como tú en todo lo que tengas abierto."] =
+            "Everything without asking, the screen and the mouse too. It only asks you to act as administrator. It is letting it sit in your place at the PC: it acts as you in everything you have open.",
         ["Los permisos que guardaste como tuyos."] = "The permissions you saved as your own.",
         ["Los permisos de ahora no coinciden con ningún perfil. Elige uno para cambiarlos todos de una vez, o guárdalos como «Mi perfil»."] =
             "The current permissions match no profile. Pick one to change them all at once, or save them as “My profile”.",
@@ -948,5 +948,21 @@ internal static class Strings
             "It empties the Recycle Bin, which is the way back for what was deleted, so it is always asked",
         ["Descarta trabajo sin guardar o reescribe el historial en git: no tiene vuelta atrás, por eso se pregunta siempre"] =
             "It discards unsaved work or rewrites history in git: it cannot be undone, so it is always asked",
+        ["Muse ejecuta comandos sin que los veas antes"] =
+            "Muse runs commands without you seeing them first",
+        ["Muse usa el ratón y el teclado sin que lo veas antes"] =
+            "Muse uses the mouse and keyboard without you seeing it first",
+        ["Muse actúa en este PC sin que lo veas antes"] =
+            "Muse acts on this PC without you seeing it first",
+        ["Un error suyo puede borrar o estropear cosas de tu cuenta de Windows: archivos, programas, ajustes. Lo que borra un comando no tiene copia."] =
+            "A mistake of its can delete or break things in your Windows account: files, programs, settings. What a command deletes has no copy.",
+        ["Lo que no tiene vuelta atrás se te sigue preguntando."] =
+            "What cannot be undone is still asked first.",
+        ["Tampoco se pregunta lo que no tiene vuelta atrás: ese freno está apagado."] =
+            "What cannot be undone is not asked either: that brake is off.",
+        ["Con el ratón y el teclado actúa como tú en cualquier programa o web donde tengas la sesión abierta: puede enviar un mensaje o confirmar una compra."] =
+            "With the mouse and keyboard it acts as you in any program or website where you are signed in: it can send a message or confirm a purchase.",
+        ["Pasa con cualquier IA que actúa sin revisión: mira Actividad de vez en cuando."] =
+            "This happens with any AI that acts without review: look at Activity from time to time.",
     };
 }

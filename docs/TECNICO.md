@@ -947,6 +947,14 @@ pregunta («…puede cambiar cualquier archivo de este PC, incluidos estos
 permisos») y en la portada. Cerrarlo de verdad exige separar el motor en un
 servicio de Windows con otro usuario.
 
+**El riesgo queda a la vista.** No se dice solo al encenderlo: mientras los
+comandos o el ratón y el teclado estén en «sin preguntar», la página Permisos
+lleva arriba un aviso fijo (`PermissionProfiles.Risk`) con lo que puede pasar
+y si el freno sigue puesto. Los diálogos de «sin preguntar», el de cambiar de
+perfil y la descripción de «Trabajo» y «Manos libres» dicen lo mismo. La
+portada lo plantea como lo que es: el riesgo de dejar actuar a cualquier IA
+sin revisarla, no algo propio de esta app.
+
 ### El freno: lo que no tiene vuelta atrás (`brake.py`)
 
 Con «Ejecutar comandos» en «sin preguntar» nadie ve el comando antes de que se

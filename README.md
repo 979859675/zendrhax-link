@@ -59,17 +59,33 @@ tools of your PC.
 This app lets an AI use your PC: run commands, change files, see the screen
 and control the mouse and keyboard, even as administrator if you allow it.
 
-- Every permission you set to "without asking" is your decision.
-- With "Run commands" set to "without asking", Muse can change any file on your
-  PC, including this app's own permissions: you are handing over the key. The
-  app blocks the shortcuts and tells you if its settings change from outside,
-  but it is not a vault against an agent with free commands.
-- What cannot be undone is always asked, even with commands set to "without
-  asking": deleting whole folders outside your projects, formatting a disk,
-  touching the boot settings, deleting registry keys, uninstalling, deleting an
-  account, emptying the Recycle Bin or discarding work in git. You can turn it
-  off. It only reads the text of the command: it stops mistakes, it is not a
-  guarantee.
+**The risk does not come from this app: it comes from letting an AI act
+without review.** It is the same with Muse, Claude, Codex or any agent with
+access to a PC: they make mistakes, and a mistake with full access has
+consequences. What you decide is how much it can do without you seeing it
+first.
+
+- **Out of the box, it asks.** You see the exact command or file before it
+  happens. Mouse, keyboard and administrator come turned off.
+- **"Without asking" is your decision, and it hands over the key.** With "Run
+  commands" set to without asking, a mistake by Muse can delete or break
+  anything in your Windows account: files, programs, settings, including this
+  app's own permissions. What a command deletes has no copy: the 14-day copies
+  only cover what it changes with its file tools.
+- **With mouse and keyboard set to without asking, it acts as you** in any
+  program or website where you are signed in: it can send a message or confirm
+  a purchase.
+- **While it is like that, the app says so** at the top of Permissions, and
+  everything it does stays in Activity.
+- **What cannot be undone is always asked**, even with commands set to
+  "without asking": deleting whole folders outside your projects, formatting a
+  disk, touching the boot settings, deleting registry keys, uninstalling,
+  deleting an account, emptying the Recycle Bin or discarding work in git. You
+  can turn it off.
+- **What the app does not promise.** That brake reads the text of the command:
+  it stops mistakes, not a script that hides what it does. The app protects
+  its own settings and tells you if they change from outside, but it is not a
+  vault against an agent with free commands.
 - You can stop Muse at any time with "Pause Muse", on the icon next to the
   clock or under Permissions: the PC refuses everything until you resume. If
   you choose so, pausing also closes the terminals Muse left open.

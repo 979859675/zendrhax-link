@@ -56,8 +56,20 @@ public sealed partial class PermissionsView : UserControl
         {
             card.Show(Saved(card));
         }
+        ShowRisk();
         ShowAvailability();
     }
+
+    /// <summary>El riesgo no se dice solo al encenderlo: queda a la vista mientras dure.</summary>
+    private void ShowRisk()
+    {
+        var risk = PermissionProfiles.Risk(_engine.Permissions);
+        RiskBar.Title = risk?.Title ?? "";
+        RiskBar.Message = risk?.Message ?? "";
+        RiskBar.IsOpen = risk is not null;
+    }
+
+    private bool BrakeOn => !_engine.Permissions.TryGetValue("system.brake", out var brake) || brake == "allow";
 
     private void ShowAvailability()
     {
@@ -137,7 +149,11 @@ public sealed partial class PermissionsView : UserControl
                 Text = Loc.T("Este perfil deja a Muse hacer más que ahora. Cambia esto:") + "\n\n" +
                     PermissionProfiles.Explain(changes) + "\n\n" +
                     (changes.Any(change => change is { Command: "system.run", To: "allow" })
-                        ? Loc.T("Con los comandos sin preguntar, Muse puede cambiar cualquier archivo de este PC, incluidos estos permisos.") + "\n\n"
+                        ? PermissionProfiles.RunRisk(BrakeOn) + " " +
+                          Loc.T("Con los comandos sin preguntar, Muse puede cambiar cualquier archivo de este PC, incluidos estos permisos.") + "\n\n"
+                        : "") +
+                    (changes.Any(change => change is { Command: "screen.input", To: "allow" })
+                        ? PermissionProfiles.InputRisk() + "\n\n"
                         : "") +
                     Loc.T("«Sin preguntar» quiere decir que Muse lo hará sin que lo veas antes. " +
                           "Todo seguirá apareciendo en Actividad, y puedes cambiar de perfil cuando quieras."),
@@ -371,14 +387,15 @@ public sealed partial class PermissionsView : UserControl
         {
             "system.run" => Loc.T(
                 "Muse podrá ejecutar cualquier comando en tu PC sin que lo veas antes: " +
-                "abrir programas, borrar archivos o cambiar ajustes.") + "\n\n" + Loc.T(
+                "abrir programas, borrar archivos o cambiar ajustes.") + "\n\n" +
+                PermissionProfiles.RunRisk(BrakeOn) + "\n\n" + Loc.T(
                 "Con los comandos sin preguntar, Muse puede cambiar cualquier archivo de este PC, incluidos estos permisos."),
             "screen.capture" => Loc.T(
                 "Muse podrá mirar tu pantalla cuando quiera, sin avisarte antes. Verá lo que tengas a la vista " +
                 "en ese momento, también lo privado."),
             "screen.input" => Loc.T(
                 "Muse podrá hacer clic y escribir en tus programas sin que lo veas antes, como si fueras tú. " +
-                "Podrás pararlo moviendo el ratón."),
+                "Podrás pararlo moviendo el ratón.") + "\n\n" + PermissionProfiles.InputRisk(),
             "file.write" => Loc.T("Muse podrá crear y cambiar cualquier archivo tuyo sin que lo veas antes."),
             _ => Loc.T("Muse podrá leer cualquier archivo tuyo sin que lo veas antes."),
         };

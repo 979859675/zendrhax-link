@@ -63,6 +63,13 @@
                      Message="Guardado. «Mi perfil» ya está en la lista para volver a estos permisos cuando quieras."
                      Severity="Success" />
 
+            <!-- Mientras Muse actúe sin que nadie lo vea antes, se dice aquí; el texto lo pone el código. -->
+            <InfoBar x:Name="RiskBar"
+                     Margin="0,0,0,8"
+                     IsClosable="False"
+                     IsOpen="False"
+                     Severity="Warning" />
+
             <!-- La página va por secciones: cada pestaña enseña solo lo suyo. Los nombres (con su cuenta) se ponen en el código. -->
             <SelectorBar x:Name="Sections"
                          Margin="-12,0,0,4"

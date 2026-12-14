@@ -155,6 +155,23 @@ foreach (var id in new[] { "look", "careful", "work", "free", "mine" })
 engine.Handle("""{"event":"profiles","current":"mine","saved":true,"profiles":[],"mine":{"system.run":"allow","system.admin":"ask","screen.capture":"ask","screen.input":"deny","file.read":"allow","file.write":"allow"}}""");
 Check(engine.Profile == "mine" && engine.Profiles.Count == 1 && engine.Profiles[0].Id == PermissionProfiles.Mine, "«Mi perfil» guardado se ofrece");
 
+// El riesgo queda a la vista mientras Muse actúe sin que nadie lo vea antes.
+Check(PermissionProfiles.Risk(new Dictionary<string, string>()) is null, "de fábrica todo se pregunta: no hay aviso de riesgo");
+Check(PermissionProfiles.Risk(new Dictionary<string, string> { ["system.run"] = "ask", ["screen.input"] = "ask", ["file.write"] = "allow" }) is null,
+    "preguntando por los comandos y el ratón, tampoco");
+var runRisk = PermissionProfiles.Risk(new Dictionary<string, string> { ["system.run"] = "allow" })!.Value;
+Check(runRisk.Title == "Muse ejecuta comandos sin que los veas antes" && runRisk.Message.Contains("no tiene copia")
+    && runRisk.Message.Contains("se te sigue preguntando") && !runRisk.Message.Contains("ratón"),
+    "con los comandos sin preguntar, el aviso dice qué puede pasar y que el freno sigue puesto");
+var noBrake = PermissionProfiles.Risk(new Dictionary<string, string> { ["system.run"] = "allow", ["system.brake"] = "deny" })!.Value;
+Check(noBrake.Message.Contains("ese freno está apagado") && !noBrake.Message.Contains("se te sigue preguntando"), "y si el freno está apagado, lo dice");
+var inputRisk = PermissionProfiles.Risk(new Dictionary<string, string> { ["screen.input"] = "allow" })!.Value;
+Check(inputRisk.Title == "Muse usa el ratón y el teclado sin que lo veas antes" && inputRisk.Message.Contains("confirmar una compra")
+    && !inputRisk.Message.Contains("no tiene copia"), "con el ratón sin preguntar, dice que actúa como el dueño");
+var allRisk = PermissionProfiles.Risk(new Dictionary<string, string> { ["system.run"] = "allow", ["screen.input"] = "allow" })!.Value;
+Check(allRisk.Title == "Muse actúa en este PC sin que lo veas antes" && allRisk.Message.Contains("no tiene copia")
+    && allRisk.Message.Contains("confirmar una compra") && allRisk.Message.EndsWith("mira Actividad de vez en cuando."), "con los dos, las dos cosas");
+
 // Lo que es de la propia app: un cambio hecho por fuera se le cuenta al dueño, y lo bloqueado se ve en Actividad.
 var tampers = new List<(string What, bool Closed)>();
 engine.Tampered += (what, closed) => tampers.Add((what, closed));

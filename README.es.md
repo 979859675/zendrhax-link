@@ -62,16 +62,32 @@ Esta app deja que una IA use tu PC: ejecutar comandos, cambiar archivos, ver
 la pantalla y manejar el ratón y el teclado, incluso como administrador si lo
 permites.
 
-- Cada permiso que pongas en "sin preguntar" es decisión tuya.
-- Con "Ejecutar comandos" en "sin preguntar", Muse puede cambiar cualquier
-  archivo de tu PC, también los permisos de esta app: es darle la llave. La app
-  frena los atajos y te avisa si sus ajustes cambian por fuera, pero no es una
-  caja fuerte frente a un agente con comandos libres.
-- Lo que no tiene vuelta atrás se pregunta siempre, aunque los comandos estén en
-  "sin preguntar": borrar carpetas enteras fuera de tus proyectos, formatear un
-  disco, tocar el arranque, borrar claves del registro, desinstalar, borrar una
-  cuenta, vaciar la Papelera o descartar trabajo en git. Puedes apagarlo. Solo
-  lee el texto del comando: frena errores, no es una garantía.
+**El riesgo no es de esta app: es de dejar actuar a una IA sin revisarla.**
+Pasa igual con Muse, Claude, Codex o cualquier agente con acceso a un PC: se
+equivocan, y un error con acceso total tiene consecuencias. Lo que decides tú
+es cuánto puede hacer sin que lo veas antes.
+
+- **De fábrica, pregunta.** Ves el comando o el archivo exacto antes de que
+  ocurra. El ratón, el teclado y administrador vienen apagados.
+- **"Sin preguntar" es decisión tuya, y es darle la llave.** Con "Ejecutar
+  comandos" sin preguntar, un error de Muse puede borrar o estropear cualquier
+  cosa de tu cuenta de Windows: archivos, programas, ajustes, también los
+  permisos de esta app. Lo que borra un comando no tiene copia: las copias de
+  14 días solo cubren lo que cambia con sus herramientas de archivos.
+- **Con el ratón y el teclado sin preguntar, actúa como tú** en cualquier
+  programa o web donde tengas la sesión abierta: puede enviar un mensaje o
+  confirmar una compra.
+- **Mientras esté así, la app lo dice** arriba en Permisos, y todo lo que hace
+  queda en Actividad.
+- **Lo que no tiene vuelta atrás se pregunta siempre**, aunque los comandos
+  estén en "sin preguntar": borrar carpetas enteras fuera de tus proyectos,
+  formatear un disco, tocar el arranque, borrar claves del registro,
+  desinstalar, borrar una cuenta, vaciar la Papelera o descartar trabajo en
+  git. Puedes apagarlo.
+- **Lo que la app no promete.** Ese freno lee el texto del comando: para
+  errores, no un script que esconda lo que hace. La app protege sus propios
+  ajustes y te avisa si cambian por fuera, pero no es una caja fuerte frente a
+  un agente con comandos libres.
 - Puedes parar a Muse en cualquier momento con "Pausar a Muse", en el icono
   junto al reloj o en Permisos: el PC rechaza todo hasta que reanudes. Si lo
   eliges, la pausa cierra también las terminales que Muse dejó abiertas.
