@@ -2,125 +2,219 @@
 # textos, con su posición en píxeles reales de la pantalla. Lo usa screen_text.py.
 #
 # Sale una línea por elemento, con campos separados por tabuladores:
-#   tipo, izquierda, arriba, ancho, alto, marcas, nombre, valor
+#   tipo, izquierda, arriba, ancho, alto, marcas, nombre, valor, identidad
 # Marcas: f tiene el foco, d desactivado, c marcado, s seleccionado, x desplegado,
-# p contraseña (su valor nunca se lee). La última línea es "#" y si se recortó.
+# p contraseña (ni su nombre ni su valor salen de aquí). La última línea es "#" y si se recortó.
+# La identidad es el número que Windows le da a cada cosa: la sigue aunque se mueva.
+#
+# Con -Follow no lee ventanas: se queda abierto y, por cada "x,y" que le llega, dice qué hay
+# en ese punto y dentro de qué está, con las mismas líneas. Así se comprueba un clic antes de darlo.
+#
+# La lectura va en C# y no en PowerShell por tres motivos, los tres vistos en pruebas:
+# - En PowerShell, $true -eq <cualquier objeto> da verdadero, y al comparar con NotSupported
+#   se perdía todo lo que Windows responde con un «sí»: seleccionado, con foco, contraseña.
+# - Desde PowerShell los programas clásicos (Win32, Windows Forms) salían sin tipos: ni un botón.
+# - Pide la ventana entera de una vez, en lugar de elemento a elemento.
 param(
     [string]$Handles = "",
     [int]$MaxElements = 300,
-    [int]$MaxNodes = 4000,
-    [int]$MaxMs = 5000
+    [int]$MaxNodes = 20000,
+    [int]$MaxMs = 5000,
+    [switch]$Follow
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
-# Sin esto Windows le daría a este proceso posiciones "escaladas", no píxeles reales.
-Add-Type -Namespace MuseWin -Name Dpi -MemberDefinition @'
-[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);
-[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-'@
-try {
-    if (-not [MuseWin.Dpi]::SetProcessDpiAwarenessContext([IntPtr](-4))) { [void][MuseWin.Dpi]::SetProcessDPIAware() }
-} catch {
-    try { [void][MuseWin.Dpi]::SetProcessDPIAware() } catch { }
-}
+Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows;
+using System.Windows.Automation;
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$AE = [System.Windows.Automation.AutomationElement]
-$value = [System.Windows.Automation.ValuePattern]::ValueProperty
-$toggle = [System.Windows.Automation.TogglePattern]::ToggleStateProperty
-$selected = [System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty
-$expanded = [System.Windows.Automation.ExpandCollapsePattern]::ExpandCollapseStateProperty
-$cache = New-Object System.Windows.Automation.CacheRequest
-foreach ($property in $AE::NameProperty, $AE::ControlTypeProperty, $AE::BoundingRectangleProperty,
-        $AE::IsEnabledProperty, $AE::IsOffscreenProperty, $AE::HasKeyboardFocusProperty,
-        $AE::IsPasswordProperty, $value, $toggle, $selected, $expanded) {
-    $cache.Add($property)
-}
-$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+namespace MuseWin
+{
+    public static class Reader
+    {
+        [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+        [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
 
-# Lo que sirve para saber qué hay y dónde pulsar; los contenedores sin más se saltan.
-$wanted = @{}
-foreach ($kind in 'Button', 'CheckBox', 'ComboBox', 'Edit', 'Hyperlink', 'ListItem', 'MenuItem', 'RadioButton',
-        'TabItem', 'TreeItem', 'Text', 'Document', 'Slider', 'SplitButton', 'DataItem', 'HeaderItem', 'Image',
-        'Spinner', 'Calendar') {
-    $wanted[$kind] = $true
-}
+        // Lo que sirve para saber qué hay y dónde pulsar; los contenedores sin más se saltan.
+        private static readonly HashSet<string> Wanted = new HashSet<string>((
+            "Button CheckBox ComboBox Edit Hyperlink ListItem MenuItem RadioButton TabItem TreeItem Text Document " +
+            "Slider SplitButton DataItem HeaderItem Image Spinner Calendar").Split(' '));
+        private static readonly Regex Breaks = new Regex(@"[\t\r\n\u0085\u2028\u2029]+");
 
-function Clean([object]$text, [int]$limit) {
-    if ($null -eq $text) { return '' }
-    $flat = ([string]$text) -replace '[\t\r\n]+', ' '
-    $flat = $flat.Trim()
-    if ($flat.Length -gt $limit) { return $flat.Substring(0, $limit - 1) + [char]0x2026 }
-    return $flat
-}
+        private const int AfterFirstLookMs = 80;
 
-function Cached($element, $property) {
-    try {
-        $got = $element.GetCachedPropertyValue($property, $true)
-        if ($got -eq $AE::NotSupported) { return $null }
-        return $got
-    } catch { return $null }
-}
-
-$watch = [System.Diagnostics.Stopwatch]::StartNew()
-$nodes = 0
-$count = 0
-$cut = $false
-$lines = New-Object System.Text.StringBuilder
-foreach ($handle in ($Handles -split ',' | Where-Object { $_ })) {
-    try { $root = $AE::FromHandle([IntPtr][long]$handle).GetUpdatedCache($cache) } catch { continue }
-    $stack = New-Object System.Collections.Stack
-    $stack.Push($root)
-    while ($stack.Count -gt 0) {
-        if ($nodes -ge $MaxNodes -or $count -ge $MaxElements -or $watch.ElapsedMilliseconds -gt $MaxMs) {
-            $cut = $true
-            break
-        }
-        $element = $stack.Pop()
-        $nodes++
-        if ((Cached $element $AE::IsOffscreenProperty) -eq $true) { continue }   # ni él ni lo que lleva dentro
-
-        $type = ''
-        $control = Cached $element $AE::ControlTypeProperty
-        if ($control) { $type = $control.ProgrammaticName -replace '^ControlType\.', '' }
-        if ($wanted.ContainsKey($type)) {
-            $box = Cached $element $AE::BoundingRectangleProperty
-            $name = Clean (Cached $element $AE::NameProperty) 120
-            $secret = (Cached $element $AE::IsPasswordProperty) -eq $true
-            $text = ''
-            if (-not $secret) {
-                $limit = 200
-                if ($type -eq 'Edit' -or $type -eq 'Document') { $limit = 600 }
-                $text = Clean (Cached $element $value) $limit
-            }
-            $worth = $name.Length -gt 0 -or $text.Length -gt 0 -or ($type -ne 'Text' -and $type -ne 'Image')
-            if ($worth -and $box -and -not $box.IsEmpty -and $box.Width -ge 1 -and $box.Height -ge 1) {
-                $marks = ''
-                if ((Cached $element $AE::HasKeyboardFocusProperty) -eq $true) { $marks += 'f' }
-                if ((Cached $element $AE::IsEnabledProperty) -eq $false) { $marks += 'd' }
-                if ([string](Cached $element $toggle) -eq 'On') { $marks += 'c' }
-                if ((Cached $element $selected) -eq $true) { $marks += 's' }
-                if ([string](Cached $element $expanded) -eq 'Expanded') { $marks += 'x' }
-                if ($secret) { $marks += 'p' }
-                [void]$lines.Append($type).Append("`t").Append([int]$box.Left).Append("`t").Append([int]$box.Top)
-                [void]$lines.Append("`t").Append([int]$box.Width).Append("`t").Append([int]$box.Height)
-                [void]$lines.Append("`t").Append($marks).Append("`t").Append($name).Append("`t").Append($text).Append("`n")
-                $count++
-            }
+        // Sin esto Windows le daría a este proceso posiciones "escaladas", no píxeles reales.
+        private static void RealPixels()
+        {
+            try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch (EntryPointNotFoundException) { }
+            SetProcessDPIAware();
         }
 
-        $children = New-Object System.Collections.ArrayList
-        try {
-            $child = $walker.GetFirstChild($element, $cache)
-            while ($null -ne $child) {
-                [void]$children.Add($child)
-                $child = $walker.GetNextSibling($child, $cache)
+        private static CacheRequest Everything(TreeScope scope)
+        {
+            var cache = new CacheRequest { TreeScope = scope };
+            foreach (var property in new[] {
+                AutomationElement.NameProperty, AutomationElement.ControlTypeProperty,
+                AutomationElement.BoundingRectangleProperty, AutomationElement.IsEnabledProperty,
+                AutomationElement.IsOffscreenProperty, AutomationElement.HasKeyboardFocusProperty,
+                AutomationElement.IsPasswordProperty, AutomationElement.RuntimeIdProperty, ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty,
+                SelectionItemPattern.IsSelectedProperty, ExpandCollapsePattern.ExpandCollapseStateProperty })
+            {
+                cache.Add(property);
             }
-        } catch { }
-        for ($index = $children.Count - 1; $index -ge 0; $index--) { $stack.Push($children[$index]) }
+            return cache;
+        }
+
+        private static object Cached(AutomationElement element, AutomationProperty property)
+        {
+            try
+            {
+                var value = element.GetCachedPropertyValue(property, true);
+                return ReferenceEquals(value, AutomationElement.NotSupported) ? null : value;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static bool Is(AutomationElement element, AutomationProperty property, bool wanted)
+        {
+            var value = Cached(element, property);
+            return value is bool && (bool)value == wanted;
+        }
+
+        private static string Clean(object text, int limit)
+        {
+            if (text == null) return "";
+            var flat = Breaks.Replace(text.ToString(), " ").Trim();
+            return flat.Length > limit ? flat.Substring(0, limit - 1) + "\u2026" : flat;
+        }
+
+        private static string Marks(AutomationElement element, bool secret)
+        {
+            var marks = "";
+            if (Is(element, AutomationElement.HasKeyboardFocusProperty, true)) marks += "f";
+            if (Is(element, AutomationElement.IsEnabledProperty, false)) marks += "d";
+            if (Equals(Cached(element, TogglePattern.ToggleStateProperty), ToggleState.On)) marks += "c";
+            if (Is(element, SelectionItemPattern.IsSelectedProperty, true)) marks += "s";
+            if (Equals(Cached(element, ExpandCollapsePattern.ExpandCollapseStateProperty), ExpandCollapseState.Expanded)) marks += "x";
+            return secret ? marks + "p" : marks;
+        }
+
+        public static string Read(string handles, int maxElements, int maxNodes, int maxMs)
+        {
+            RealPixels();
+            var cache = Everything(TreeScope.Subtree);
+            var watch = Stopwatch.StartNew();
+            int nodes = 0, count = 0;
+            var cut = false;
+            var lines = new StringBuilder();
+            foreach (var handle in handles.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                AutomationElement root;
+                try { root = AutomationElement.FromHandle(new IntPtr(long.Parse(handle))).GetUpdatedCache(cache); }
+                catch (Exception) { continue; }      // se cerró mientras tanto, o no se deja leer
+                var frame = Cached(root, AutomationElement.BoundingRectangleProperty);
+                var window = frame is Rect ? (Rect)frame : Rect.Empty;
+                var pending = new Stack<AutomationElement>();
+                pending.Push(root);
+                while (pending.Count > 0)
+                {
+                    if (nodes >= maxNodes || count >= maxElements || watch.ElapsedMilliseconds > maxMs)
+                    {
+                        cut = true;
+                        break;
+                    }
+                    var element = pending.Pop();
+                    nodes++;
+                    var secret = Is(element, AutomationElement.IsPasswordProperty, true);
+                    if (Write(lines, element, window, secret)) count++;
+                    if (secret) continue;            // lo que lleva dentro es la propia contraseña
+                    try
+                    {
+                        var children = element.CachedChildren;
+                        for (var index = children.Count - 1; index >= 0; index--) pending.Push(children[index]);
+                    }
+                    catch (InvalidOperationException) { }
+                }
+                if (cut) break;
+            }
+            return lines.Append("#\t").Append(cut ? "cut" : "whole").Append('\t').Append(nodes).Append('\n').ToString();
+        }
+
+        // Lo que hay ahora mismo en cada punto que se le pregunta, de dentro afuera.
+        public static void Follow(TextReader questions, TextWriter answers)
+        {
+            RealPixels();
+            var cache = Everything(TreeScope.Element);
+            answers.Write("#\tready\n");
+            answers.Flush();
+            string question;
+            while ((question = questions.ReadLine()) != null)
+            {
+                var lines = new StringBuilder();
+                var state = "seen";
+                try
+                {
+                    var point = question.Split(',');
+                    var place = new Point(int.Parse(point[0]), int.Parse(point[1]));
+                    // Los navegadores contestan la primera vez con lo que recordaban y miran después:
+                    // esa respuesta no vale, la buena es la segunda.
+                    AutomationElement.FromPoint(place);
+                    Thread.Sleep(AfterFirstLookMs);
+                    AutomationElement element;
+                    using (cache.Activate()) element = AutomationElement.FromPoint(place);
+                    for (var depth = 0; element != null && depth < 25; depth++)
+                    {
+                        Write(lines, element, Rect.Empty, Is(element, AutomationElement.IsPasswordProperty, true));
+                        element = TreeWalker.ControlViewWalker.GetParent(element, cache);
+                    }
+                }
+                catch (Exception) { state = "failed"; }
+                answers.Write(lines.Append("#\t").Append(state).Append('\n').ToString());
+                answers.Flush();
+            }
+        }
+
+        private static string Identity(AutomationElement element)
+        {
+            var parts = Cached(element, AutomationElement.RuntimeIdProperty) as int[];
+            return parts == null ? "" : string.Join(".", parts);
+        }
+
+        private static bool Write(StringBuilder lines, AutomationElement element, Rect window, bool secret)
+        {
+            // Solo él: hay contenedores que se dicen fuera de la vista y llevan dentro cosas que se ven.
+            if (Is(element, AutomationElement.IsOffscreenProperty, true)) return false;
+            var control = Cached(element, AutomationElement.ControlTypeProperty) as ControlType;
+            var type = control == null ? "" : control.ProgrammaticName.Replace("ControlType.", "");
+            if (!Wanted.Contains(type)) return false;
+            // En los programas clásicos el "nombre" de un campo de contraseña es lo escrito en él.
+            var name = secret ? "" : Clean(Cached(element, AutomationElement.NameProperty), 120);
+            var limit = type == "Edit" || type == "Document" ? 600 : 200;
+            var text = secret ? "" : Clean(Cached(element, ValuePattern.ValueProperty), limit);
+            if (name.Length == 0 && text.Length == 0 && (type == "Text" || type == "Image")) return false;
+            var place = Cached(element, AutomationElement.BoundingRectangleProperty);
+            if (!(place is Rect)) return false;
+            // Lo que asoma a medias se queda con su parte visible: su centro es donde se pulsa.
+            var box = (Rect)place;
+            if (!window.IsEmpty) box.Intersect(window);
+            if (box.IsEmpty || box.Width < 1 || box.Height < 1) return false;
+            lines.Append(type).Append('\t').Append((int)Math.Round(box.Left)).Append('\t').Append((int)Math.Round(box.Top))
+                 .Append('\t').Append((int)Math.Round(box.Width)).Append('\t').Append((int)Math.Round(box.Height))
+                 .Append('\t').Append(Marks(element, secret)).Append('\t').Append(name).Append('\t').Append(text)
+                 .Append('\t').Append(Identity(element)).Append('\n');
+            return true;
+        }
     }
-    if ($cut) { break }
 }
-[void]$lines.Append("#`t").Append($(if ($cut) { 'cut' } else { 'whole' })).Append("`t").Append($nodes).Append("`n")
-[Console]::Out.Write($lines.ToString())
+"@
+if ($Follow) { [MuseWin.Reader]::Follow([Console]::In, [Console]::Out); exit }
+[Console]::Out.Write([MuseWin.Reader]::Read($Handles, $MaxElements, $MaxNodes, $MaxMs))

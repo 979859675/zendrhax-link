@@ -241,14 +241,21 @@ no sale nada en el chat. Es la forma normal de mirar la pantalla.
 - Windows deja preguntar a cada programa qué tiene a la vista (UI Automation):
   botones, casillas, enlaces y textos, con su nombre, su estado y su posición.
   `screen_text.py` lanza `data/read_window.ps1` con el Windows PowerShell 5.1
-  que trae el sistema y las clases de .NET: sin dependencias nuevas.
+  que trae el sistema y las clases de .NET: sin dependencias nuevas. El
+  recorrido va en C# dentro del script: en PowerShell se perdían las respuestas
+  «sí» de Windows (seleccionado, con foco, contraseña, fuera de la vista) y los
+  programas clásicos salían sin un solo botón.
+- Solo se cuenta lo que se ve: lo que queda fuera de la ventana no sale, y de lo
+  que asoma a medias se da el centro de la parte visible, que es donde se pulsa.
 - A Muse le llega una lista numerada, una línea por elemento:
   `2 Button "Guardar" (260,257)`. El número sirve como `element` en
   `screen.input`; `find` busca en ventanas largas. Se leen hasta 1500
   elementos y se escriben 250 por respuesta.
 - Sin `window` se lee la ventana que el dueño tiene delante, **sin contar las
   de esta app**: quien habla con Muse desde aquí quiere la de detrás.
-- **Las contraseñas no se leen** (ni Windows las entrega ni el script las pide).
+- **Las contraseñas no se leen**: de un campo que el programa marca como de
+  contraseña solo sale que está ahí. Tampoco su nombre, porque en los programas
+  clásicos el «nombre» es lo escrito. Si un programa no lo marca, no se puede saber.
 - Se rige por el permiso "Ver la pantalla": leer una ventana es verla. La
   ventana de permiso dice qué ventana y avisa de que verá sus textos.
 - Límite conocido: no todos los programas describen su ventana. Vídeo, juegos
@@ -268,6 +275,20 @@ arrastrar, rueda, escribir, teclas, esperar) y `desktop_input.py` los hace con
   (`screen.read`), o con píxeles de **lo último que vio**: esa lectura o una
   foto. Sin nada reciente (5 minutos) no hay clics. Si lo que vio era una
   ventana, se trae al frente y se comprueba que nada la tapa en ese punto.
+- **Antes de pulsar un elemento se mira si sigue ahí.** Con el ratón ya encima,
+  `screen_text.Eye` (el mismo script, con `-Follow`) dice qué hay en ese punto, y
+  tiene que ser el mismo: la misma identidad de Windows y el mismo nombre. Si la
+  página lo volvió a crear, vale si es igual y no hay otro que se llame como él.
+  Si no coincide, o no se puede mirar, no se pulsa: Muse recibe qué pasos se
+  hicieron y la ventana leída de nuevo.
+  - Si después de esa lectura nueva elige **el mismo elemento en el mismo sitio**,
+    se pulsa: pasa con lo que cambia de nombre solo (un reloj) o tiene encima una
+    capa que no se ve.
+  - Los navegadores contestan la primera vez con lo que recordaban, así que se
+    pregunta dos veces y cuenta la segunda. Arrancar el vigilante añade algo más
+    de medio segundo a cada petición con clics en elementos, no a cada clic.
+  - Límites: con `x` e `y` no hay nombre con el que comparar y no se comprueba;
+    mover el ratón y la rueda tampoco. Entre mirar y pulsar quedan unas centésimas.
 - **Ventanas que Muse no puede tocar:** las de esta app (ahí es donde el dueño
   le da o le quita permiso: no puede pulsar su propio "Permitir"), los avisos
   de seguridad de Windows y los programas que corren como administrador.

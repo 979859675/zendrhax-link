@@ -833,6 +833,23 @@ class ScreenTest(unittest.TestCase):
         self.assertIn("screen.capture", windows_guide())
 
 
+class FakeEye:
+    """Lo que hay en el punto: por defecto, lo mismo que Muse leyó (nada cambió)."""
+
+    def __init__(self, desktop) -> None:
+        self.desktop = desktop
+
+    def under(self, x, y):
+        if self.desktop.seen is not False:
+            return self.desktop.seen
+        left, top = self.desktop.origin(7)
+        return [screen_text.Element(0, mark.kind, mark.name, mark.value, "", 0, 0, mark.width, mark.height, mark.identity)
+                for mark in desktop_input._view.elements.values() if (left + mark.x, top + mark.y) == (x, y)]
+
+    def close(self):
+        self.desktop.eyes_closed += 1
+
+
 class FakeDesktop:
     """Un escritorio que apunta lo que se le pide, en lugar de mover nada."""
 
@@ -846,6 +863,12 @@ class FakeDesktop:
         self.under = self.front = self.NOTEPAD
         self.escape = False
         self.owner_moves_after_click = False
+        self.seen: list | None | bool = False       # lo que hay bajo el ratón; False: lo que Muse leyó
+        self.eyes = self.eyes_closed = 0
+
+    def eye(self):
+        self.eyes += 1
+        return FakeEye(self)
 
     def cursor(self): return self.position
     def minimized(self, handle): return False
@@ -1072,7 +1095,7 @@ class ReadTest(unittest.TestCase):
         self.assertIn('Window "notas.txt - Notepad", 800x600. 4 elements', lines[0])
         self.assertEqual(lines[1:5], ['1 Button "Guardar" (50,25)', '2 Edit "Texto" = "hola  mundo" [focused] (210,160)',
                                       '3 CheckBox "Recordar" [checked, disabled] (20,290)',
-                                      '4 Edit "Clave" [password] (110,332)'])
+                                      '4 Edit [password] (110,332)'])
         self.assertIn("more than was read", lines[-1])
 
     def test_a_minimized_window_is_brought_up_instead_of_asking_the_owner(self) -> None:
@@ -1159,7 +1182,7 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(found[1], '2 Edit "Texto" = "hola  mundo" [focused] (210,160)')
         self.assertEqual(len([line for line in found if line[0].isdigit()]), 1)
         self.assertIn("No element has", screen_text.render(reading, find="zzz"))
-        self.assertIn("1 more not listed", screen_text.render(reading, find="e", limit=2))
+        self.assertIn("1 more not listed", screen_text.render(reading, find="e", limit=1))
         empty = screen_text.render(self.reading(output="#\twhole\t3\n"))
         self.assertIn("Use screen.capture", empty)
 
@@ -1296,6 +1319,93 @@ class ReadTest(unittest.TestCase):
             refused = self.executor.run("screen.input", {"steps": [{"do": "click", "x": 10, "y": 10}]})
             self.assertIn("A picture of the window as it is now was sent", refused["error"])
             self.assertIn("too old to click on", sent[0])
+
+    # Dos botones «Eliminar» en una lista, uno «Guardar» y un campo sin etiqueta: su «nombre» es lo escrito.
+    LIST = ("Button\t310\t210\t80\t30\t\tGuardar\t\t1.1\n"
+            "Button\t310\t250\t80\t30\t\tEliminar\t\t1.2\n"
+            "Button\t310\t290\t80\t30\t\tEliminar\t\t1.3\n"
+            "Edit\t310\t330\t200\t24\t\thola\thola\t1.4\n"
+            "#\twhole\t9\n")
+
+    @staticmethod
+    def thing(kind: str, name: str, identity: str, width: int = 80, height: int = 30):
+        return screen_text.Element(0, kind, name, "", "", 0, 0, width, height, identity)
+
+    def press(self, number: int, *seen) -> dict:
+        """Lee la lista, cambia lo que hay bajo el ratón y pulsa el elemento ``number``."""
+        desktop_input.forget()
+        self.executor._read_window = lambda window: self.reading(window, output=self.LIST)
+        self.executor.may_read_screen = lambda: True
+        self.assertTrue(self.executor.run("screen.read", {})["ok"])
+        self.desktop.did.clear()
+        self.desktop.seen = None if seen == (None,) else list(seen)
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            return self.executor.run("screen.input", {"steps": [{"do": "click", "element": number}]})
+
+    def test_nothing_is_clicked_if_the_window_changed_since_muse_read_it(self) -> None:
+        thing = self.thing
+        for why, number, seen in [
+            ("otra cosa ocupa su sitio", 1, [thing("Button", "Comprar ya", "1.9")]),
+            ("no hay nada", 1, []),
+            ("una fila nueva empujó la lista: mismo nombre, otro botón", 2, [thing("Button", "Eliminar", "1.8")]),
+            ("la fila se reutilizó para otra cosa", 1, [thing("Button", "Borrar todo", "1.1")]),
+            ("mismo nombre, pero otro tamaño", 1, [thing("Button", "Guardar", "1.9", width=300)]),
+            ("no se pudo mirar", 1, [None]),
+        ]:
+            with self.subTest(why):
+                refused = self.press(number, *seen)
+                self.assertFalse(refused["ok"])
+                self.assertNotIn(("left", True), self.desktop.did)
+                self.assertIn("Nothing was clicked", refused["error"])
+                self.assertIn("None of your steps were done", refused["error"])
+                self.assertIn('1 Button "Guardar"', refused["error"])       # con la ventana leída de nuevo
+        self.assertEqual(self.desktop.eyes, self.desktop.eyes_closed)
+
+    def test_it_clicks_when_the_element_is_still_there(self) -> None:
+        thing = self.thing
+        for why, number, seen in [
+            ("lo de dentro va delante", 1, [thing("Text", "Guardar", "1.7"), thing("Button", "Guardar", "1.1")]),
+            ("la página lo volvió a crear igual", 1, [thing("Button", "Guardar", "1.9", width=81)]),
+            ("el mismo de dos iguales", 2, [thing("Button", "Eliminar", "1.2")]),
+            ("un campo en el que ya se escribió", 4, [thing("Edit", "adios", "1.4", 200, 24)]),
+        ]:
+            with self.subTest(why):
+                done = self.press(number, *seen)
+                self.assertTrue(done["ok"], done)
+                self.assertIn(("left", True), self.desktop.did)
+        self.assertEqual(self.desktop.eyes, self.desktop.eyes_closed)
+
+    def test_a_refused_click_goes_through_if_muse_insists_after_a_new_reading(self) -> None:
+        clock = self.thing("Button", "12:01", "1.1")        # cambia de nombre solo: nunca coincidiría
+        self.assertFalse(self.press(1, clock)["ok"])
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            other = self.executor.run("screen.input", {"steps": [{"do": "click", "element": 2}]})
+            self.assertFalse(other["ok"])                   # insistir en uno no abre la puerta a otro
+            again = {"steps": [{"do": "click", "element": 1}]}
+            self.assertFalse(self.executor.run("screen.input", again)["ok"])
+            self.assertTrue(self.executor.run("screen.input", again)["ok"])
+            self.assertEqual(self.desktop.did.count(("left", True)), 1)
+            self.assertFalse(self.executor.run("screen.input", again)["ok"])    # vale para una vez
+
+    def test_muse_is_told_which_steps_were_done_before_the_change(self) -> None:
+        self.assertTrue(self.press(1, self.thing("Button", "Guardar", "1.1"))["ok"])
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            refused = self.executor.run("screen.input", {"steps": [
+                {"do": "key", "keys": "tab"}, {"do": "click", "element": 1}, {"do": "click", "element": 2}]})
+        self.assertIn("step 3: element 2", refused["error"])
+        self.assertIn("The 2 step(s) before it were done: do not repeat them", refused["error"])
+
+    def test_only_clicks_on_an_element_are_checked(self) -> None:
+        self.assertTrue(self.press(1, self.thing("Button", "Guardar", "1.1"))["ok"])
+        self.desktop.eyes, self.desktop.seen = 0, []
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            for steps in ([{"do": "click", "x": 20, "y": 20}], [{"do": "scroll", "element": 1, "amount": 2}] * 2,
+                          [{"do": "move", "element": 1}], [{"do": "key", "keys": "tab"}]):
+                self.assertTrue(self.executor.run("screen.input", {"steps": steps})["ok"], steps)
+            self.assertEqual(self.desktop.eyes, 0)
+            self.assertFalse(self.executor.run("screen.input", {"steps": [
+                {"do": "drag", "element": 1, "to_element": 2}]})["ok"])
+            self.assertNotIn(("left", True), self.desktop.did[-2:])
 
     def test_reading_follows_the_permission_to_see_the_screen(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="musewin-read-"))

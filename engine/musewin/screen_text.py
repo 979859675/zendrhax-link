@@ -5,11 +5,12 @@ botones, casillas, enlaces y textos, con su nombre y su posición. Eso viaja
 dentro del resultado del comando, así que Muse puede "ver" y comprobar lo que
 hizo sin que cada vez aparezca una foto en el chat del dueño.
 
-- La lectura la hace un script de PowerShell (``data/read_window.ps1``) con las
-  clases de .NET que ya trae Windows: no añade dependencias.
+- La lectura la hace un script de PowerShell (``data/read_window.ps1``) con un poco
+  de C# y las clases de .NET que ya trae Windows: no añade dependencias.
 - Cada elemento lleva un número. ``screen.input`` puede pulsar "el elemento 12"
   en lugar de adivinar coordenadas sobre una foto reducida.
-- Las contraseñas no se leen: Windows no las entrega y el script tampoco las pide.
+- De un campo de contraseña solo sale que está ahí: ni lo escrito ni su nombre, que
+  en los programas clásicos es lo mismo que lo escrito.
 - No todos los programas cuentan lo que tienen (juegos, vídeo, algunos
   antiguos): para esos sigue estando la foto.
 """
@@ -17,7 +18,9 @@ hizo sin que cada vez aparezca una foto en el chat del dueño.
 from __future__ import annotations
 
 import os
+import queue
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +30,8 @@ from musewin.desktop_input import Desktop, own
 
 SCRIPT = Path(__file__).with_name("data") / "read_window.ps1"
 READ_TIMEOUT_S = 15
+EYE_START_S = 10            # lo que se espera a que el vigilante del clic arranque
+EYE_ANSWER_S = 4            # y a que diga qué hay en un punto
 MAX_READ = 1500             # elementos que se numeran en una lectura
 MAX_SHOWN = 250             # los que se le escriben a Muse de una vez
 FEW = 8                     # menos que esto: puede que el programa aún esté despertando
@@ -52,6 +57,7 @@ class Element:
     top: int
     width: int
     height: int
+    identity: str = ""      # el número que le da Windows: lo sigue aunque se mueva; vacío si no lo dio
 
     @property
     def label(self) -> str:
@@ -77,14 +83,15 @@ def parse(output: str) -> tuple[list[Element], bool]:
         if fields[0] == "#":
             cut = len(fields) > 1 and fields[1] == "cut"
             continue
-        if len(fields) != 8:
+        if len(fields) not in (8, 9):
             continue
         try:
             left, top, width, height = (int(part) for part in fields[1:5])
         except ValueError:
             continue
-        elements.append(Element(len(elements) + 1, fields[0], fields[6], fields[7], fields[5],
-                                left, top, width, height))
+        name, value = (("", "") if "p" in fields[5] else (fields[6], fields[7]))      # dos veces, por si acaso
+        elements.append(Element(len(elements) + 1, fields[0], name, value, fields[5],
+                                left, top, width, height, fields[8] if len(fields) == 9 else ""))
     return elements, cut
 
 
@@ -120,16 +127,94 @@ def render(reading: Reading, find: str | None = None, limit: int = MAX_SHOWN) ->
     return "\n".join(lines)
 
 
-def _run_script(handles: list[int]) -> str:
+def _command(*arguments: str) -> list[str]:
     system = os.environ.get("SystemRoot", r"C:\Windows")
     shell = Path(system) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("MUSEGADGET_")}
+    return [str(shell), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-File", str(SCRIPT), *arguments]
+
+
+def _environment() -> dict[str, str]:
+    return {key: value for key, value in os.environ.items() if not key.upper().startswith("MUSEGADGET_")}
+
+
+class Eye:
+    """Dice qué hay en un punto de la pantalla justo antes de pulsar ahí.
+
+    Vive lo que dura un ``screen.input``: arranca mientras la ventana viene al frente
+    y después contesta en milisegundos. Solo mira; a Muse no le llega lo que ve.
+    """
+
+    def __init__(self) -> None:
+        self._ready = False
+        self._lines: queue.Queue[str | None] = queue.Queue()
+        self._process: subprocess.Popen | None = None
+        try:
+            self._process = subprocess.Popen(
+                _command("-Follow"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env=_environment(), creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError:
+            return
+        threading.Thread(target=self._listen, args=(self._process.stdout,), daemon=True).start()
+
+    def _listen(self, output) -> None:
+        try:
+            for line in output:
+                self._lines.put(line.decode("utf-8", "replace").rstrip("\r\n"))
+        except (OSError, ValueError):
+            pass            # se cerró mientras se leía
+        self._lines.put(None)
+
+    def _answer(self, limit: float) -> tuple[str, str] | None:
+        """Lo que contesta hasta su línea de cierre, y cómo acabó. None si no llega a tiempo."""
+        until, lines = time.monotonic() + limit, []
+        while True:
+            try:
+                line = self._lines.get(timeout=max(0.0, until - time.monotonic()))
+            except queue.Empty:
+                line = None
+            if line is None:
+                self.close()        # una respuesta que llegara tarde se tomaría por la de otro punto
+                return None
+            if line.startswith("#\t"):
+                return "\n".join(lines), line[2:]
+            lines.append(line)
+
+    def under(self, x: int, y: int) -> list[Element] | None:
+        """Lo que hay en ese píxel, de dentro afuera. None si no se pudo mirar."""
+        if self._process is None:
+            return None
+        if not self._ready:
+            if self._answer(EYE_START_S) is None:
+                return None
+            self._ready = True
+        try:
+            self._process.stdin.write(f"{x},{y}\n".encode("ascii"))
+            self._process.stdin.flush()
+        except (OSError, ValueError):
+            self.close()
+            return None
+        answer = self._answer(EYE_ANSWER_S)
+        return parse(answer[0])[0] if answer is not None and answer[1] == "seen" else None
+
+    def close(self) -> None:
+        process, self._process = self._process, None
+        if process is None:
+            return
+        process.kill()
+        process.wait(5)
+        for pipe in (process.stdin, process.stdout):
+            try:
+                pipe.close()
+            except OSError:
+                pass
+
+
+def _run_script(handles: list[int]) -> str:
     try:
         done = subprocess.run(
-            [str(shell), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-             "-File", str(SCRIPT), "-Handles", ",".join(str(handle) for handle in handles),
-             "-MaxElements", str(MAX_READ)],
-            capture_output=True, timeout=READ_TIMEOUT_S, env=env, stdin=subprocess.DEVNULL,
+            _command("-Handles", ",".join(str(handle) for handle in handles), "-MaxElements", str(MAX_READ)),
+            capture_output=True, timeout=READ_TIMEOUT_S, env=_environment(), stdin=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
     except subprocess.TimeoutExpired:

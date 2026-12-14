@@ -9,6 +9,8 @@ Windows con ``ctypes``: no añade dependencias.
   vio**: una foto de ``screen.capture`` o esa lectura. Sin nada reciente no
   hay clics. Si lo que vio era una ventana, se trae al frente y se comprueba
   que nada la tapa en ese punto.
+- Antes de pulsar un elemento numerado se mira si sigue ahí: una página puede
+  haberse movido desde que Muse la leyó. Si no es el mismo, no se pulsa.
 - Hay ventanas que Muse no puede tocar: las de esta app (ahí es donde el dueño
   le da o le quita permiso), los avisos de seguridad de Windows y los programas
   que corren como administrador (Windows tampoco lo permitiría).
@@ -24,6 +26,7 @@ import threading
 import time
 from ctypes import wintypes
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from musewin import screen
 
@@ -32,6 +35,7 @@ MAX_TEXT_CHARS = 2000
 MAX_WAIT_S = 5.0
 MAX_SCROLL = 30
 MAX_VIEW_AGE_S = 300        # una foto más vieja ya no dice dónde están las cosas
+SAME_PLACE_PX = 3           # lo que puede variar un elemento y seguir estando «en el mismo sitio»
 TAKEOVER_PX = 12            # lo que tiene que moverse el ratón para entender que lo cogió el dueño
 # La propia app, por su nombre de hoy y por el anterior al cambio de nombre. La app
 # dice además su número de proceso al arrancar el motor: vale aunque el ejecutable
@@ -41,6 +45,7 @@ APP_PID_VAR = "MUSEWIN_APP_PID"
 SECURITY_PROMPTS = ("consent.exe", "credentialuibroker.exe", "logonui.exe")
 
 POINTER_STEPS = ("click", "double_click", "right_click", "move", "drag", "scroll")
+PRESS_STEPS = ("click", "double_click", "right_click", "drag")      # los que hacen algo donde apuntan
 ALL_STEPS = (*POINTER_STEPS, "type", "key", "wait")
 
 _KEYS = {
@@ -67,8 +72,30 @@ class Stale(InputError):
     """Lo último que Muse vio es demasiado viejo para pulsar sobre ello. No se hizo nada."""
 
 
+class Changed(InputError):
+    """En ese punto ya no está lo que Muse eligió. No se pulsó; ``done`` pasos anteriores sí se hicieron."""
+
+    def __init__(self, message: str, done: int = 0) -> None:
+        super().__init__(message)
+        self.done = done
+
+
 class Stopped(InputError):
     """El dueño cogió el ratón o el teclado: no se sigue."""
+
+
+class Mark(NamedTuple):
+    """Un elemento de la última lectura: dónde se pulsa, desde la esquina de la ventana, y cómo reconocerlo."""
+    x: int
+    y: int
+    label: str
+    kind: str = ""
+    name: str = ""
+    value: str = ""
+    identity: str = ""
+    width: int = 0
+    height: int = 0
+    only: bool = True       # no hay otro de su tipo con ese nombre en la ventana
 
 
 @dataclass(frozen=True)
@@ -81,8 +108,7 @@ class View:
     handle: int             # la ventana fotografiada o leída, o 0 si fue la pantalla
     what: str
     taken: float
-    # De una lectura: número -> (dónde está su centro desde la esquina de la ventana, cómo se llama).
-    elements: dict | None = None
+    elements: dict[int, Mark] | None = None     # solo si fue una lectura: número -> elemento
 
 
 @dataclass(frozen=True)
@@ -121,6 +147,7 @@ def own(info: WindowInfo) -> bool:
 
 
 _view: View | None = None
+_refused: tuple[int, Mark, float] | None = None     # el último clic que no se dio porque algo había cambiado
 _busy = threading.Lock()
 
 
@@ -134,9 +161,13 @@ def remember_reading(reading) -> None:
     """Muse acaba de recibir esta lectura (``screen_text.Reading``): sus números y píxeles se refieren a ella."""
     global _view
     area = reading.area
+    named: dict[tuple[str, str], int] = {}
+    for element in reading.elements:
+        named[element.kind, element.name] = named.get((element.kind, element.name), 0) + 1
     elements = {
-        element.number: (element.left + element.width // 2 - area["x"],
-                         element.top + element.height // 2 - area["y"], element.label)
+        element.number: Mark(element.left + element.width // 2 - area["x"], element.top + element.height // 2 - area["y"],
+                             element.label, element.kind, element.name, element.value, element.identity,
+                             element.width, element.height, named[element.kind, element.name] == 1)
         for element in reading.elements
     }
     _view = View(dict(area), 1.0, area["width"], area["height"], reading.handle,
@@ -144,8 +175,8 @@ def remember_reading(reading) -> None:
 
 
 def forget() -> None:
-    global _view
-    _view = None
+    global _view, _refused
+    _view = _refused = None
 
 
 def _whole(value: object, name: str, index: int) -> int:
@@ -246,7 +277,7 @@ def _to_screen(view: View, origin: tuple[int, int], x: int | None, y: int | None
         if found is None:
             raise InputError(f"step {index}: there is no element {element} in your last screen.read; "
                              "read the window again and use its numbers")
-        return origin[0] + found[0], origin[1] + found[1]
+        return origin[0] + found.x, origin[1] + found.y
     if x >= view.width or y >= view.height:
         raise InputError(f"step {index}: ({x}, {y}) is outside what you last saw, which is "
                          f"{view.width}x{view.height}")
@@ -269,7 +300,7 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
         line: dict = {"do": step.do}
         if step.do in POINTER_STEPS:
             named = (view.elements or {}).get(step.element) if view is not None and step.element else None
-            line["where"] = named[2] if named else window or _where(view, step, desktop)
+            line["where"] = named.label if named else window or _where(view, step, desktop)
             if step.do == "scroll":
                 line["amount"] = step.amount
         elif step.do == "type":
@@ -311,6 +342,53 @@ def _guard(info: WindowInfo, index: int) -> None:
                          "does not let it be controlled; ask the owner to do this part")
 
 
+def _is(mark: Mark, seen) -> bool:
+    """Lo que hay ahora en el punto (``screen_text.Element``) ¿es el elemento que Muse eligió?"""
+    if seen.kind != mark.kind:
+        return False
+    # En muchos programas el «nombre» de un campo sin etiqueta es lo escrito en él, y eso cambia al escribir.
+    written = mark.kind in ("Edit", "Document") and mark.name in ("", mark.value)
+    same_name = written or seen.name == mark.name
+    if mark.identity and seen.identity == mark.identity:
+        return same_name        # con otro nombre puede ser una fila reutilizada para otra cosa
+    # Otra identidad: o es otra cosa, o la página volvió a crear la misma. Lo segundo solo se da por
+    # bueno si no hay con qué confundirla: en una lista, todos los botones «Eliminar» se llaman igual.
+    return (mark.only and bool(mark.name) and same_name
+            and abs(seen.width - mark.width) <= SAME_PLACE_PX and abs(seen.height - mark.height) <= SAME_PLACE_PX)
+
+
+def _insists(view: View, mark: Mark) -> bool:
+    """Muse volvió a leer, el elemento sigue en el mismo sitio y lo elige otra vez: es lo que quiere.
+
+    Pasa con lo que cambia de nombre solo (un reloj, un contador) o tiene encima una capa que no se ve.
+    """
+    if _refused is None:
+        return False
+    handle, before, when = _refused
+    same = mark.identity == before.identity if mark.identity else (mark.kind, mark.name) == (before.kind, before.name)
+    return (handle == view.handle and view.taken > when and same
+            and abs(mark.x - before.x) <= SAME_PLACE_PX and abs(mark.y - before.y) <= SAME_PLACE_PX)
+
+
+def _still_there(view: View, number: int | None, point: tuple[int, int], eye, index: int) -> None:
+    """Lo último antes de pulsar: que en ese punto siga el elemento que Muse eligió."""
+    global _refused
+    if eye is None or number is None:
+        return                  # señaló con píxeles: no hay nombre con el que comparar
+    mark = view.elements[number]
+    seen = eye.under(*point)
+    if seen is not None and any(_is(mark, element) for element in seen):
+        return
+    if _insists(view, mark):
+        _refused = None
+        return
+    _refused = (view.handle, mark, time.monotonic())
+    what = f'{mark.kind} "{mark.name}"' if mark.name else mark.kind
+    raise Changed(f"step {index}: element {number} ({what}) " + (
+        "is no longer where you last saw it: the window changed" if seen is not None
+        else "could not be checked just before clicking"), index - 1)
+
+
 def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None) -> dict:
     """Hace los pasos, de uno en uno. ``InputError`` si alguno no se pudo; ``Stopped`` si el dueño lo paró."""
     if not _busy.acquire(timeout=30):
@@ -332,6 +410,16 @@ def _perform(steps: list[Step], window: str | None, desktop: "Desktop") -> dict:
         if time.monotonic() - view.taken > MAX_VIEW_AGE_S:
             raise Stale("what you last saw is over 5 minutes old and the screen may have changed; "
                         "use screen.read again")
+    # Arranca ya, mientras la ventana viene al frente, para no hacer esperar al primer clic.
+    eye = desktop.eye() if any(step.do in PRESS_STEPS and (step.element or step.to_element) for step in steps) else None
+    try:
+        return _aimed(steps, window, view, pointing, desktop, eye)
+    finally:
+        if eye is not None:
+            eye.close()
+
+
+def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: bool, desktop: "Desktop", eye) -> dict:
     target = 0
     if window:
         target = desktop.find(window)
@@ -365,7 +453,11 @@ def _perform(steps: list[Step], window: str | None, desktop: "Desktop") -> dict:
                         if expected and under.pid != expected:
                             raise InputError(f"step {index}: another window ({under.title or under.process}) "
                                              "covers that spot; use screen.read again")
-                _point(desktop, step, point, end)
+                def check(view=view, step=step, point=point, end=end, index=index) -> None:
+                    _still_there(view, step.element, point, eye, index)
+                    if end is not None:
+                        _still_there(view, step.to_element, end, eye, index)
+                _point(desktop, step, point, end, check if step.do in PRESS_STEPS else None)
                 last = end or point     # donde lo dejó Muse: si luego está en otro sitio, lo movió el dueño
             elif step.do == "wait":
                 _wait(desktop, step.seconds, last, index, total)
@@ -380,7 +472,7 @@ def _perform(steps: list[Step], window: str | None, desktop: "Desktop") -> dict:
                     for code in reversed(codes):
                         desktop.key(code, False)
                 time.sleep(desktop.pause)
-        except Stopped:
+        except (Stopped, Changed):
             raise
         except InputError as problem:
             done = f"; the {index - 1} step(s) before it were done" if index > 1 else ""
@@ -404,10 +496,12 @@ def _wait(desktop: "Desktop", seconds: float, last: tuple[int, int], index: int,
         _owner_check(desktop, last, index, total)
 
 
-def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[int, int] | None) -> None:
+def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[int, int] | None, check=None) -> None:
     pause = desktop.pause
     desktop.move(*point)
     time.sleep(pause / 3)
+    if check is not None:
+        check()                 # con el ratón ya encima: hay menús que se abren solo con eso
     if step.do in ("click", "double_click", "right_click"):
         button = "right" if step.do == "right_click" else "left"
         for _ in range(2 if step.do == "double_click" else 1):
@@ -618,6 +712,11 @@ class Desktop:
             return bool(value.value)
         finally:
             self._kernel32.CloseHandle(token)
+
+    def eye(self):
+        """Quien dice qué hay en un punto justo antes de pulsar. Hay que cerrarlo."""
+        from musewin import screen_text     # aquí y no arriba: ese módulo usa este
+        return screen_text.Eye()
 
     # -- hacer ---------------------------------------------------------------
 

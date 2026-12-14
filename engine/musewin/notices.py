@@ -293,6 +293,8 @@ _SHOT = {
                   "así que no hacía falta pedirla."),
         "stale": ("Lo último que viste de esa ventana era demasiado antiguo para hacer clic; así está ahora, "
                   "no hacía falta pedirla."),
+        "changed": ("La ventana cambió desde que la leíste y no se hizo el clic; así está ahora, "
+                    "no hacía falta pedirla."),
     },
     ENGLISH: {
         "head": "Screenshot of {subject} on your PC, at {when}",
@@ -304,6 +306,8 @@ _SHOT = {
                   "not need to ask for it."),
         "stale": ("What you last saw of that window was too old to click on; this is how it looks now, you "
                   "did not need to ask for it."),
+        "changed": ("The window changed since you read it and the click was not made; this is how it looks now, "
+                    "you did not need to ask for it."),
     },
 }
 
@@ -338,7 +342,7 @@ def for_shot(lang: str, what: str, note: str = "", reason: str = "asked", when: 
     taken = time.localtime(when)
     half = ("a. m.", "p. m.") if lang == SPANISH else ("AM", "PM")
     hour = f"{taken.tm_hour % 12 or 12}:{taken.tm_min:02d}:{taken.tm_sec:02d} {half[taken.tm_hour >= 12]}"
-    guidance = [text["auto"], text[reason if reason in ("asked", "after", "stale") else "asked"]]
+    guidance = [text["auto"], text[reason if reason in ("asked", "after", "stale", "changed") else "asked"]]
     note = clean(note or "", 600)
     if note:
         guidance.append(_end(_TEXT[lang]["note"].format(note=note)))

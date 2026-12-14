@@ -235,7 +235,8 @@ Seeing and using the screen.
 - `screen.capture` sends a picture to the chat as a message from this PC. The owner sees every
   picture, so use it when reading is not enough (games, video, drawings).
 - `screen.input` clicks, types and presses keys. Point with `element`, a number from your last
-  `screen.read`; its result brings a new reading, or a new picture when the window can't be
+  `screen.read`: if the window changed and that element is no longer there, nothing is clicked
+  and you get a new reading (x and y have no such check). Its result brings a new reading, or a new picture when the window can't be
   read. It never reads or acts on this app's own windows. Never type passwords or payment details.
 - A minimized window: if you may use `screen.input` without asking, `screen.read` and
   `screen.capture` restore it for you. Otherwise restore it yourself with `screen.input`, that

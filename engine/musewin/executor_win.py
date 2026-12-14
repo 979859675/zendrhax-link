@@ -170,7 +170,10 @@ COMMAND_SPECS = {
             "Use the owner's mouse and keyboard: click, type and press keys in "
             "their programs, as they would. Off unless the owner turned it on; "
             "they approve it first. Look first with screen.read and point with "
-            "`element`, a number from that reading. x and y also work: pixels "
+            "`element`, a number from that reading: just before clicking, the PC "
+            "checks that it is still there, and if the window changed nothing is "
+            "clicked and you get it read again. x and y also work, without that "
+            "check: pixels "
             "from the top-left corner of the window you last read, or of your "
             "last screen.capture picture. The result includes a new reading of "
             "the window in front, so you see what happened without a picture; "
@@ -692,9 +695,9 @@ class WindowsExecutor(base.Executor):
                         + " to you as an image message from this device. Do not call screen.capture for it. "
                           "x and y in your next steps are pixels of that picture."}
 
-    def _fresh_view(self, params: dict) -> str:
-        """Lo que Muse vio ya es viejo y no se hizo nada: la vista de ahora, para que repita los pasos sin pedirla."""
-        nothing = "None of your steps were done: what you last saw was over 5 minutes old and the screen may have changed. "
+    def _fresh_view(self, params: dict, nothing: str = (
+            "None of your steps were done: what you last saw was over 5 minutes old and the screen may have changed. "), reason: str = "stale") -> str:
+        """Lo que Muse vio ya no vale y no se pulsó: la vista de ahora, para que siga sin tener que pedirla."""
         if self.may_read_screen is None or not self.may_read_screen():
             return nothing + "Ask the owner how the screen looks now."
         window = params.get("window")
@@ -709,7 +712,7 @@ class WindowsExecutor(base.Executor):
                 return (nothing + "Here is the window read again just now. Its numbers replace the earlier ones: "
                         "send your steps again using them.\n" + screen_text.render(reading, limit=STALE_SHOWN))
         picture = self._picture_after(reading.title if reading is not None else "", params,
-                                      "stale")
+                                      reason)
         if picture is not None:
             return (nothing + "A picture of the window as it is now "
                     + ("was sent" if picture["picture"]["sent"] else "is on its way")
@@ -726,6 +729,11 @@ class WindowsExecutor(base.Executor):
         except desktop_input.Stale:
             log.info("screen.input: what Muse last saw was too old; nothing done, a fresh view goes back")
             return error(self._fresh_view(params))
+        except desktop_input.Changed as exc:
+            log.info("screen.input: the window changed since Muse read it; %d steps done, then nothing clicked", exc.done)
+            before = (f"The {exc.done} step(s) before it were done: do not repeat them. " if exc.done
+                      else "None of your steps were done. ")
+            return error(self._fresh_view(params, f"Nothing was clicked: {exc}. {before}", "changed"))
         except desktop_input.Stopped as exc:
             log.info("screen.input: stopped by the owner")
             return error(f"{exc}. Do not go on by yourself: ask the owner what they want.")
