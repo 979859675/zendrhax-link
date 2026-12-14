@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../../app/Updater.cs" Link="Updater.cs" />
     <Compile Include="../../app/EngineClient.cs" Link="EngineClient.cs" />
+    <Compile Include="../../app/PointMark.cs" Link="PointMark.cs" />
     <Compile Include="../../app/Diagnosis.cs" Link="Diagnosis.cs" />
     <Compile Include="../../app/Profiles.cs" Link="Profiles.cs" />
     <Compile Include="../../app/ChatLinks.cs" Link="ChatLinks.cs" />

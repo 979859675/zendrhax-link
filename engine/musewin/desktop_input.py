@@ -370,23 +370,26 @@ def _insists(view: View, mark: Mark) -> bool:
             and abs(mark.x - before.x) <= SAME_PLACE_PX and abs(mark.y - before.y) <= SAME_PLACE_PX)
 
 
-def _still_there(view: View, number: int | None, point: tuple[int, int], eye, index: int) -> None:
-    """Lo último antes de pulsar: que en ese punto siga el elemento que Muse eligió."""
+def _still_there(view: View, number: int | None, point: tuple[int, int], eye, index: int) -> bool:
+    """Lo último antes de pulsar: que en ese punto siga el elemento que Muse eligió.
+
+    True si se reconoció; False si no se pudo comparar o vale porque Muse insistió. Si no, ``Changed``.
+    """
     global _refused
     if eye is None or number is None:
-        return                  # señaló con píxeles: no hay nombre con el que comparar
+        return False            # señaló con píxeles: no hay nombre con el que comparar
     mark = view.elements[number]
     seen = eye.under(*point)
     if seen is not None and any(_is(mark, element) for element in seen):
-        return
+        return True
     if _insists(view, mark):
         _refused = None
-        return
+        return False
     _refused = (view.handle, mark, time.monotonic())
     what = f'{mark.kind} "{mark.name}"' if mark.name else mark.kind
-    raise Changed(f"step {index}: element {number} ({what}) " + (
+    raise Changed((f"step {index}: " if index else "") + f"element {number} ({what}) " + (
         "is no longer where you last saw it: the window changed" if seen is not None
-        else "could not be checked just before clicking"), index - 1)
+        else "could not be checked just now"), max(0, index - 1))
 
 
 def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None) -> dict:

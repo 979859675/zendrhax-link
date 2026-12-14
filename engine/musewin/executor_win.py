@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
-from musewin import desktop_input, elevated, file_backup, long_output, notices, pc_help, presence, screen, screen_text, text_files
+from musewin import desktop_input, elevated, file_backup, long_output, notices, pc_help, pointing, presence, screen, screen_text, text_files
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
 from musegadget.link_client import (
@@ -327,6 +327,7 @@ COMMAND_SPECS = {
         **base.COMMAND_SPECS["device.health"],
         "description": "PC status: Windows version, uptime, memory, disk, software version.",
     },
+    pointing.COMMAND: pointing.SPEC,
     pc_help.COMMAND: pc_help.SPEC,
     presence.COMMAND: presence.SPEC,
     file_backup.LIST: file_backup.LIST_SPEC,
@@ -372,6 +373,8 @@ class WindowsExecutor(base.Executor):
         # Lo pone el servicio: si el dueño deja a Muse usar ratón y teclado sin preguntar. Entonces una
         # ventana minimizada que Muse pide ver se restaura sola, en vez de mandarle a pedírselo al dueño.
         self.may_control = None
+        # Lo pone el servicio si la app está abierta: dibuja una marca en la pantalla (``pointing.Pointer``).
+        self.pointer = None
         # Lo pone el servicio: el idioma de la app, para la línea de las capturas que el dueño ve en el chat.
         self.language = None
         # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
@@ -449,6 +452,12 @@ class WindowsExecutor(base.Executor):
             except Exception as exc:
                 log.exception("screen.input failed")
                 return error(f"{type(exc).__name__}: {exc}")
+        if command == pointing.COMMAND:
+            try:
+                return self.screen_point(params)
+            except Exception as exc:
+                log.exception("screen.point failed")
+                return error(f"{type(exc).__name__}: {exc}")
         if command in text_files.OPERATIONS:
             # Antes de cambiar un archivo se guarda cómo estaba; si el cambio no se hace, la copia sobra.
             kept = None
@@ -522,6 +531,11 @@ class WindowsExecutor(base.Executor):
             try:
                 desktop_input.parse(params.get("steps"))
                 desktop_input.window_of(params)
+            except desktop_input.InputError as exc:
+                return str(exc)
+        if command == pointing.COMMAND:
+            try:
+                pointing.parse(params)
             except desktop_input.InputError as exc:
                 return str(exc)
         if command in text_files.OPERATIONS:
@@ -694,6 +708,24 @@ class WindowsExecutor(base.Executor):
                         + ("was sent" if sent else "is on its way")
                         + " to you as an image message from this device. Do not call screen.capture for it. "
                           "x and y in your next steps are pixels of that picture."}
+
+    def screen_point(self, params: dict) -> dict:
+        """Un recuadro alrededor de algo, en la pantalla del dueño, con un texto corto de Muse."""
+        if self.pointer is None:
+            return error("the app is not open on this PC, so nothing can be drawn; tell the owner in words")
+        try:
+            what = self.pointer.show(target := pointing.parse(params), self._desktop() or desktop_input.Desktop(),
+                                     self.may_control is not None and self.may_control())
+        except desktop_input.Stale as exc:
+            return error(self._fresh_view(params, f"Nothing was drawn: {exc}. ").replace("send your steps", "point"))
+        except desktop_input.Changed as exc:
+            return error(self._fresh_view(params, f"Nothing was drawn: {exc}. ", "changed").replace("send your steps", "point"))
+        except desktop_input.InputError as exc:
+            return error(str(exc))
+        log.info("screen.point: a mark for %d s", target.seconds)
+        return ok({"pointing_at": what, "seconds": target.seconds,
+                   "note": "The app is drawing a frame around it on the owner's screen. It goes away by itself, or "
+                           "before if that window changes or is covered. Tell them in words too."})
 
     def _fresh_view(self, params: dict, nothing: str = (
             "None of your steps were done: what you last saw was over 5 minutes old and the screen may have changed. "), reason: str = "stale") -> str:

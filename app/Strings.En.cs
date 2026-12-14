@@ -396,6 +396,7 @@ internal static class Strings
         ["Después leerá lo que quede en esa ventana, para comprobar el resultado"] =
             "Afterwards it will read what is left in that window, to check the result",
         ["Usar el ratón y el teclado"] = "Use the mouse and keyboard",
+        ["Señalarte algo en la pantalla"] = "Show you something on the screen",
         ["Hacer clic y escribir en tus programas, como lo harías tú. Para saber dónde pulsar necesita ver la pantalla. No puede tocar las ventanas de Muse ni los avisos de seguridad de Windows."] =
             "Click and type in your programs, as you would. To know where to click it needs to see the screen. It cannot touch Muse's own windows or Windows security prompts.",
         ["Preguntarme antes de cada acción"] = "Ask me before each action",

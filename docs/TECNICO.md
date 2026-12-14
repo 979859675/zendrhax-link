@@ -100,6 +100,7 @@ sustituye lo que depende de Linux:
 | `screen.py` | No sustituye nada: añade `screen.capture`, una foto de la pantalla que se manda a Muse como mensaje con imagen |
 | `desktop_input.py` | No sustituye nada: añade `screen.input`, clics y teclas en los programas del dueño |
 | `screen_text.py` | No sustituye nada: añade `screen.read`, lo que hay en una ventana como texto (con `data/read_window.ps1`) |
+| `pointing.py` | No sustituye nada: añade `screen.point`, una marca en la pantalla del dueño alrededor de algo |
 | `watches.py` | No sustituye nada: añade `muse-watch`, encargos para que el PC le escriba a Muse cuando ocurre algo |
 | `pair_assistant.py` | No sustituye nada: el asistente que hace por el usuario los pasos de WSL para vincular (ver "Emparejado") |
 | `notices.py` | No sustituye nada: cómo se redacta lo que el PC le escribe a Muse (frase para el dueño, en su idioma, y bloque de instrucciones para Muse) |
@@ -538,6 +539,26 @@ carpeta. Sin elegir nada, valen los permisos de siempre.
 comando solo se lee el texto: un script del proyecto puede tocar cosas de fuera,
 y con los comandos en «sin preguntar» en todo el PC, uno que esconda la ruta
 puede llegar a un proyecto cerrado.
+
+### Señalar algo en la pantalla (`screen.point`, `pointing.py`, `ScreenPointer.cs`)
+
+«¿Dónde está el botón de guardar?»: Muse da el `element` de su última lectura
+(o `x` e `y` de su última foto) y un texto corto, y la app dibuja un recuadro
+alrededor con un letrero. No pulsa nada ni mueve el ratón.
+
+- **Solo señala lo que sigue ahí**: la misma comprobación que antes de un clic.
+  Mientras dura (10 s; de 2 a 30), el motor lo vuelve a mirar cada 0,7 s y quita
+  la marca si la ventana se mueve, se cierra, se tapa o cambia en ese punto. Con
+  `x` e `y` no se puede comparar el contenido: solo se vigila la ventana.
+- **Permiso:** se apaga con «Ver la pantalla», pero no pregunta, porque a Muse no
+  le cuenta nada nuevo y no cambia nada. Queda en Actividad. Si la ventana está
+  detrás de otra, solo la trae al frente si puede usar ratón y teclado sin
+  preguntar; si no, le dice a Muse que te lo pida.
+- **El letrero empieza por el nombre de Muse** y el texto tiene 120 caracteres
+  como mucho: nadie debe tomarlo por un aviso de Windows. No se dibuja sobre la
+  ventana de esta app ni sobre los avisos de seguridad.
+- Se hace clic a través de ella y no coge el foco. Sí sale en las capturas, al
+  contrario que el borde. La pausa la quita.
 
 ### El borde mientras Muse usa la pantalla (`screen_use.py`, `ScreenBorder.cs`)
 
@@ -1245,6 +1266,8 @@ app\bin\x64\Debug\net10.0-windows10.0.22621.0\win-x64\ZendrhaxLink.exe
 | `ApprovalWindow.xaml` | La pregunta al usuario |
 | `TrayIcon.cs`, `Win32.cs` | Icono de bandeja con la API de Windows |
 | `ScreenBorder.cs` | El borde de color mientras Muse usa la pantalla |
+| `ScreenPointer.cs`, `PointMark.cs` | El recuadro y el letrero de lo que Muse señala; dónde va cada uno |
+| `Overlay.cs` | Las ventanas que solo se ven, comunes al borde y a lo que se señala |
 | `tools/make_icon.py` | Genera `Assets/zendrhax-link.ico`, el icono propio de la app (una Z con dos eslabones, en los colores de Zendrhax) |
 
 **Textos nuevos.** Se escriben en español, en el `.xaml` o con `Loc.T("…")`, y

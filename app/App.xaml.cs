@@ -55,6 +55,8 @@ public partial class App : Application
         _borderTimer.Tick += (_, _) => _border.Hide();
         _engine.ScreenUseChanged += ShowScreenUse;
         _engine.PauseChanged += ShowScreenUse;
+        _pointer = new ScreenPointer(_ui);
+        _engine.MarkChanged += ShowMark;
         _engine.PairingChanged += TellIfBluetoothShared;
         _engine.Asked += ShowApproval;
         _engine.AskClosed += CloseApproval;
@@ -192,6 +194,21 @@ public partial class App : Application
         else if (_border.Visible)
         {
             _borderTimer.Start();
+        }
+    }
+
+    private ScreenPointer _pointer = null!;
+
+    /// <summary>El recuadro de lo que Muse señala. Se quita solo, y al momento si el motor lo dice o hay pausa.</summary>
+    private void ShowMark()
+    {
+        if (_quitting || _engine.Mark is not { } mark)
+        {
+            _pointer.Hide();
+        }
+        else
+        {
+            _pointer.Show(mark, _engine.MuseName is { Length: > 0 } name ? name : "Muse");
         }
     }
 
@@ -347,6 +364,7 @@ public partial class App : Application
         _main.ShowShutdown();
         _borderTimer.Stop();
         _border.Dispose();
+        _pointer.Dispose();
         await _engine.StopAsync();
         _tray.Dispose();
     }

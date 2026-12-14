@@ -132,6 +132,7 @@ public sealed class ActivityEntry
         "screen.capture" => Loc.T("Ver la pantalla"),
         "screen.read" => Loc.T("Leer una ventana"),
         "screen.input" => Loc.T("Usar el ratón y el teclado"),
+        "screen.point" => Loc.T("Señalarte algo en la pantalla"),
         "file.read" or "file.text" => Loc.T("Leer un archivo"),
         "file.glob" => Loc.T("Buscar archivos"),
         "file.grep" => Loc.T("Buscar un texto en archivos"),
@@ -578,6 +579,11 @@ public sealed class EngineClient
 
     public event Action? ScreenUseChanged;
 
+    /// <summary>Lo que Muse está señalando en la pantalla, o null.</summary>
+    public PointMark? Mark { get; private set; }
+
+    public event Action? MarkChanged;
+
     /// <summary>Pone o quita la pausa general. El cambio vale cuando el motor lo confirma.</summary>
     public void SetPaused(bool paused) => Send(new { op = "set_pause", paused });
 
@@ -731,6 +737,8 @@ public sealed class EngineClient
         PairingChanged?.Invoke();
         ScreenInUse = false;
         ScreenUseChanged?.Invoke();
+        Mark = null;
+        MarkChanged?.Invoke();
         if (_stopping) return;
         process.Dispose();
         SetState(LinkState.Stopped);
@@ -1004,11 +1012,31 @@ public sealed class EngineClient
                 case "pause":
                     Paused = Flag(message, "paused");
                     PauseChanged?.Invoke();
+                    if (Paused && Mark is not null)
+                    {
+                        Mark = null;        // y al reanudar no vuelve: ya no se sabe si sigue ahí
+                        MarkChanged?.Invoke();
+                    }
                     StatusChanged?.Invoke();
                     break;
                 case "screen_use":
                     ScreenInUse = Flag(message, "active");
                     ScreenUseChanged?.Invoke();
+                    break;
+                case "point":
+                    if (PointMark.Parse(message) is { } mark)
+                    {
+                        Mark = mark;
+                    }
+                    else if (Mark is null || message.TryGetProperty("id", out var gone) && gone.TryGetInt32(out var id) && id != Mark.Id)
+                    {
+                        break;      // quitan una que ya no está: la de ahora se queda
+                    }
+                    else
+                    {
+                        Mark = null;
+                    }
+                    MarkChanged?.Invoke();
                     break;
                 case "awake":
                     KeepingAwake = Flag(message, "holding");

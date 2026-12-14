@@ -47,7 +47,7 @@ from musewin.approvals import (  # noqa: E402
     ActivityLog, Approver, Decision, Request, Rules, hints, presentation, summary, trimmed,
 )
 from musewin.executor_win import WindowsExecutor  # noqa: E402
-from musewin import (desktop_input, elevated, first_setup, screen, screen_text, sessions, terminal,  # noqa: E402
+from musewin import (desktop_input, elevated, first_setup, pointing, screen, screen_text, sessions, terminal,  # noqa: E402
                      senses, text_files, watches)
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin import app_update, awake, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
@@ -153,7 +153,7 @@ class ExecutorTest(unittest.TestCase):
 
     def test_registers_the_windows_descriptions(self) -> None:
         specs = self.executor.specs(node_id=IDENTITY.node_id, display_name="PC", guide=windows_guide())
-        self.assertEqual(sorted(specs), ["device.health", "device.help", "device.presence", "file.backups", "file.create", "file.edit", "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "screen.capture", "screen.input", "screen.read", "system.admin", "system.run"])
+        self.assertEqual(sorted(specs), ["device.health", "device.help", "device.presence", "file.backups", "file.create", "file.edit", "file.glob", "file.grep", "file.read", "file.restore", "file.text", "file.write", "screen.capture", "screen.input", "screen.point", "screen.read", "system.admin", "system.run"])
         self.assertIn("PowerShell", specs["system.run"]["description"])
         self.assertIn("cwd", specs["system.run"]["optional"])
 
@@ -1430,6 +1430,124 @@ class ReadTest(unittest.TestCase):
         self.assertIn("nothing shows in their chat", specs["screen.read"]["description"])
         self.assertIn("prefer screen.read", specs["screen.capture"]["description"])
         self.assertIn("screen.read", windows_guide())
+
+
+class PointTest(unittest.TestCase):
+    """``screen.point``: la marca que Muse pone en la pantalla del dueño. No pulsa nada."""
+
+    def setUp(self) -> None:
+        self.desktop = FakeDesktop()
+        self.told: list[dict] = []
+        self.executor = WindowsExecutor()
+        self.executor._desktop = lambda: self.desktop
+        self.executor.pointer = self.pointer = pointing.Pointer(self.told.append)
+        self.executor.may_read_screen = lambda: True
+        self.executor._read_window = lambda window: screen_text.read(window, self.desktop, lambda handles: ReadTest.LIST)
+        self.addCleanup(desktop_input.forget)
+        self.addCleanup(self.finish)
+        quick = mock.patch.object(pointing, "LOOK_EVERY_S", 0.01)
+        quick.start()
+        self.addCleanup(quick.stop)
+        self.assertTrue(self.executor.run("screen.read", {})["ok"])
+
+    def finish(self) -> None:
+        self.pointer.clear()
+        for thread in threading.enumerate():
+            if thread.name == "musewin-point":
+                thread.join(5)
+
+    def point(self, **params) -> dict:
+        return self.executor.run("screen.point", params)
+
+    def wait_for(self, count: int) -> None:
+        until = time.monotonic() + 5
+        while len(self.told) < count and time.monotonic() < until:
+            time.sleep(0.01)
+        self.assertEqual(len(self.told), count, self.told)
+
+    def test_a_frame_goes_around_the_element_and_nothing_is_clicked(self) -> None:
+        done = self.point(element=1, text="  Pulsa\naquí ", seconds=5)
+        self.assertTrue(done["ok"], done)
+        self.assertEqual((done["payload"]["pointing_at"], done["payload"]["seconds"]), ("Guardar", 5))
+        self.assertEqual(self.told, [{"event": "point", "id": 1, "left": 310, "top": 210, "width": 80, "height": 30,
+                                      "text": "Pulsa aquí", "seconds": 5}])
+        self.assertEqual(self.desktop.did, [])          # ni un clic, ni mover el ratón, ni traer ventanas
+        self.finish()
+        self.assertEqual(self.told[1:], [{"event": "point", "id": 1, "off": True}])
+        self.assertEqual(self.desktop.eyes, self.desktop.eyes_closed)
+
+    def test_the_mark_goes_away_as_soon_as_it_would_be_wrong(self) -> None:
+        def content(): self.desktop.seen = [ReadTest.thing("Button", "Comprar ya", "1.9")]
+        def covered(): self.desktop.under = WindowInfo(9, 90, "Otra", "other.exe")
+        def moved(): self.desktop.origin = lambda handle: (350, 200)
+        def closed(): self.desktop.exists = lambda handle: False
+        for change in (content, covered, moved, closed):
+            with self.subTest(change.__name__):
+                self.desktop = FakeDesktop()
+                self.told.clear()
+                self.assertTrue(self.executor.run("screen.read", {})["ok"])
+                self.assertTrue(self.point(element=1, seconds=30)["ok"])
+                time.sleep(0.05)
+                self.assertEqual(len(self.told), 1)     # mientras siga todo igual, se queda
+                change()
+                self.wait_for(2)
+                self.assertTrue(self.told[1]["off"])
+
+    def test_a_new_mark_replaces_the_one_before(self) -> None:
+        self.assertTrue(self.point(element=1, seconds=30)["ok"])
+        self.assertTrue(self.point(element=2, seconds=30)["ok"])
+        time.sleep(0.1)
+        self.assertEqual([(item["id"], item.get("off", False)) for item in self.told], [(1, False), (2, False)])
+        self.finish()
+        self.assertEqual(self.told[2:], [{"event": "point", "id": 2, "off": True}])
+
+    def test_nothing_is_drawn_over_something_else(self) -> None:
+        self.desktop.seen = []
+        refused = self.point(element=1)
+        self.assertIn("Nothing was drawn: element 1", refused["error"])
+        self.assertIn("point again", refused["error"])
+        self.assertIn('1 Button "Guardar"', refused["error"])           # con la ventana leída de nuevo
+        self.desktop.seen = False
+        self.desktop.under = WindowInfo(9, 90, "Otra", "other.exe")
+        self.assertIn("ask the owner to bring it to the front", self.point(element=1)["error"])
+        self.executor.may_control = lambda: True                        # puede mover ventanas: la trae él
+        self.desktop.activate = lambda handle: setattr(self.desktop, "under", FakeDesktop.NOTEPAD)
+        self.assertTrue(self.point(element=1)["ok"])
+        self.assertEqual(len(self.told), 1)
+
+    def test_it_never_points_at_the_app_or_a_security_prompt(self) -> None:
+        desktop_input.remember(screen.Capture(b"", 960, 540, "the screen", {"x": 0, "y": 0, "width": 1920, "height": 1080}, 0.5, 0))
+        for name, expected in (("zendrhaxlink.exe", "own window"), ("consent.exe", "security prompt")):
+            self.desktop.under = WindowInfo(3, 30, "Muse pide permiso", name)
+            self.assertIn(expected, self.point(x=100, y=50)["error"])
+        self.assertEqual(self.told, [])
+        self.desktop.under = FakeDesktop.NOTEPAD        # y en una foto, el tamaño va a su escala
+        self.assertTrue(self.point(x=100, y=50, width=40, height=10)["ok"])
+        self.assertEqual([self.told[0][key] for key in ("left", "top", "width", "height")], [160, 90, 80, 20])
+
+    def test_a_request_that_makes_no_sense_is_explained(self) -> None:
+        for params, expected in [({}, "give `element`"), ({"element": 0}, "element must be"), ({"element": True}, "element must be"),
+                                 ({"x": 1}, "give `element`"), ({"element": 1, "seconds": 600}, "seconds must be"),
+                                 ({"element": 1, "text": 3}, "text must be"), ({"element": 1, "text": "x" * 200}, "keep it short")]:
+            self.assertIn(expected, self.executor.objection("screen.point", params), params)
+        self.assertIn("no element 99", self.point(element=99)["error"])
+        self.assertNotIn("step", self.point(element=99)["error"])
+        desktop_input.forget()
+        self.assertIn("look first", self.point(element=1)["error"])
+        self.executor.pointer = None
+        self.assertIn("app is not open", self.point(element=1)["error"])
+
+    def test_it_follows_the_screen_permission_without_asking(self) -> None:
+        permissions = Permissions(Path(tempfile.mkdtemp(prefix="musewin-point-")) / "permissions.json")
+        asker = Asker()
+        approver = Approver(asker, None, permissions)
+        for mode, expected in (("ask", Decision.AUTO), ("allow", Decision.AUTO), ("deny", Decision.OFF)):
+            permissions.set("screen.capture", mode)
+            self.assertIs(approver.check("screen.point", {"element": 1}), expected)
+        self.assertEqual(asker.requests, [])
+        self.assertNotIn("screen.point", permissions.as_dict())
+        self.assertFalse(permissions.set("screen.point", "allow"))
+        self.assertEqual(summary("screen.point", {"element": 1, "text": "Pulsa  aquí"}), "Pulsa aquí")
 
 
 class ChatNewsTest(unittest.TestCase):

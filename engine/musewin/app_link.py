@@ -16,6 +16,8 @@ Del motor a la app:
 - ``{"event": "permissions", "permissions": {comando: "ask" | "allow" | "deny"}}``
 - ``{"event": "pause", "paused": bool, "since": hora | "", "saved": bool}``: la pausa general
   (``pause.py``); al arrancar y cada vez que el dueño la cambia.
+- ``{"event": "point", "id", "left", "top", "width", "height", "text", "seconds"}``: la marca que Muse
+  pone en la pantalla (``pointing.py``); ``{"event": "point", "id", "off": true}`` la quita.
 - ``{"event": "backup", "asked": id, "state", "kind", "path", "time", "diff": [...], "more", "added",
   "removed", "size_before", "size_now"}``: una copia frente al archivo de ahora
   (``Backups.compare``). ``{"event": "backup_restored", "asked": id, "ok", "code", "path",

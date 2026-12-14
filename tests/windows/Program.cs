@@ -229,3 +229,33 @@ foreach (var odd in new[] { null, "", "about:blank", "file:///C:/Windows/notepad
 {
     Check(ChatLinks.Outside(odd, true, false) is null, $"«{odd}» no sale de la app");
 }
+// Lo que Muse señala en la pantalla: cuándo se pone, cuándo se quita y dónde va el letrero.
+var marks = 0;
+engine.MarkChanged += () => marks++;
+engine.Handle("""{"event":"point","id":4,"left":100,"top":200,"width":80,"height":30,"text":"Pulsa aquí","seconds":500}""");
+Check(marks == 1 && engine.Mark is { Id: 4, Text: "Pulsa aquí", Seconds: 30 } shown && shown.Target == new Box(100, 200, 80, 30), "la marca llega con su sitio, y nunca dura más de 30 s");
+engine.Handle("""{"event":"point","id":3,"off":true}""");
+Check(marks == 1 && engine.Mark is { Id: 4 }, "quitar una marca anterior no quita la de ahora");
+engine.Handle("""{"event":"point","id":4,"off":true}""");
+Check(marks == 2 && engine.Mark is null, "la marca se quita cuando el motor lo dice");
+engine.Handle("""{"event":"point","id":5,"left":1,"top":2,"width":0,"height":9,"text":"","seconds":5}""");
+Check(marks == 2 && engine.Mark is null, "una marca sin tamaño no se dibuja");
+engine.Handle("""{"event":"point","id":6,"left":1,"top":2,"width":9,"height":9,"text":"","seconds":5}""");
+engine.Handle("""{"event":"pause","paused":true,"since":"","saved":true}""");
+Check(engine.Mark is null, "la pausa quita la marca");
+engine.Handle("""{"event":"pause","paused":false,"since":"","saved":true}""");
+Check(engine.Mark is null, "y al reanudar no vuelve");
+var desk = new Box(0, 0, 1920, 1040);
+var (under, up) = PointMark.Label(new Box(900, 400, 80, 30), 300, 40, desk, 1);
+Check(up == -1 && under.Top > 430 && under.Left == 790, "el letrero va debajo y centrado");
+var (over, down) = PointMark.Label(new Box(900, 1000, 80, 30), 300, 40, desk, 1);
+Check(down == 1 && over.Bottom < 1000, "si debajo no cabe, va encima");
+var (within, none) = PointMark.Label(new Box(0, 0, 1920, 1040), 300, 40, desk, 1.5);
+Check(none == 0 && within.Top >= 0 && within.Bottom <= 1040, "si señala la pantalla entera, va dentro");
+foreach (var corner in new[] { new Box(0, 0, 20, 20), new Box(1900, 0, 20, 20), new Box(0, 1020, 20, 20), new Box(1900, 1020, 20, 20) })
+{
+    var (label, _) = PointMark.Label(corner, 300, 40, desk, 1);
+    Check(label.Left >= 0 && label.Right <= 1920 && label.Top >= 0 && label.Bottom <= 1040, $"el letrero no se sale en la esquina {corner.Left},{corner.Top}");
+}
+Check(PointMark.Frame(-10, 1) == 0 && PointMark.Frame(2, 1) == 1 && PointMark.Frame(100, 1) == 0, "el recuadro está hueco y no tapa lo señalado");
+Check(PointMark.Distance(50, 50, 0, 0, 100, 100, 10) < 0 && PointMark.Distance(110, 50, 0, 0, 100, 100, 10) == 10, "la distancia al filo se mide bien");

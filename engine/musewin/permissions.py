@@ -81,8 +81,15 @@ SAME_AS = {"screen.read": "screen.capture",
            "file.restore": "file.write"}
 
 
+# Lo que solo le enseña algo al dueño: se apaga con el permiso del otro, pero no pregunta. Señalar en la
+# pantalla (``pointing``) no le cuenta nada nuevo a Muse ni cambia nada.
+SHOWS = {"screen.point": "screen.capture"}
+
+
 def default_mode(command: str) -> str:
     """Un comando que no está en la lista (uno añadido por el dueño) se pregunta siempre."""
+    if command in SHOWS:
+        return DENY if DEFAULTS[SHOWS[command]] == DENY else ALLOW
     return DEFAULTS.get(SAME_AS.get(command, command), ASK)
 
 
@@ -141,6 +148,8 @@ class Permissions:
 
     def mode(self, command: str) -> str:
         with self._lock:
+            if command in SHOWS:
+                return DENY if self._modes[SHOWS[command]] == DENY else ALLOW
             return self._modes.get(SAME_AS.get(command, command), ASK)
 
     def as_dict(self) -> dict:

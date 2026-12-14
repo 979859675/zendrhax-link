@@ -27,6 +27,8 @@ herramientas de tu PC.
   de cada archivo antes de cambiarlo. En Actividad ves qué cambió y lo
   deshaces tú con un clic.
 - Ver la pantalla, como foto o como texto, y usar el ratón y el teclado.
+- Señalarte algo en la pantalla: si le preguntas dónde está un botón, lo
+  rodea con un recuadro. No pulsa nada.
 - Saber cuáles son tus carpetas de trabajo (Proyectos), para que no tengas
   que pegar rutas en el chat, con permisos distintos en cada una si quieres.
 - Enterarse de lo que pasa en el PC: un trabajo que terminó, un

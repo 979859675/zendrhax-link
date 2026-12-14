@@ -27,6 +27,8 @@ tools of your PC.
   each file before it changes it. In Activity you see what changed and undo
   it yourself with one click.
 - See the screen, as a picture or as text, and use the mouse and keyboard.
+- Point at something on the screen: ask where a button is and it draws a
+  frame around it. It clicks nothing.
 - Know your work folders (Projects), so you do not have to paste paths in the
   chat, with different permissions in each one if you want.
 - Hear from the PC: a job that finished, a reminder, a full disk, a program

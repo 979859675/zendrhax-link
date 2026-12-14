@@ -36,7 +36,7 @@ from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
 from musewin import brake as irreversible, desktop_input, diagnosis, notices, own_files, pair_assistant, pause, profiles, senses
-from musewin import project_access, screen_use, secret_store, sessions, text_files, watches
+from musewin import pointing, project_access, screen_use, secret_store, sessions, text_files, watches
 from musewin.executor_win import WindowsExecutor, sessions_dir, watches_dir
 from musewin import permissions as modes
 from musewin.permissions import Permissions
@@ -699,6 +699,8 @@ def run(app: bool = False) -> int:
     executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny"
     executor.may_send_screen = lambda: permissions.mode("screen.capture") == "allow"
     executor.may_control = lambda: permissions.mode("screen.input") == "allow"
+    if link is not None:
+        executor.pointer = pointing.Pointer(link.send)      # la marca la dibuja la app
     # El PC solo le escribe a Muse por su cuenta si el dueño lo deja.
     may_notify = lambda: permissions.mode("pc.notice") != "deny" and not brake.active     # noqa: E731
     executor.may_notify = may_notify
@@ -826,6 +828,8 @@ def run(app: bool = False) -> int:
                 elif message.get("op") == "set_pause":
                     saved = brake.set(message.get("paused") is True)
                     if brake.active:
+                        if executor.pointer is not None:
+                            executor.pointer.clear()    # ni sigue señalando nada
                         cut = executor.interrupt()      # lo que estuviera a medias se corta ya
                         # y ningún «sí» pendiente sobrevive a la pausa
                         forget("the owner paused Muse")

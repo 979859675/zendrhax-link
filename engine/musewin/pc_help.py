@@ -52,7 +52,7 @@ class State:
 _KINDS = (
     ("system.run", "Run commands (system.run)"),
     ("system.admin", "Run commands as administrator (system.admin)"),
-    ("screen.capture", "See the screen (screen.read, screen.capture)"),
+    ("screen.capture", "See the screen (screen.read, screen.capture, screen.point)"),
     ("screen.input", "Use the mouse and keyboard (screen.input)"),
     ("file.read", "Read files (file.text, file.glob, file.grep, file.read)"),
     ("file.write", "Change files (file.edit, file.write)"),
@@ -236,8 +236,11 @@ Seeing and using the screen.
   picture, so use it when reading is not enough (games, video, drawings).
 - `screen.input` clicks, types and presses keys. Point with `element`, a number from your last
   `screen.read`: if the window changed and that element is no longer there, nothing is clicked
-  and you get a new reading (x and y have no such check). Its result brings a new reading, or a new picture when the window can't be
-  read. It never reads or acts on this app's own windows. Never type passwords or payment details.
+  and you get a new reading (x and y have no such check). Its result brings a new reading, or a
+  new picture when the window can't be read. It never reads or acts on this app's own windows. Never type passwords or payment details.
+- `screen.point` shows the owner where something is: a frame around an `element` of your last
+  `screen.read`, with a short text. It clicks nothing. Use it for "where is...?" and to guide them
+  step by step, one thing at a time.
 - A minimized window: if you may use `screen.input` without asking, `screen.read` and
   `screen.capture` restore it for you. Otherwise restore it yourself with `screen.input`, that
   `window` and one `wait` step.

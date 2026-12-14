@@ -4,7 +4,7 @@ Cuenta los comandos de pantalla en marcha (puede haber varios a la vez) y avisa 
 empieza y del último que acaba. Lo que dura el borde después lo decide la app.
 
 Solo ve los comandos de pantalla (``screen.*``). Un comando que por dentro haga fotos o mueva el ratón
-(``system.run`` con un script) no enciende el borde.
+(``system.run`` con un script) no enciende el borde. ``screen.point`` tampoco: ya dibuja su propia marca.
 """
 
 from __future__ import annotations

@@ -319,6 +319,9 @@ def summary(name: str, params: dict) -> str:
     if name == "screen.read":
         target = _read_target(params)
         return f"read window: {target[:200]}" if target else "read front window"
+    if name == "screen.point":
+        text = params.get("text")
+        return " ".join(text.split())[:200] if isinstance(text, str) else ""
     if name == "screen.input":
         steps, window = params.get("steps"), params.get("window")
         count = len(steps) if isinstance(steps, list) else 0
