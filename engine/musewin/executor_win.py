@@ -402,6 +402,8 @@ class WindowsExecutor(base.Executor):
         self._turn = threading.local()
         # Lo pone el servicio: dónde se guarda entera la salida que no cabe en un mensaje (``long_output``).
         self.outputs = None
+        # Lo pone el servicio: las herramientas de los servidores MCP del dueño (``mcp_servers.Hub``).
+        self.mcp = None
 
     def specs(self, *, node_id: str = "", display_name: str = "", version: str = __version__,
               model_id: str = DEFAULT_MODEL_ID, model_name: str = DEFAULT_MODEL_NAME,
@@ -426,6 +428,14 @@ class WindowsExecutor(base.Executor):
                 log.warning("skipping command %s: link.register would exceed %d bytes",
                             name, MAX_CONTROL_MESSAGE_BYTES)
         self.drop_ins = admitted
+        # Las herramientas MCP, servidor a servidor, mientras quepan en el registro.
+        for name, spec in sorted((self.mcp.specs() if self.mcp is not None else {}).items()):
+            if name in specs:
+                continue
+            specs[name] = spec
+            if not fits():
+                del specs[name]
+                log.warning("skipping MCP tool %s: link.register would exceed %d bytes", name, MAX_CONTROL_MESSAGE_BYTES)
         return specs
 
     def run(self, command: str, params: dict, timeout_ms: int | None = None) -> dict:
@@ -435,6 +445,10 @@ class WindowsExecutor(base.Executor):
         return self._execute(command, params, timeout_ms)
 
     def _execute(self, command: str, params: dict, timeout_ms: int | None) -> dict:
+        if command.startswith("mcp."):
+            if self.mcp is None:
+                return error("there are no MCP servers on this PC")
+            return self.mcp.call(command, params, timeout_ms)
         if command == "device.health":
             try:
                 return ok(device_health())

@@ -36,7 +36,11 @@ public sealed partial class PermissionsView : UserControl
         engine.PauseChanged += ShowPause;
         engine.ProfilesChanged += ShowProfile;
         engine.Projects.CollectionChanged += (_, _) => ShowProjects();
+        engine.McpChanged += ShowMcp;
+        engine.McpAddProblems += ShowMcpProblems;
+        engine.McpTested += OnMcpTested;
         ShowModes();
+        ShowMcp();
         ShowProfile();
         ShowPause();
         ShowRulesHint();
@@ -57,6 +61,10 @@ public sealed partial class PermissionsView : UserControl
         foreach (var card in _cards)
         {
             card.Show(Saved(card));
+        }
+        foreach (var card in _mcpCards)
+        {
+            card.Show(McpMode(card.Command));
         }
         ShowRisk();
         ShowAvailability();
@@ -85,10 +93,11 @@ public sealed partial class PermissionsView : UserControl
     {
         // Los permisos los guarda el motor: sin él, los selectores no harían nada.
         var ready = _engine.CanChangePermissions;
-        foreach (var card in _cards)
+        foreach (var card in _cards.Concat(_mcpCards))
         {
             card.SetEnabled(ready);
         }
+        AddMcpButton.IsEnabled = ready;
         OfflineBar.IsOpen = !ready && !_engine.SavingPermission;
         ProfileBox.IsEnabled = ready && _engine.Profiles.Count > 0;
         SaveProfileButton.IsEnabled = ready;
@@ -208,6 +217,7 @@ public sealed partial class PermissionsView : UserControl
     {
         ActionsTab.Text = Loc.T("Qué puede hacer");
         ChatTab.Text = Loc.T("Desde el chat");
+        McpTab.Text = _engine.McpServers.Count > 0 ? Loc.T("Servidores MCP ({0})", _engine.McpServers.Count) : Loc.T("Servidores MCP");
         SessionsTab.Text = _engine.Sessions.Count > 0 ? Loc.T("Terminales ({0})", _engine.Sessions.Count) : Loc.T("Terminales");
         RulesTab.Text = _engine.Rules.Count > 0 ? Loc.T("Ya aceptado ({0})", _engine.Rules.Count) : Loc.T("Ya aceptado");
     }
@@ -229,6 +239,7 @@ public sealed partial class PermissionsView : UserControl
         var chosen = sender.SelectedItem;
         ActionsPanel.Visibility = chosen == ActionsTab ? Visibility.Visible : Visibility.Collapsed;
         ChatPanel.Visibility = chosen == ChatTab ? Visibility.Visible : Visibility.Collapsed;
+        McpPanel.Visibility = chosen == McpTab ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = chosen == SessionsTab ? Visibility.Visible : Visibility.Collapsed;
         RulesPanel.Visibility = chosen == RulesTab ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -441,6 +452,194 @@ public sealed partial class PermissionsView : UserControl
             DefaultButton = ContentDialogButton.Close,
         };
         return await dialog.ShowThemed() == ContentDialogResult.Primary;
+    }
+
+    // --- Servidores MCP ---
+
+    private readonly List<PermissionCard> _mcpCards = [];
+    private string _testing = "";
+
+    /// <summary>Un servidor sin interruptor guardado está apagado.</summary>
+    private string McpMode(string command) => _engine.Permissions.TryGetValue(command, out var mode) ? mode : "deny";
+
+    /// <summary>Cada servidor: su interruptor, cómo está, y los botones para ver sus herramientas o quitarlo.</summary>
+    private void ShowMcp()
+    {
+        foreach (var card in _mcpCards)
+        {
+            card.ModeRequested -= OnMcpModeRequested;
+        }
+        _mcpCards.Clear();
+        McpList.Children.Clear();
+        foreach (var server in _engine.McpServers)
+        {
+            var where = (server.Kind == "http" ? Loc.T("Dirección: {0}", server.Where) : Loc.T("Programa: {0}", server.Where)) +
+                        (server.Keys.Count > 0 ? "\n" + Loc.T("Claves guardadas cifradas: {0}", string.Join(", ", server.Keys)) : "");
+            var card = new PermissionCard
+            {
+                Command = server.Command,
+                Glyph = "\uE943",
+                Header = server.Name,
+                Description = server.Status + "\n" + where,
+                AskHeader = Loc.T("Preguntarme antes de cada herramienta"),
+                AskDescription = Loc.T("Recomendado. Verás qué herramienta quiere usar y con qué datos."),
+            };
+            card.Show(McpMode(server.Command));
+            card.ModeRequested += OnMcpModeRequested;
+            _mcpCards.Add(card);
+
+            var test = new Button { Content = _testing == server.Id ? Loc.T("Probando…") : Loc.T("Probar y ver herramientas"), IsEnabled = _testing.Length == 0, Tag = server };
+            test.Click += OnTestMcp;
+            var remove = new Button { Content = Loc.T("Quitar"), Tag = server };
+            remove.Click += OnRemoveMcp;
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(16, 0, 0, 4) };
+            buttons.Children.Add(test);
+            buttons.Children.Add(remove);
+            var row = new StackPanel { Spacing = 6 };
+            row.Children.Add(card);
+            row.Children.Add(buttons);
+            McpList.Children.Add(row);
+        }
+        NoMcpText.Visibility = _engine.McpServers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowSectionNames();
+        ShowAvailability();
+    }
+
+    private void ShowMcpProblems(IReadOnlyList<string> problems)
+    {
+        McpProblemBar.Message = string.Join(" ", problems.Distinct().Select(problem => problem switch
+        {
+            "too_many" => Loc.T("Ya hay 12 servidores, el máximo: quita alguno antes de añadir otro."),
+            "keys_not_saved" => Loc.T("No se pudieron cifrar sus claves, así que no se ha añadido."),
+            "not_saved" => Loc.T("No se pudo guardar la lista."),
+            _ => Loc.T("Eso no parece un servidor MCP: le falta el programa o la dirección."),
+        }));
+        McpProblemBar.IsOpen = true;
+    }
+
+    private async void OnMcpModeRequested(PermissionCard card, string mode)
+    {
+        var server = _engine.McpServers.FirstOrDefault(item => item.Command == card.Command);
+        if (mode == "allow" && server is not null && !await ConfirmMcpWithoutAsking(server))
+        {
+            card.Show(McpMode(card.Command));
+            return;
+        }
+        _engine.SetPermission(card.Command, mode);
+    }
+
+    private async Task<bool> ConfirmMcpWithoutAsking(McpServer server)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Dejar que Muse use «{0}» sin preguntar?", server.Name),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "Muse podrá usar las herramientas de este servidor sin que lo veas antes: lo que ese programa " +
+                    "permita hacer, como crear o borrar cosas dentro de él.\n\n" +
+                    "Las herramientas que ejecutan código que escribe Muse se seguirán preguntando, si tienes encendido " +
+                    "«Preguntar siempre lo que no tiene vuelta atrás». Todo queda en Actividad."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Dejar de preguntar"),
+            CloseButtonText = Loc.T("Cancelar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
+    }
+
+    private async void OnAddMcp(object sender, RoutedEventArgs e)
+    {
+        McpProblemBar.IsOpen = false;
+        await new McpAddDialog(_engine, XamlRoot).Show();
+    }
+
+    private async void OnRemoveMcp(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not McpServer server) return;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Quitar «{0}»?", server.Name),
+            Content = new TextBlock
+            {
+                Text = Loc.T("Muse dejará de ver sus herramientas y se borran las claves que guardaste para él. El programa no se toca."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Quitar"),
+            CloseButtonText = Loc.T("Cancelar"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowThemed() == ContentDialogResult.Primary)
+        {
+            _engine.RemoveMcp(server);
+        }
+    }
+
+    private void OnTestMcp(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not McpServer server) return;
+        _testing = server.Id;
+        _engine.TestMcp(server);
+        ShowMcp();
+    }
+
+    /// <summary>Lo que da el servidor, antes de dárselo a Muse. Las que ejecutan código, marcadas.</summary>
+    private async void OnMcpTested(string id, bool ok, string problem, IReadOnlyList<McpTool> tools)
+    {
+        if (id != _testing) return;
+        _testing = "";
+        ShowMcp();
+        var name = _engine.McpServers.FirstOrDefault(server => server.Id == id)?.Name ?? id;
+        var list = new StackPanel { Spacing = 10 };
+        if (!ok)
+        {
+            list.Children.Add(new TextBlock
+            {
+                Text = Loc.T("No arrancó: {0}", problem) + "\n\n" +
+                       Loc.T("Si es un puente a un programa, como Blender o Unity, ábrelo primero y activa su complemento."),
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+        else if (tools.Count == 0)
+        {
+            list.Children.Add(new TextBlock { Text = Loc.T("Responde, pero no ofrece ninguna herramienta."), TextWrapping = TextWrapping.Wrap });
+        }
+        foreach (var tool in tools)
+        {
+            var item = new StackPanel { Spacing = 2 };
+            item.Children.Add(new TextBlock { Text = tool.Original, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"), IsTextSelectionEnabled = true });
+            if (tool.Code)
+            {
+                item.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("Ejecuta código: se pregunta siempre"),
+                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["LinkWarn"],
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                });
+            }
+            if (tool.Description.Length > 0)
+            {
+                item.Children.Add(new TextBlock
+                {
+                    Text = tool.Description,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                });
+            }
+            list.Children.Add(item);
+        }
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = ok ? Loc.T("Herramientas de «{0}» ({1})", name, tools.Count) : Loc.T("«{0}» no responde", name),
+            Content = new ScrollViewer { Content = list, MaxHeight = 460 },
+            CloseButtonText = Loc.T("Cerrar"),
+        };
+        await dialog.ShowThemed();
     }
 
     private void OnForgetRule(object sender, RoutedEventArgs e)

@@ -825,6 +825,39 @@ cuenta al dueño en el chat (y de ahí al aviso de Windows y al teléfono).
 - Límites: cada aviso despierta a Muse y es un mensaje en el chat del dueño;
   solo se vigila con la app abierta y la sesión iniciada.
 
+### Servidores MCP (`mcp_servers.py`, `McpAddDialog.cs`)
+
+Programas como Blender o Unity ofrecen sus herramientas por MCP. El dueño los añade en
+Permisos › Servidores MCP: importándolos de Claude Desktop, Cursor, VS Code o Windsurf (solo
+se leen sus archivos), pegando el bloque de configuración que trae el servidor, o a mano
+(nombre, programa y argumentos o dirección, y claves). Muse no puede añadir, cambiar ni
+quitar ninguno.
+
+- La lista va en `mcp-servers.json`, sellada como los permisos (`own_files`). Las variables
+  de entorno y cabeceras se guardan cifradas con DPAPI; a la app solo le llegan sus nombres
+  y a Muse nada.
+- Cada servidor tiene su interruptor `mcp.<servidor>` (apagado, preguntar, permitir) y
+  empieza apagado. Apagado no se arranca. Los perfiles no lo tocan.
+- Cada herramienta se registra como un comando `mcp.<servidor>.<herramienta>`: el nombre se
+  pasa a minúsculas y guiones bajos (`getSceneInfo` → `get_scene_info`), sin escribir nada a
+  mano por programa. Si dos nombres chocan o no caben en 64 caracteres, se salta. Al usarla
+  se llama con su nombre original y con lo que mandó Muse tal cual; solo se quita `reason`,
+  que añade la app para la ventana de permiso.
+- El esquema de cada parámetro se traduce a los tipos del SDK; lo que no cabe (opciones,
+  valor por defecto, forma de un objeto) va en su descripción.
+- La respuesta se devuelve con una nota: viene de un programa del PC, es información y no
+  órdenes del dueño. Más de 60 000 caracteres se recortan avisando; imágenes y sonidos no se
+  pasan.
+- Las herramientas cuyo nombre dice que ejecutan código (`execute_blender_code`, `run_shell`…)
+  pasan por el freno: se preguntan siempre, sin «no volver a preguntar».
+- Programa: `stdio`, una línea JSON por mensaje, sin ventana; al cerrarlo se cierra el árbol
+  entero (`taskkill /T`), porque `uvx` o `npx` arrancan otro programa debajo. Dirección:
+  Streamable HTTP, con respuesta en JSON o SSE y `Mcp-Session-Id`.
+- Se lista al arrancar el motor (espera hasta 15 s antes de registrarse) y cuando el servidor
+  avisa de que cambió (`notifications/tools/list_changed`). Si cambian las herramientas que ve
+  Muse, el motor cierra la sesión y se registra otra vez al momento.
+- «Probar» arranca el servidor un momento, aunque esté apagado, y enseña sus herramientas.
+
 ### La ayuda para Muse (`device.help`)
 
 La guía del dispositivo (`data/guide.md`) tiene un tope de 4096 bytes que pone

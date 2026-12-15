@@ -211,6 +211,32 @@ var refused = ActivityEntry.Parse(System.Text.Json.JsonDocument.Parse(
     """{"time":"2026-12-14T10:00:00+0000","command":"file.write","summary":"C:\\\\datos\\\\permissions.json @0","decision":"protected","ok":false}""").RootElement)!;
 Check(refused.Outcome == "Bloqueado: es de la propia app" && !refused.Allowed && refused.Result == "blocked",
     "un archivo de la app que Muse quiso tocar sale como bloqueado");
+
+// Servidores MCP: la lista con su estado, lo encontrado al importar, «Probar», y cómo sale en Actividad.
+var mcpChanges = 0;
+var mcpProblems = new List<string>();
+engine.McpChanged += () => mcpChanges++;
+engine.McpAddProblems += problems => mcpProblems.AddRange(problems);
+engine.Handle("""{"event":"mcp","servers":[{"id":"blender","name":"Blender","kind":"program","where":"uvx blender-mcp","keys":["TOKEN"],"mode":"ask","state":"ready","problem":"","tools":3},{"id":"web","name":"Web","kind":"http","where":"http://localhost:1/mcp","keys":[],"mode":"deny","state":"problem","problem":"the server does not respond","tools":0},{"id":"off","name":"Off","kind":"program","where":"x","keys":[],"state":"off","tools":0}],"problems":["too_many"]}""");
+Check(engine.McpServers.Count == 3 && mcpChanges == 1 && mcpProblems.SequenceEqual(["too_many"]), "llega la lista de servidores MCP, con lo que no se pudo añadir");
+Check(engine.McpServers[0].Command == "mcp.blender" && engine.McpServers[0].Keys.SequenceEqual(["TOKEN"])
+    && engine.McpServers[0].Status == "Responde. Da 3 herramientas a Muse.", "un servidor que responde dice cuántas herramientas da");
+Check(engine.McpServers[1].Status == "No responde: the server does not respond", "uno que no responde dice por qué");
+Check(engine.McpServers[2].Status.StartsWith("Apagado"), "uno apagado lo dice");
+IReadOnlyList<McpFound>? mcpFound = null;
+var mcpAsked = "";
+engine.McpFoundArrived += (asked, found) => (mcpAsked, mcpFound) = (asked, found);
+engine.Handle("""{"event":"mcp_found","asked":"mcp_find","servers":[{"index":0,"name":"blender","origin":"Claude Desktop","where":"uvx blender-mcp","keys":[],"listed":true},{"index":1,"name":"unity","origin":"Cursor","where":"npx unity-mcp","keys":["KEY"],"listed":false}]}""");
+Check(mcpAsked == "mcp_find" && mcpFound is { Count: 2 } && mcpFound[0].Listed && mcpFound[1].Keys.SequenceEqual(["KEY"])
+    && mcpFound[1].Origin == "Cursor", "lo encontrado al importar llega con su origen y sus claves");
+(string Id, bool Ok, string Problem, IReadOnlyList<McpTool> Tools)? tested = null;
+engine.McpTested += (id, ok, problem, tools) => tested = (id, ok, problem, tools);
+engine.Handle("""{"event":"mcp_tools","id":"blender","ok":true,"tools":[{"name":"mcp.blender.execute_blender_code","original":"execute_blender_code","code":true,"description":"Run Python."}]}""");
+Check(tested is { Id: "blender", Ok: true } t && t.Tools.Count == 1 && t.Tools[0].Code && t.Tools[0].Original == "execute_blender_code",
+    "«Probar» enseña las herramientas, con las que ejecutan código marcadas");
+var mcpDone = ActivityEntry.Parse(System.Text.Json.JsonDocument.Parse(
+    """{"time":"2026-12-14T10:00:00+0000","command":"mcp.blender.create_object","summary":"type CUBE","decision":"auto","ok":true}""").RootElement)!;
+Check(mcpDone.Kind == "Usar una herramienta de un servidor MCP", "en Actividad, una herramienta MCP se nombra sin tecnicismos");
 await engine.StopAsync();
 
 Check(ChatLinks.Outside("https://github.com/owner/repo/issues/1", true, false) == "https://github.com/owner/repo/issues/1",

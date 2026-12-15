@@ -27,11 +27,12 @@ from typing import Callable
 
 from musegadget import __version__, config, device_guide, identity as identity_module, tls
 from musegadget.executor import error
-from musegadget.link_client import acknowledgement
+from musegadget.link_client import Outcome, acknowledgement
 from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
-from musewin import app_update, awake, caution, file_backup, first_setup, long_output, pc_help, presence, projects
+from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects
+from musewin import approvals
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -175,6 +176,15 @@ class WindowsService(Service):
     pause: pause.Pause | None = None
     # Avisa a la app de cuándo Muse usa la pantalla, para que lo marque con un borde.
     screen_use: screen_use.ScreenUse = field(default_factory=lambda: screen_use.ScreenUse(None))
+    # Para volver a registrarse cuando cambian las herramientas MCP (``register_again``).
+    _again: object = field(default=None, repr=False)
+    _loop: object = field(default=None, repr=False)
+
+    def register_again(self) -> None:
+        """Las herramientas MCP cambiaron: se cierra la sesión y se registra otra vez. Desde cualquier hilo."""
+        loop, again = self._loop, self._again
+        if loop is not None and again is not None:
+            loop.call_soon_threadsafe(again.set)
 
     def describe(self):
         """Lo que se registra con Muse; sus comandos se recuerdan para ``device.help``."""
@@ -357,9 +367,30 @@ class WindowsService(Service):
             self.chat_approvals.recent = lambda: asyncio.run_coroutine_threadsafe(history(), loop).result(10)
         # Sin app a la que avisar, no hace falta escuchar el chat.
         watcher = asyncio.ensure_future(self._watch_chat(session) if self.on_status is not None else asyncio.sleep(0))
+        # La sesión acaba al parar el motor o cuando hay que registrarse otra vez (herramientas MCP nuevas).
+        again = self._again = asyncio.Event()
+        self._loop = loop
+        ending = asyncio.Event()
+
+        async def relay() -> None:
+            waits = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(again.wait())]
+            try:
+                await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+                ending.set()
+            finally:
+                for wait in waits:
+                    wait.cancel()
+
+        relayer = asyncio.ensure_future(relay())
         try:
-            return await super().serve(session, vm, stop)
+            outcome = await super().serve(session, vm, ending)
+            if outcome is Outcome.STOPPED and not stop.is_set():
+                log.info("registering again: the MCP tools changed")
+                outcome = Outcome.CLOSED
+            return outcome
         finally:
+            relayer.cancel()
+            self._again = None
             self.executor.send_image = None
             self.live = None
             if self.chat_approvals is not None:
@@ -742,6 +773,17 @@ def run(app: bool = False) -> int:
     update = app_update.AppUpdate(config.state_dir().parent / "app-update.json", platform.node() or "PC",
                                   language=spoken)
     listed = projects.Projects(config.state_dir().parent / "projects.json")
+    # Los servidores MCP que añade el dueño (mcp_servers.py): sus herramientas son comandos de Muse.
+    mcp_list = mcp_servers.Servers(config.state_dir().parent / "mcp-servers.json")
+    hub = mcp_servers.Hub(mcp_list, permissions.mode, __version__)
+    executor.mcp = hub
+
+    def mcp_info(name: str) -> tuple[str, str] | None:
+        tool = hub.tool(name)
+        return (tool.server_name, tool.original) if tool is not None else None
+
+    approvals.mcp_info = mcp_info
+    found_mcp: list[dict] = []          # lo último que la app pidió importar o pegar, para añadir lo marcado
     # Mientras Muse trabaja, el PC no se suspende por inactividad; el dueño puede apagarlo.
     keeper = awake.Awake(
         lambda: permissions.mode("pc.awake") == "allow",
@@ -771,6 +813,8 @@ def run(app: bool = False) -> int:
         """El freno: lo que no tiene vuelta atrás se pregunta siempre, si el dueño no lo apagó."""
         if permissions.mode(irreversible.SWITCH) != "allow":
             return None
+        if name.startswith(mcp_servers.PREFIX):     # una herramienta que ejecuta código que escribe Muse
+            return mcp_servers.CODE if hub.runs_code(name) else None
         mine = [item["path"] for item in listed.listing() if not item["missing"]]
         return irreversible.reason(name, params, executor.account.home, irreversible.safe_roots(mine))
 
@@ -808,6 +852,7 @@ def run(app: bool = False) -> int:
             pause=brake,
             screen_use=screen_use.ScreenUse(link.send if link is not None else None),
         )
+        hub.on_change = service.register_again
         log.info("commands run as %s with %s", executor.account.name, executor.shell)
         if link is not None:
             loop = asyncio.get_running_loop()
@@ -834,6 +879,8 @@ def run(app: bool = False) -> int:
                     link.send({"event": "permissions", "permissions": permissions.as_dict(),
                                "saved": saved, "request": message.get("request")})
                     link.send(presets.snapshot(permissions.as_dict()))
+                    if str(message.get("command", "")).startswith(mcp_servers.PREFIX):
+                        hub.refresh_soon()      # encendido se arranca, apagado se para; Muse se registra otra vez
                     if message.get("command") == "pc.awake":
                         keeper.refresh()        # apagarlo suelta el PC al momento
                     if message.get("command") == pause.TERMINALS:
@@ -925,6 +972,46 @@ def run(app: bool = False) -> int:
                     listed.remove(message.get("id"))
                     forget("the owner changed the projects")
                     link.send({"event": "projects", "projects": listed.listing()})
+                elif message.get("op") == "mcp_list":
+                    link.send({"event": "mcp", "servers": hub.status()})
+                elif message.get("op") in ("mcp_find", "mcp_parse"):
+                    # Importar de otros programas, o un bloque pegado. Solo se leen; se añade lo que el dueño marque.
+                    found_mcp[:] = (mcp_servers.known_configs() if message.get("op") == "mcp_find"
+                                    else mcp_servers.parse_config(message.get("text")))
+                    link.send({"event": "mcp_found", "asked": message.get("op"), "servers": [
+                        {"index": n, "name": item["name"], "origin": item.get("origin", ""),
+                         "where": item.get("url") or " ".join([item["command"], *item.get("args", [])]),
+                         "keys": sorted([*item.get("env", {}), *item.get("headers", {})]),
+                         "listed": any(s["name"].lower() == item["name"].lower() for s in mcp_list.items())}
+                        for n, item in enumerate(found_mcp)]})
+                elif message.get("op") == "mcp_add":
+                    # Lo añade el dueño desde la app; entra apagado (sin interruptor guardado, ``deny``).
+                    picks = message.get("picks") if isinstance(message.get("picks"), list) else []
+                    chosen = [found_mcp[n] for n in picks if isinstance(n, int) and 0 <= n < len(found_mcp)]
+                    if isinstance(message.get("server"), dict):
+                        typed = dict(message["server"])
+                        if isinstance(typed.get("args"), str):
+                            typed["args"] = typed["args"].split()
+                        chosen.append(typed)
+                    added, problems = [], []
+                    for item in chosen:
+                        server_id, problem = mcp_list.add(item)
+                        added += [server_id] if server_id else []
+                        problems += [problem] if problem else []
+                    link.send({"event": "mcp", "servers": hub.status(), "added": added, "problems": problems})
+                elif message.get("op") == "mcp_remove":
+                    if mcp_list.remove(message.get("id")):
+                        permissions.drop(mcp_servers.PREFIX + str(message.get("id")))
+                        forget("the owner removed an MCP server")
+                        link.send({"event": "permissions", "permissions": permissions.as_dict()})
+                        hub.refresh_soon()
+                    link.send({"event": "mcp", "servers": hub.status()})
+                elif message.get("op") == "mcp_test":
+                    # Lo pide el botón «Probar». En un hilo: arrancar un servidor puede tardar.
+                    threading.Thread(
+                        target=lambda asked=message.get("id"): link.send(
+                            {"event": "mcp_tools", "id": asked, **hub.test(str(asked))}),
+                        name="musewin-mcp-test", daemon=True).start()
                 elif message.get("op") == "diagnose":
                     # Lo pide el dueño desde Diagnóstico. En un hilo: mirar la red y WSL tarda unos segundos.
                     threading.Thread(target=lambda: link.send(doctor.run()),
@@ -950,13 +1037,18 @@ def run(app: bool = False) -> int:
             link.send({"event": "rules", "rules": rules.list()})
             link.send({"event": "watches", "watches": watcher.listing()})
             link.send({"event": "projects", "projects": listed.listing()})
+            hub.on_status = lambda servers: link.send({"event": "mcp", "servers": servers})
+            link.send({"event": "mcp", "servers": hub.status()})
             link.send({"event": "awake", "holding": keeper.holding, "reason": keeper.reason})
             link.start()
             # Si el motor murió con el Bluetooth prestado a WSL, se devuelve antes de nada.
             if not pairing.recover():
                 pairing.refresh()
         activity = service.activity
-        kept = {"permissions": permissions, "rules": rules, "pause": brake, "projects": listed}
+        kept = {"permissions": permissions, "rules": rules, "pause": brake, "projects": listed, "mcp": mcp_list}
+        # Antes de registrarse, se da un rato a los servidores MCP encendidos para que digan sus herramientas.
+        hub.refresh_soon()
+        await asyncio.to_thread(hub.wait_ready, 15)
         tasks = [asyncio.ensure_future(guard_settings(kept, activity, send)),
                  asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
                  asyncio.ensure_future(sense_pc(service, watching, may_notify, activity)),
@@ -971,6 +1063,7 @@ def run(app: bool = False) -> int:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             keeper.close()      # al cerrar el motor, el PC vuelve a suspenderse como siempre
+            await asyncio.to_thread(hub.close)      # y los servidores MCP que arrancó se cierran
             if pairing is not None:
                 # Si la app se cierra a media vinculación, el Bluetooth vuelve a Windows antes de salir.
                 pairing.cancel(closing=True)

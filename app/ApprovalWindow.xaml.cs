@@ -107,6 +107,7 @@ public sealed partial class ApprovalWindow : Window
         var isSearch = request.Command is "file.glob" or "file.grep";
         var isScreen = request.Command is "screen.capture" or "screen.read";
         var isInput = request.Command == "screen.input";
+        var isMcp = request.Command.StartsWith("mcp.", StringComparison.Ordinal);
         var admin = request.Command == "system.admin";
         (TitleText.Text, KindIcon.Glyph) = request.Command switch
         {
@@ -125,12 +126,13 @@ public sealed partial class ApprovalWindow : Window
             "file.restore" when request.Action == "remove" =>
                 (Loc.T("Muse quiere deshacer un cambio quitando un archivo que creó"), "\uE7A7"),
             "file.restore" => (Loc.T("Muse quiere devolver un archivo a como estaba antes"), "\uE7A7"),
+            _ when isMcp => (Loc.T("Muse quiere usar una herramienta de «{0}»", request.Where), "\uE943"),
             _ => (request.Title, "\uE9CE"),
         };
         AdminBar.IsOpen = admin;
 
         // Para qué: la palabra de Muse. Sin ella, lo exacto se enseña abierto.
-        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput || isSearch || isEdit || isRestore || isCreate);
+        ReasonCard.Visibility = ShowIf(isCommand || isScreen || isInput || isSearch || isEdit || isRestore || isCreate || isMcp);
         var explained = request.Reason.Length > 0;
         ReasonCaption.Visibility = ShowIf(explained);
         ReasonText.Text = explained ? request.Reason : Loc.T("Muse no ha explicado para qué lo quiere.");
@@ -147,6 +149,15 @@ public sealed partial class ApprovalWindow : Window
             var folder = Path.GetDirectoryName(request.Text) ?? "";
             FileFolderText.Text = folder.Length > 0 ? Loc.T("En {0}", folder) : "";
             FileFolderText.Visibility = ShowIf(folder.Length > 0);
+        }
+        if (isMcp)
+        {
+            // Qué herramienta, con su nombre de verdad, y de qué servidor.
+            FileCard.Visibility = Visibility.Visible;
+            FileIcon.Glyph = "\uE943";
+            FileNameText.Text = request.Action;
+            FileFolderText.Text = Loc.T("Del servidor MCP «{0}», un programa de este PC", request.Where);
+            FileFolderText.Visibility = Visibility.Visible;
         }
         if (isSearch)
         {
@@ -217,9 +228,10 @@ public sealed partial class ApprovalWindow : Window
         DetailExpander.Visibility = ShowIf(showsText || (!isFile && !isScreen && !isSearch));
         DetailExpander.Header = isEdit ? Loc.T("Lo que cambia: se quita (-) y se pone (+)")
             : isCreate ? Loc.T("Cómo empieza el archivo")
+            : isMcp ? Loc.T("Los datos que se le mandan")
             : Loc.T(isCommand ? "Ver el comando exacto" : "Ver los detalles");
         DetailExpander.IsExpanded = !isInput || steps.Count == 0;
-        DetailText.Text = isCommand ? request.Text : isCreate ? beginning : request.Detail;
+        DetailText.Text = isCommand || isMcp ? request.Text : isCreate ? beginning : request.Detail;
 
         var changed = showsText ? Math.Min(DetailText.Text.Split('\n').Length, 12) : 0;
         _height = 400 + (admin ? 90 : 0) + (isScreen || isSearch ? 20 : 0) + (showsText ? 150 + 18 * changed : 0) + (hints.Count > 0 ? 40 + 24 * hints.Count : 0)

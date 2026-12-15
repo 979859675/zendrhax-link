@@ -149,6 +149,7 @@ _GRAVE_HINTS = {
     brake.ACCOUNT: "Borra una cuenta de usuario de Windows: no tiene vuelta atrás, por eso se pregunta siempre",
     brake.BIN: "Vacía la Papelera de reciclaje, que es la vuelta atrás de lo borrado: por eso se pregunta siempre",
     brake.GIT: "Descarta trabajo sin guardar o reescribe el historial en git: no tiene vuelta atrás, por eso se pregunta siempre",
+    "mcp_code": "Ejecuta dentro de ese programa código que escribe Muse: puede hacer cualquier cosa, por eso se pregunta siempre",
 }
 _INPUT_HINTS = (
     "Mientras lo hace, no toques el ratón ni el teclado. Para pararlo, mueve el ratón o mantén pulsada Esc",
@@ -210,6 +211,13 @@ def presentation(name: str, params: dict) -> dict:
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
         return {"text": json.dumps(params.get("steps"), ensure_ascii=False, indent=1), "reason": reason,
                 "steps": tuple(desktop_input.plan(params)), "hints": _INPUT_HINTS}
+    if name.startswith("mcp."):         # where: el servidor; action: la herramienta, con su nombre de verdad
+        server, tool = _mcp(name)
+        reason = params.get("reason")
+        reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        shown = {k: v for k, v in params.items() if k != "reason"}
+        return {"text": json.dumps(shown, ensure_ascii=False, indent=1), "reason": reason, "where": server,
+                "action": tool}
     return {"text": json.dumps(params, ensure_ascii=False, indent=1)}
 
 
@@ -279,6 +287,11 @@ def describe(name: str, params: dict) -> tuple[str, str]:
     if name == "file.write":
         action = "sobrescribir" if os.path.exists(str(params.get("path", ""))) else "crear"
         return f"Muse quiere {action} este archivo en tu PC:", str(params.get("path", ""))
+    if name.startswith("mcp."):
+        server, tool = _mcp(name)
+        shown = {k: v for k, v in params.items() if k != "reason"}
+        return ("Muse quiere usar una herramienta de un servidor MCP:",
+                f"Servidor: {server}\nHerramienta: {tool}\n\n{json.dumps(shown, ensure_ascii=False, indent=1)}")
     return (f"Muse quiere usar el comando «{name}» en tu PC:",
             json.dumps(params, ensure_ascii=False, indent=1))
 
@@ -290,6 +303,8 @@ def rule_for(name: str, params: dict) -> dict | None:
     if name in ("file.read", "file.text") and isinstance(params.get("path"), str):
         # Aceptar un archivo para siempre vale para leerlo de las dos formas.
         return {"command": "file.read", "text": os.path.normcase(os.path.normpath(params["path"])), "cwd": ""}
+    if _MCP_COMMAND.fullmatch(name):     # «no volver a preguntar» vale para esa herramienta, con cualquier dato
+        return {"command": name, "text": name, "cwd": ""}
     if name in ("file.glob", "file.grep"):
         # "Esto mismo" es buscar en esa carpeta (o en ese archivo), sea cual sea el texto buscado.
         folder = text_files.where(name, params)
@@ -325,6 +340,9 @@ def summary(name: str, params: dict) -> str:
     if name == "screen.point":
         text = params.get("text")
         return " ".join(text.split())[:200] if isinstance(text, str) else ""
+    if name.startswith("mcp."):
+        shown = {k: v for k, v in params.items() if k != "reason"}
+        return json.dumps(shown, ensure_ascii=False, separators=(",", ":"))[:300]
     if name == "screen.input":
         steps, window = params.get("steps"), params.get("window")
         count = len(steps) if isinstance(steps, list) else 0
@@ -421,11 +439,22 @@ class Rules:
             self._on_change(current)
 
 
+_MCP_COMMAND = re.compile(r"mcp\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
+# Lo pone el servicio: de un comando MCP, (servidor como lo llamó el dueño, herramienta como la llama el servidor).
+mcp_info: Callable[[str], tuple[str, str] | None] | None = None
+
+
+def _mcp(name: str) -> tuple[str, str]:
+    found = mcp_info(name) if mcp_info is not None and name.startswith("mcp.") else None
+    return found or (name.split(".")[1] if name.count(".") == 2 else name, name.rsplit(".", 1)[-1])
+
+
 def _clean_rule(item: object) -> dict | None:
     if not isinstance(item, dict):
         return None
     rule = {key: item.get(key) for key in ("command", "text", "cwd")}
-    if rule["command"] not in ("system.run", "file.read", "file.search"):
+    if rule["command"] not in ("system.run", "file.read", "file.search") and not (
+            isinstance(rule["command"], str) and _MCP_COMMAND.fullmatch(rule["command"])):
         return None
     return rule if all(isinstance(value, str) for value in rule.values()) else None
 

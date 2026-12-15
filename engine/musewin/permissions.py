@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Callable
@@ -86,8 +87,33 @@ SAME_AS = {"screen.read": "screen.capture",
 SHOWS = {"screen.point": "screen.capture"}
 
 
+# Cada servidor MCP que añade el dueño (``mcp_servers``) tiene su interruptor, ``mcp.<servidor>``,
+# que vale para todas sus herramientas (``mcp.<servidor>.<herramienta>``). Empieza apagado.
+_MCP_KIND = re.compile(r"mcp\.[a-z][a-z0-9_]{0,19}")
+MCP_MODES = (ASK, ALLOW, DENY)
+
+
+def kind_of(command: str) -> str:
+    """El permiso que rige un comando: el suyo, el de otro (``SAME_AS``) o el de su servidor MCP."""
+    parts = command.split(".")
+    if len(parts) == 3 and parts[0] == "mcp" and _MCP_KIND.fullmatch(f"mcp.{parts[1]}"):
+        return f"mcp.{parts[1]}"
+    return SAME_AS.get(command, command)
+
+
+def modes_of(command: object) -> tuple:
+    """Los modos que admite un permiso; () si no existe."""
+    if not isinstance(command, str):
+        return ()
+    if command in MODES:
+        return MODES[command]
+    return MCP_MODES if _MCP_KIND.fullmatch(command) else ()
+
+
 def default_mode(command: str) -> str:
     """Un comando que no está en la lista (uno añadido por el dueño) se pregunta siempre."""
+    if kind_of(command).startswith("mcp."):
+        return DENY
     if command in SHOWS:
         return DENY if DEFAULTS[SHOWS[command]] == DENY else ALLOW
     return DEFAULTS.get(SAME_AS.get(command, command), ASK)
@@ -123,7 +149,7 @@ class Permissions:
             return None
         found = dict(DEFAULTS)
         for command, mode in saved.items():
-            if command in MODES and mode in MODES[command]:
+            if mode in modes_of(command):
                 found[command] = mode
         return found
 
@@ -150,7 +176,8 @@ class Permissions:
         with self._lock:
             if command in SHOWS:
                 return DENY if self._modes[SHOWS[command]] == DENY else ALLOW
-            return self._modes.get(SAME_AS.get(command, command), ASK)
+            kind = kind_of(command)
+            return self._modes.get(kind, DENY if kind.startswith("mcp.") else ASK)
 
     def as_dict(self) -> dict:
         with self._lock:
@@ -158,7 +185,7 @@ class Permissions:
 
     def set(self, command: object, mode: object) -> bool:
         """False si no se pudo guardar. No amplía permisos sin persistencia."""
-        if command not in MODES or mode not in MODES[command]:
+        if mode not in modes_of(command):
             return False
         with self._lock:
             current = {**self._modes, command: mode}
@@ -167,7 +194,7 @@ class Permissions:
             except OSError:
                 # Una restricción sigue activa durante la sesión aunque falle el disco.
                 order = (DENY, ASK, ALLOW)
-                if order.index(mode) < order.index(self._modes[command]):
+                if order.index(mode) < order.index(self._modes.get(command, DENY)):
                     self._modes[command] = mode
                     self._unsaved = True
                 return False
@@ -175,6 +202,22 @@ class Permissions:
         if self._on_change is not None:
             self._on_change(current)
         return True
+
+    def drop(self, command: str) -> None:
+        """Olvida el interruptor de un servidor MCP que el dueño quitó."""
+        if not _MCP_KIND.fullmatch(command or ""):
+            return
+        with self._lock:
+            if command not in self._modes:
+                return
+            current = {k: v for k, v in self._modes.items() if k != command}
+            try:
+                self._save(current)
+            except OSError:
+                return
+            self._modes = current
+        if self._on_change is not None:
+            self._on_change(current)
 
     def set_many(self, modes: object) -> bool:
         """Varios permisos de una vez (un perfil): o se guardan todos, o ninguno se amplía.

@@ -146,6 +146,7 @@ public sealed class ActivityEntry
         "device.presence" => Loc.T("Ver si estás en el PC"),
         "pc.notice" => Loc.T("Aviso del PC a Muse"),
         "app.tamper" => Loc.T("Cambio en los ajustes hecho fuera de la app"),
+        _ when Command.StartsWith("mcp.", StringComparison.Ordinal) => Loc.T("Usar una herramienta de un servidor MCP"),
         _ => Command,
     };
 
@@ -163,6 +164,7 @@ public sealed class ActivityEntry
                     "rules" => Loc.T("Las reglas de «permitir siempre»"),
                     "pause" => Loc.T("La pausa de Muse"),
                     "projects" => Loc.T("La lista de proyectos"),
+                    "mcp" => Loc.T("La lista de servidores MCP"),
                     var other => other,
                 };
                 return closed
@@ -358,6 +360,45 @@ public sealed class PairingState
     public string Running => StepIds.FirstOrDefault(id => Step(id) == "running") ?? "";
 }
 
+/// <summary>Un servidor MCP que el dueño añadió: sus herramientas son comandos de Muse, con su interruptor.</summary>
+public sealed class McpServer
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+
+    /// <summary>"program" (lo arranca la app) o "http" (una dirección).</summary>
+    public string Kind { get; init; } = "program";
+
+    /// <summary>El programa con sus argumentos, o la dirección. Sin claves.</summary>
+    public string Where { get; init; } = "";
+
+    /// <summary>Los nombres de sus claves (variables o cabeceras). Los valores no salen del motor.</summary>
+    public IReadOnlyList<string> Keys { get; init; } = [];
+
+    /// <summary>"off", "starting", "ready" o "problem".</summary>
+    public string State { get; init; } = "off";
+    public string Problem { get; init; } = "";
+    public int Tools { get; init; }
+
+    /// <summary>El interruptor: <c>mcp.&lt;id&gt;</c>.</summary>
+    public string Command => "mcp." + Id;
+
+    /// <summary>Cómo está, en una línea para el dueño.</summary>
+    public string Status => State switch
+    {
+        "off" => Loc.T("Apagado: no se arranca y Muse no ve sus herramientas."),
+        "starting" => Loc.T("Arrancando…"),
+        "ready" => Tools == 1 ? Loc.T("Responde. Da 1 herramienta a Muse.") : Loc.T("Responde. Da {0} herramientas a Muse.", Tools),
+        _ => Loc.T("No responde: {0}", Problem.Length > 0 ? Problem : Loc.T("sin más detalle")),
+    };
+}
+
+/// <summary>Un servidor encontrado al importar o al pegar una configuración, para marcarlo y añadirlo.</summary>
+public sealed record McpFound(int Index, string Name, string Origin, string Where, IReadOnlyList<string> Keys, bool Listed);
+
+/// <summary>Una herramienta que da un servidor, como la ve Muse y como la llama el servidor.</summary>
+public sealed record McpTool(string Name, string Original, bool Code, string Description);
+
 /// <summary>Una carpeta de trabajo del dueño. Muse la ve en su ayuda para saber dónde está cada cosa.</summary>
 public sealed class Project
 {
@@ -510,6 +551,19 @@ public sealed class EngineClient
 
     /// <summary>El motor no pudo añadir una carpeta: "already_listed", "too_many" o "not_a_folder".</summary>
     public event Action<string>? ProjectProblem;
+
+    /// <summary>Los servidores MCP del dueño, como los tiene el motor, con su estado.</summary>
+    public ObservableCollection<McpServer> McpServers { get; } = new();
+    public event Action? McpChanged;
+
+    /// <summary>Lo que se encontró al importar ("mcp_find") o al leer un bloque pegado ("mcp_parse").</summary>
+    public event Action<string, IReadOnlyList<McpFound>>? McpFoundArrived;
+
+    /// <summary>Lo que no se pudo añadir: "not_a_server", "too_many", "keys_not_saved" o "not_saved".</summary>
+    public event Action<IReadOnlyList<string>>? McpAddProblems;
+
+    /// <summary>La respuesta a «Probar»: id, si arrancó, por qué no, y sus herramientas.</summary>
+    public event Action<string, bool, string, IReadOnlyList<McpTool>>? McpTested;
     public ObservableCollection<MuseSession> Sessions { get; } = new();
 
     /// <summary>La respuesta a <see cref="RequestSessionScreen"/>.</summary>
@@ -1065,6 +1119,58 @@ public sealed class EngineClient
                         ProjectProblem?.Invoke(projectProblem);
                     }
                     break;
+                case "mcp":
+                    McpServers.Clear();
+                    if (message.TryGetProperty("servers", out var servers) && servers.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var server in servers.EnumerateArray())
+                        {
+                            McpServers.Add(new McpServer
+                            {
+                                Id = ActivityEntry.Text(server, "id"),
+                                Name = ActivityEntry.Text(server, "name"),
+                                Kind = ActivityEntry.Text(server, "kind"),
+                                Where = ActivityEntry.Text(server, "where"),
+                                Keys = TextList(server, "keys"),
+                                State = ActivityEntry.Text(server, "state"),
+                                Problem = ActivityEntry.Text(server, "problem"),
+                                Tools = server.TryGetProperty("tools", out var count) && count.TryGetInt32(out var n) ? n : 0,
+                            });
+                        }
+                    }
+                    if (TextList(message, "problems") is { Count: > 0 } addProblems)
+                    {
+                        McpAddProblems?.Invoke(addProblems);
+                    }
+                    McpChanged?.Invoke();
+                    break;
+                case "mcp_found":
+                    var found = new List<McpFound>();
+                    if (message.TryGetProperty("servers", out var offeredServers) && offeredServers.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in offeredServers.EnumerateArray())
+                        {
+                            found.Add(new McpFound(
+                                item.TryGetProperty("index", out var index) && index.TryGetInt32(out var i) ? i : -1,
+                                ActivityEntry.Text(item, "name"), ActivityEntry.Text(item, "origin"),
+                                ActivityEntry.Text(item, "where"), TextList(item, "keys"), Flag(item, "listed")));
+                        }
+                    }
+                    McpFoundArrived?.Invoke(ActivityEntry.Text(message, "asked"), found);
+                    break;
+                case "mcp_tools":
+                    var tools = new List<McpTool>();
+                    if (message.TryGetProperty("tools", out var offeredTools) && offeredTools.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var tool in offeredTools.EnumerateArray())
+                        {
+                            tools.Add(new McpTool(ActivityEntry.Text(tool, "name"), ActivityEntry.Text(tool, "original"),
+                                Flag(tool, "code"), ActivityEntry.Text(tool, "description")));
+                        }
+                    }
+                    McpTested?.Invoke(ActivityEntry.Text(message, "id"), Flag(message, "ok"),
+                        ActivityEntry.Text(message, "problem"), tools);
+                    break;
                 case "watches":
                     Watches.Clear();
                     if (message.TryGetProperty("watches", out var watches) && watches.ValueKind == JsonValueKind.Array)
@@ -1153,6 +1259,11 @@ public sealed class EngineClient
         return new PermissionProfile(id, read);
     }
 
+    private static List<string> TextList(JsonElement message, string name) =>
+        message.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString() ?? "").ToList()
+            : [];
+
     private static bool Flag(JsonElement message, string name) =>
         message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 
@@ -1186,6 +1297,30 @@ public sealed class EngineClient
 
     /// <summary>Lo saca de la lista. La carpeta no se toca.</summary>
     public void RemoveProject(Project project) => Send(new { op = "project_remove", id = project.Id });
+
+    /// <summary>Busca los servidores MCP que tienen apuntados otros programas (Claude Desktop, Cursor, VS Code).</summary>
+    public void FindMcp() => Send(new { op = "mcp_find" });
+
+    /// <summary>Lee un bloque de configuración pegado. El motor responde con lo que encontró.</summary>
+    public void ParseMcp(string text) => Send(new { op = "mcp_parse", text });
+
+    /// <summary>Añade lo marcado de lo último encontrado. Entra apagado.</summary>
+    public void AddMcp(IEnumerable<int> picks) => Send(new { op = "mcp_add", picks = picks.ToArray() });
+
+    /// <summary>Añade uno escrito a mano. Las claves van al motor, que las guarda cifradas.</summary>
+    public void AddMcp(string name, string command, string args, string url, Dictionary<string, string> keys) =>
+        Send(new
+        {
+            op = "mcp_add",
+            server = url.Length > 0
+                ? (object)new { name, url, headers = keys }
+                : new { name, command, args, env = keys },
+        });
+
+    public void RemoveMcp(McpServer server) => Send(new { op = "mcp_remove", id = server.Id });
+
+    /// <summary>Arranca el servidor un momento y enseña sus herramientas, aunque esté apagado.</summary>
+    public void TestMcp(McpServer server) => Send(new { op = "mcp_test", id = server.Id });
 
     public void RequestSessionScreen(string name) => Send(new { op = "session_screen", name });
 

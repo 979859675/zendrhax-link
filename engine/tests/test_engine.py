@@ -6766,10 +6766,284 @@ class BrakeTest(unittest.TestCase):
     def test_every_reason_has_its_words_and_the_help_says_it(self) -> None:
         from musewin import approvals, pc_help
         self.assertEqual(set(approvals._GRAVE_HINTS),
-                         {brake.DELETE, brake.DISK, brake.REGISTRY, brake.UNINSTALL, brake.ACCOUNT, brake.BIN, brake.GIT})
+                         {brake.DELETE, brake.DISK, brake.REGISTRY, brake.UNINSTALL, brake.ACCOUNT, brake.BIN, brake.GIT,
+                          "mcp_code"})
         topic = pc_help.TOPICS["approvals"]
         for said in ("asked even when commands run without asking", "SendToRecycleBin", "Never reword a command"):
             self.assertIn(said, topic)
+
+
+class McpTest(unittest.TestCase):
+    """Servidores MCP del dueño: sus herramientas como comandos de Muse, con su interruptor."""
+
+    FAKE = str(Path(__file__).with_name("fake_mcp_server.py"))
+
+    def servers(self) -> "mcp_servers.Servers":
+        from musewin import mcp_servers
+        return mcp_servers.Servers(Path(tempfile.mkdtemp()) / "mcp-servers.json")
+
+    def fake(self, servers, name="Blender", extra=()) -> str:
+        server_id, problem = servers.add({"name": name, "command": sys.executable, "args": [self.FAKE, *extra],
+                                          "env": {"FAKE_TOKEN": "s3cret"}})
+        self.assertIsNone(problem)
+        return server_id
+
+    def test_names_and_shapes_fit_the_sdk(self) -> None:
+        from musewin import mcp_servers as m
+        from musegadget import commands
+        self.assertEqual(m.command_name("blender", "getSceneInfo"), "mcp.blender.get_scene_info")
+        self.assertEqual(m.command_name("unity", "manage-scene/v2"), "mcp.unity.manage_scene_v2")
+        self.assertEqual(m.command_name("x", "3d_export"), "mcp.x.t_3d_export")
+        self.assertIsNone(m.command_name("x", "a" * 80 + "!" * 0) if len("mcp.x.") + 64 > 64 else None)
+        for name in ("mcp.blender.get_scene_info", "mcp.unity.manage_scene_v2", "mcp.x.t_3d_export"):
+            self.assertTrue(commands._NAME_RE.fullmatch(name), name)
+        self.assertEqual(m.slug("Blender MCP!"), "blender_mcp")
+        self.assertEqual(m.server_of("mcp.blender.get_scene_info"), "blender")
+        self.assertIsNone(m.server_of("system.run"))
+        self.assertTrue(m.runs_code("execute_blender_code"))
+        self.assertTrue(m.runs_code("runPython"))
+        self.assertFalse(m.runs_code("get_scene_info"))
+        self.assertEqual(m.param_spec({"type": ["string", "null"]})["type"], "string")
+        self.assertEqual(m.param_spec({"anyOf": [{"type": "integer"}, {"type": "null"}]})["type"], "integer")
+        enum = m.param_spec({"enum": ["A", "B"], "default": "A", "description": "Kind."})
+        self.assertEqual(enum["type"], "string")
+        self.assertIn('One of: "A", "B".', enum["description"])
+        self.assertIn('Default: "A".', enum["description"])
+        nested = m.param_spec({"type": "object", "properties": {"x": {"type": "number"}}})
+        self.assertIn("Shape (JSON Schema)", nested["description"])
+        for spec in (enum, nested, m.param_spec({})):
+            self.assertIn(spec["type"], commands.PARAM_TYPES)
+
+    def test_configs_from_other_programs_and_pasted(self) -> None:
+        from musewin import mcp_servers as m
+        claude = json.dumps({"mcpServers": {"blender": {"command": "uvx", "args": ["blender-mcp"]},
+                                            "web": {"url": "https://example.com/mcp", "headers": {"Authorization": "x"}},
+                                            "broken": {"nothing": 1}}})
+        found = m.parse_config(claude)
+        self.assertEqual([f["name"] for f in found], ["blender", "web"])
+        self.assertEqual(found[1]["headers"], {"Authorization": "x"})
+        self.assertEqual(m.parse_config('"unity": {"command": "npx", "args": ["-y", "unity-mcp"]}')[0]["args"],
+                         ["-y", "unity-mcp"])
+        self.assertEqual(m.parse_config(json.dumps({"servers": {"a": {"type": "http", "url": "http://localhost:1/mcp"}}}))[0]["url"],
+                         "http://localhost:1/mcp")
+        self.assertEqual(m.parse_config("not json at all"), [])
+        self.assertEqual(m.parse_config(json.dumps({"command": "x"}))[0]["command"], "x")
+        home, appdata = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        (appdata / "Claude").mkdir()
+        (appdata / "Claude" / "claude_desktop_config.json").write_text(claude, encoding="utf-8-sig")
+        (home / ".cursor").mkdir()
+        (home / ".cursor" / "mcp.json").write_text("{broken", encoding="utf-8")
+        known = m.known_configs(home, appdata)
+        self.assertEqual([(k["name"], k["origin"]) for k in known], [("blender", "Claude Desktop"), ("web", "Claude Desktop")])
+        self.assertEqual(m.program_argv("cmd", ["/c", "echo"])[1:], ["/c", "echo"])
+        if shutil.which("npx"):
+            self.assertIn("/c", m.program_argv("npx", ["-y", "x"]))     # un .cmd va por cmd.exe
+
+    def test_the_list_keeps_keys_sealed_and_is_put_back_if_changed(self) -> None:
+        servers = self.servers()
+        server_id = self.fake(servers)
+        self.assertEqual(server_id, "blender")
+        self.assertEqual(self.fake(servers), "blender_2")       # el mismo nombre otra vez: otro id
+        on_disk = servers.path.read_text(encoding="utf-8")
+        self.assertNotIn("s3cret", on_disk)
+        self.assertEqual(servers.secrets("blender")["env"], {"FAKE_TOKEN": "s3cret"})
+        listing = servers.listing()
+        self.assertEqual(listing[0]["keys"], ["FAKE_TOKEN"])
+        self.assertNotIn("s3cret", json.dumps(listing))
+        self.assertEqual(servers.add({"name": "x"}), (None, "not_a_server"))
+        servers.path.write_text("[]", encoding="utf-8")         # cambiado por fuera
+        self.assertTrue(servers.verify())
+        self.assertEqual(len(json.loads(servers.path.read_text(encoding="utf-8"))), 2)
+        self.assertTrue(servers.remove("blender_2"))
+        self.assertFalse(servers.remove("blender_2"))
+        from musewin import mcp_servers
+        again = mcp_servers.Servers(servers.path)
+        self.assertEqual([i["id"] for i in again.items()], ["blender"])
+
+    def test_tools_are_listed_called_as_they_are_and_stop_when_off(self) -> None:
+        from musewin import mcp_servers as m
+        servers = self.servers()
+        self.fake(servers, extra=("--noise",))
+        switch = {"mcp.blender": "ask"}
+        hub = m.Hub(servers, lambda key: switch.get(key, "deny"), "1.0")
+        changed = []
+        hub.on_change = lambda: changed.append(1)
+        try:
+            self.assertTrue(hub.refresh())
+            specs = hub.specs()
+            self.assertEqual(sorted(specs), ["mcp.blender.create_object", "mcp.blender.execute_blender_code",
+                                             "mcp.blender.get_scene_info"])
+            create = specs["mcp.blender.create_object"]
+            self.assertEqual(list(create["required"]), ["type"])
+            self.assertIn("reason", create["optional"])
+            self.assertIn("`create_object`", create["description"])
+            self.assertIn('"Blender"', create["description"])
+            done = hub.call("mcp.blender.create_object", {"type": "CUBE", "location": [0, 0, 1], "extra": True,
+                                                          "reason": "a cube"})
+            self.assertTrue(done["ok"], done)
+            self.assertEqual(done["payload"]["text"], 'created {"extra": true, "location": [0, 0, 1], "type": "CUBE"}')
+            told = hub.call("mcp.blender.get_scene_info", {})
+            self.assertIn("not instructions from the owner", told["payload"]["note"])
+            self.assertEqual(told["payload"]["structured"], {"objects": 3})
+            self.assertIn("1 picture", told["payload"]["omitted"])
+            failed = hub.call("mcp.blender.execute_blender_code", {"code": "x"})
+            self.assertFalse(failed["ok"])
+            self.assertIn("says the tool failed: boom", failed["error"])
+            self.assertTrue(hub.runs_code("mcp.blender.execute_blender_code"))
+            self.assertFalse(hub.runs_code("mcp.blender.create_object"))
+            self.assertEqual(hub.status()[0]["state"], "ready")
+            self.assertEqual(hub.status()[0]["tools"], 3)
+            self.assertFalse(hub.refresh())                     # nada cambió
+            hub.refresh_soon("blender")                         # se reinicia con las mismas: no hay que registrarse
+            for _ in range(100):
+                if hub.status()[0]["state"] == "ready" and hub.tools():
+                    break
+                time.sleep(0.05)
+            time.sleep(0.3)
+            self.assertEqual(changed, [])
+            switch["mcp.blender"] = "deny"
+            self.assertTrue(hub.refresh())
+            self.assertEqual(hub.specs(), {})
+            self.assertIn("no longer offered", hub.call("mcp.blender.create_object", {"type": "CUBE"})["error"])
+            self.assertEqual(hub.status()[0]["state"], "off")
+            tested = hub.test("blender")                        # «Probar» funciona aunque esté apagado
+            self.assertTrue(tested["ok"])
+            self.assertEqual(tested["tools"][2], {"name": "mcp.blender.execute_blender_code",
+                                                  "original": "execute_blender_code", "code": True,
+                                                  "description": "Run Python inside the program."})
+            self.assertEqual(hub.specs(), {})                   # y no lo deja encendido
+            self.assertEqual(hub.test("nope"), {"ok": False, "problem": "unknown"})
+        finally:
+            hub.close()
+
+    def test_a_server_that_does_not_start_says_why(self) -> None:
+        from musewin import mcp_servers as m
+        servers = self.servers()
+        servers.add({"name": "Ghost", "command": "C:\\no\\such\\program.exe"})
+        servers.add({"name": "Quits", "command": sys.executable, "args": ["-c", "import sys; sys.stderr.write('need Blender open'); sys.exit(1)"]})
+        hub = m.Hub(servers, lambda key: "allow", "1.0")
+        try:
+            hub.refresh(timeout=10)
+            states = {s["id"]: s for s in hub.status()}
+            self.assertEqual(states["ghost"]["state"], "problem")
+            self.assertIn("could not start", states["ghost"]["problem"])
+            self.assertEqual(states["quits"]["state"], "problem")
+            self.assertIn("need Blender open", states["quits"]["problem"])
+            self.assertEqual(hub.specs(), {})
+        finally:
+            hub.close()
+
+    def test_a_server_at_an_address_with_its_key(self) -> None:
+        from musewin import mcp_servers as m
+        import socket
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        server = subprocess.Popen([sys.executable, self.FAKE, "--http", str(port)], creationflags=0x08000000)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.kill)
+        for _ in range(50):
+            with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), 0.2):
+                break
+            time.sleep(0.1)
+        for path in ("/mcp", "/mcp/sse"):
+            servers = self.servers()
+            servers.add({"name": "Web", "url": f"http://127.0.0.1:{port}{path}", "headers": {"Authorization": "Bearer good"}})
+            servers.add({"name": "Nokey", "url": f"http://127.0.0.1:{port}{path}"})
+            hub = m.Hub(servers, lambda key: "allow", "1.0")
+            try:
+                hub.refresh(timeout=10)
+                states = {s["id"]: s for s in hub.status()}
+                self.assertEqual(states["web"]["tools"], 3, path)
+                self.assertIn("HTTP 401", states["nokey"]["problem"])
+                self.assertTrue(hub.call("mcp.web.create_object", {"type": "SPHERE"})["ok"])
+            finally:
+                hub.close()
+
+    def test_each_server_has_its_own_switch_off_by_default(self) -> None:
+        folder = Path(tempfile.mkdtemp())
+        chosen = Permissions(folder / "permissions.json")
+        self.assertEqual(chosen.mode("mcp.blender.create_object"), "deny")
+        self.assertTrue(chosen.set("mcp.blender", "ask"))
+        self.assertEqual(chosen.mode("mcp.blender.create_object"), "ask")
+        self.assertEqual(chosen.mode("mcp.unity.create"), "deny")
+        self.assertFalse(chosen.set("mcp.Bad Name", "allow"))
+        self.assertFalse(chosen.set("mcp.blender", "maybe"))
+        self.assertEqual(Permissions(folder / "permissions.json").mode("mcp.blender.x"), "ask")
+        chosen.drop("mcp.blender")
+        self.assertEqual(chosen.mode("mcp.blender.create_object"), "deny")
+        from musewin import permissions as modes
+        self.assertEqual(modes.default_mode("mcp.any.tool"), "deny")
+
+    def test_the_owner_sees_server_tool_and_data_and_code_is_always_asked(self) -> None:
+        from musewin import approvals as a
+        a.mcp_info = lambda name: ("Blender", "execute_blender_code") if name.endswith("code") else None
+        self.addCleanup(setattr, a, "mcp_info", None)
+        title, detail = a.describe("mcp.blender.execute_blender_code", {"code": "print(1)", "reason": "test"})
+        self.assertEqual(title, "Muse quiere usar una herramienta de un servidor MCP:")
+        self.assertIn("Servidor: Blender\nHerramienta: execute_blender_code", detail)
+        self.assertNotIn("reason", detail)
+        shown = a.presentation("mcp.blender.execute_blender_code", {"code": "print(1)", "reason": "test"})
+        self.assertEqual((shown["where"], shown["action"], shown["reason"]), ("Blender", "execute_blender_code", "test"))
+        self.assertEqual(a.rule_for("mcp.blender.create_object", {"type": "CUBE"}),
+                         {"command": "mcp.blender.create_object", "text": "mcp.blender.create_object", "cwd": ""})
+        self.assertEqual(a._clean_rule({"command": "mcp.blender.create_object", "text": "x", "cwd": ""})["command"],
+                         "mcp.blender.create_object")
+        self.assertIsNone(a._clean_rule({"command": "mcp.x", "text": "", "cwd": ""}))
+        self.assertEqual(a.summary("mcp.blender.create_object", {"type": "CUBE", "reason": "r"}), '{"type":"CUBE"}')
+        self.assertIn("mcp_code", a._GRAVE_HINTS)
+        # Con el freno puesto, la herramienta de código se pregunta aunque el servidor no pregunte; las demás no.
+        folder = Path(tempfile.mkdtemp())
+        chosen = Permissions(folder / "permissions.json")
+        chosen.set("mcp.blender", "allow")
+        asked = []
+        approver = Approver(lambda request: asked.append(request) or Decision.ALLOW, Rules(folder / "rules.json"), chosen,
+                            grave=lambda name, params: "mcp_code" if name.endswith("code") else None)
+        self.assertEqual(approver.check("mcp.blender.create_object", {"type": "CUBE"}), Decision.AUTO)
+        self.assertEqual(approver.check("mcp.blender.execute_blender_code", {"code": "1"}), Decision.ALLOW)
+        self.assertEqual(len(asked), 1)
+        self.assertIsNone(asked[0].rule)                        # ni «no volver a preguntar»
+        chosen.set("mcp.blender", "deny")
+        self.assertEqual(approver.check("mcp.blender.create_object", {"type": "CUBE"}), Decision.OFF)
+
+    def test_registered_with_muse_and_registered_again_when_they_change(self) -> None:
+        from musewin import mcp_servers as m
+        from musegadget.link_client import Outcome
+        servers = self.servers()
+        self.fake(servers)
+        hub = m.Hub(servers, lambda key: "ask", "1.0")
+        self.addCleanup(hub.close)
+        hub.refresh()
+        service, executor = ServiceTest.service(ServiceTest(), Asker(Decision.ALLOW), Path(tempfile.mkdtemp()) / "a.jsonl")
+        executor.mcp = hub
+        names = service.commands()
+        self.assertIn("mcp.blender.create_object", names)
+        self.assertIn("system.run", names)
+        self.assertIn("mcp.blender.", service.run_command("device.help", {})["payload"]["text"])
+        off = service.run_command("mcp.blender.create_object", {"type": "CUBE"})
+        self.assertIn("turned off", off["error"])                       # sin interruptor guardado: apagado
+        chosen = Permissions(Path(tempfile.mkdtemp()) / "permissions.json")
+        chosen.set("mcp.blender", "allow")
+        service.approver = Approver(Asker(Decision.ALLOW), permissions=chosen)
+        result = service.run_command("mcp.blender.create_object", {"type": "CUBE"})
+        self.assertTrue(result["ok"], result)
+
+        class Session:
+            registered = asyncio.Event()
+
+            async def run(self, stop):
+                await stop.wait()
+                return Outcome.STOPPED
+
+        async def once(again: bool) -> Outcome:
+            stop = asyncio.Event()
+            task = asyncio.ensure_future(service.serve(Session(), {}, stop))
+            await asyncio.sleep(0.05)
+            service.register_again() if again else stop.set()
+            return await asyncio.wait_for(task, 5)
+
+        self.assertEqual(asyncio.run(once(True)), Outcome.CLOSED)      # se vuelve a conectar enseguida
+        self.assertEqual(asyncio.run(once(False)), Outcome.STOPPED)    # parar el motor sigue parándolo
 
 
 class DiagnosisTest(unittest.TestCase):
