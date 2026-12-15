@@ -482,6 +482,17 @@ class ServiceTest(unittest.TestCase):
         entry = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
         self.assertEqual((entry["command"], entry["decision"], entry["ok"]), ("device.help", "auto", True))
 
+    def test_help_lists_the_exact_commands_of_this_pc(self) -> None:
+        service, executor = self.service(Asker(Decision.DENY), Path(tempfile.mkdtemp()) / "a.jsonl")
+        text = service.run_command("device.help", {})["payload"]["text"]
+        names = sorted(executor.specs(guide=windows_guide()))
+        self.assertIn(f"exactly ({len(names)}, read from the app now): " + ", ".join(f"`{n}`" for n in names) + ".", text)
+        self.assertIn("`file.create`", text)
+        self.assertNotIn("device.guide", text)
+        self.assertIn("not one from memory", text)
+        service.describe()                           # al registrarse se recuerda lo registrado
+        self.assertEqual(service.commands(), tuple(names))
+
     def test_muse_can_read_what_this_pc_really_did(self) -> None:
         from musewin import pc_help
         log = Path(tempfile.mkdtemp()) / "activity.jsonl"

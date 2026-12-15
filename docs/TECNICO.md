@@ -243,6 +243,11 @@ una ventana o un archivo se vuelve a leer. Lo que Muse sacó de otro sitio (sus
 apps conectadas, la web, su memoria) no aparece, y el tema se lo recuerda.
 Como `device.help`, no pregunta al dueño y contesta también en pausa.
 
+El resumen de `device.help` lleva además la lista exacta de comandos que el
+PC registró con Muse, sacada del motor al registrarse, más `muse-session` y
+`muse-watch` dentro de `system.run`. Así, si el dueño pregunta con qué puede
+trabajar, Muse no la cuenta de memoria.
+
 El resumen (una frase) abre siempre `device.help`; el detalle está en el tema
 `working`. Es una instrucción al modelo, no una garantía. Una prueba impide
 que se cuele ahí un caso concreto.

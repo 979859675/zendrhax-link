@@ -176,6 +176,23 @@ class WindowsService(Service):
     # Avisa a la app de cuándo Muse usa la pantalla, para que lo marque con un borde.
     screen_use: screen_use.ScreenUse = field(default_factory=lambda: screen_use.ScreenUse(None))
 
+    def describe(self):
+        """Lo que se registra con Muse; sus comandos se recuerdan para ``device.help``."""
+        description = super().describe()
+        self._commands = tuple(sorted(description.commands))
+        return description
+
+    def commands(self) -> tuple[str, ...]:
+        """Los comandos que Muse tiene en este PC: los registrados, o los que se registrarían."""
+        known = getattr(self, "_commands", None)
+        if known is None:
+            try:
+                known = tuple(sorted(self.describe().commands))
+            except Exception:       # noqa: BLE001 - la ayuda contesta igual, sin la lista
+                log.exception("could not list the commands")
+                known = ()
+        return known
+
     def run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Un comando de Muse. Mientras dura, el PC no se suspende por inactividad (``awake``)."""
         keeper = self.awake
@@ -296,6 +313,7 @@ class WindowsService(Service):
             projects=self.projects,
             paused=self.pause is not None and self.pause.active,
             done=self.activity,
+            commands=self.commands(),
         )
 
     def _remind(self, name: str, params: dict, result: dict) -> None:

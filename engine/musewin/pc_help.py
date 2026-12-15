@@ -50,6 +50,7 @@ class State:
     projects: object = None             # los proyectos del dueño (``projects.Projects``), si hay lista
     paused: bool = False                # el dueño tiene la app en pausa: no se ejecuta nada
     done: object = None                 # el registro de actividad (``approvals.ActivityLog``), para el tema ``done``
+    commands: tuple = ()                # los comandos registrados con Muse en este PC, sacados del motor
 
 
 _KINDS = (
@@ -444,7 +445,14 @@ def _overview(state: State) -> str:
         if state.modes.get("pause.terminals") == modes.ALLOW:
             lines[-2] += (" The owner chose to close your muse-session terminals when pausing: they are gone, "
                           "with whatever was running in them.")
-    lines += [WORKING, "", "What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
+    lines += [WORKING, ""]
+    if state.commands:
+        lines += [
+            f"The commands this PC offers you, exactly ({len(state.commands)}, read from the app now): "
+            + ", ".join(f"`{name}`" for name in state.commands) + ". Inside `system.run` this PC also has "
+            "`muse-session` (terminals that stay open) and `muse-watch` (messages from this PC). There is no "
+            "other command here: when the owner asks what you can use, give this list, not one from memory.", ""]
+    lines += ["What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
     for name, label in _KINDS:
         lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")
     if state.modes.get("system.run") == modes.ALLOW:
