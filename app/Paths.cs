@@ -77,6 +77,17 @@ public static class Paths
     private static bool IsEngine(string folder) =>
         File.Exists(Path.Combine(folder, "musewin", "__main__.py")) && File.Exists(EnginePython(folder));
 
+    public static void LogAppNote(string note)
+    {
+        try
+        {
+            File.AppendAllText(AppLog, $"{DateTime.Now:s} {note}{Environment.NewLine}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     public static void LogAppError(Exception error)
     {
         try

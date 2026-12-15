@@ -241,9 +241,10 @@ public sealed partial class MainWindow : Window
     private static void OnNewWindow(CoreWebView2 sender, CoreWebView2NewWindowRequestedEventArgs args)
     {
         var features = args.WindowFeatures;
-        var target = ChatLinks.Outside(args.Uri, args.IsUserInitiated, features.HasSize || features.HasPosition);
+        var (target, why) = ChatLinks.Decide(args.Uri, args.IsUserInitiated, features.HasSize || features.HasPosition);
         if (target is null)
         {
+            Paths.LogAppNote("A window from the chat stays in the app: " + why);
             return;
         }
         try

@@ -225,6 +225,22 @@ Check(ChatLinks.Outside("https://notmuse.ai/x", true, false) is not null && Chat
     "un dominio que solo se parece al de Muse no cuenta como suyo");
 Check(ChatLinks.Outside("https://accounts.example.com/oauth", true, true) is null, "una ventana con medidas (inicio de sesión) se queda en la app");
 Check(ChatLinks.Outside("https://example.com", false, false) is null, "una ventana que el dueño no pidió no abre su navegador");
+foreach (var (wrapped, real) in new[] {
+    ("https://l.facebook.com/l.php?u=https%3A%2F%2Fgithub.com%2Fmicrosoft%2Fwinget-pkgs%2Fpull%2F505973&h=AT0x", "https://github.com/microsoft/winget-pkgs/pull/505973"),
+    ("https://l.instagram.com/?u=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&e=x", "https://example.com/a?b=1"),
+    ("https://lm.facebook.com/l.php?u=https://example.org/", "https://example.org/"),
+    ("https://muse.ai/redirect?url=https%3A%2F%2Fexample.net%2Fdoc", "https://example.net/doc") })
+{
+    Check(ChatLinks.Outside(wrapped, true, false) == real, $"un enlace que Meta redirige se abre en el navegador, en su destino ({new Uri(real).Host})");
+}
+foreach (var signIn in new[] { "https://www.facebook.com/dialog/oauth?redirect_uri=https%3A%2F%2Fexample.com%2Fcb", "https://auth.meta.com/login?next=https%3A%2F%2Fexample.com",
+    "https://l.facebook.com/l.php?u=https%3A%2F%2Fmuse.ai%2Fchat", "https://l.facebook.com/l.php?u=javascript%3Aalert(1)", "https://l.facebook.com/l.php?u=%2Frelativo" })
+{
+    Check(ChatLinks.Outside(signIn, true, false) is null, "un inicio de sesión de Meta, o una redirección a Muse o a algo que no es web, se queda en la app");
+}
+Check(ChatLinks.Outside("https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com", true, true) is null, "con medidas sigue quedándose dentro");
+Check(ChatLinks.Decide("https://example.com", true, true).Why.Contains("sign-in") && !ChatLinks.Decide("https://example.com/secreto", false, false).Why.Contains("example"),
+    "el motivo se puede anotar y no lleva la dirección");
 foreach (var odd in new[] { null, "", "about:blank", "file:///C:/Windows/notepad.exe", "ms-settings:privacy", "javascript:alert(1)", "/relativo", "mailto:a@example.com" })
 {
     Check(ChatLinks.Outside(odd, true, false) is null, $"«{odd}» no sale de la app");
