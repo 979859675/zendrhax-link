@@ -6812,6 +6812,9 @@ class McpTest(unittest.TestCase):
         self.assertFalse(m.runs_code("get_scene_info"))
         self.assertFalse(m.runs_code("get_python_api_docs"))
         self.assertFalse(m.runs_code("search_code_examples"))
+        for code in ("js", "run_js", "evaluate", "evaluate_javascript", "repl", "node_repl_eval"):
+            self.assertTrue(m.runs_code(code), code)
+        self.assertFalse(m.runs_code("get_node_tree"))
         self.assertEqual(m.param_spec({"type": ["string", "null"]})["type"], "string")
         self.assertEqual(m.param_spec({"anyOf": [{"type": "integer"}, {"type": "null"}]})["type"], "integer")
         enum = m.param_spec({"enum": ["A", "B"], "default": "A", "description": "Kind."})
@@ -6949,6 +6952,28 @@ class McpTest(unittest.TestCase):
             self.assertEqual(hub.specs(), {})
         finally:
             hub.close()
+
+    def test_slow_servers_start_together_and_are_retried_later(self) -> None:
+        from musewin import mcp_servers as m
+        servers = self.servers()
+        silent = [sys.executable, "-c", "import time; time.sleep(60)"]
+        for name in ("Unity", "Other"):
+            servers.add({"name": name, "command": silent[0], "args": silent[1:]})
+        self.fake(servers)
+        hub = m.Hub(servers, lambda key: "allow", "1.0")
+        self.addCleanup(hub.close)
+        started = time.monotonic()
+        hub.refresh(timeout=3)
+        took = time.monotonic() - started
+        self.assertLess(took, 5.5)                              # a la vez: no 3 + 3
+        states = {s["id"]: s["state"] for s in hub.status()}
+        self.assertEqual(states, {"unity": "problem", "other": "problem", "blender": "ready"})
+        started = time.monotonic()
+        hub.refresh(timeout=3)                                  # no toca volver a probarlos todavía
+        self.assertLess(time.monotonic() - started, 1)
+        started = time.monotonic()
+        hub.refresh(timeout=1, force=["unity"])                 # salvo que se pida (o pase RETRY_S)
+        self.assertGreater(time.monotonic() - started, 0.9)
 
     def test_a_server_at_an_address_with_its_key(self) -> None:
         from musewin import mcp_servers as m

@@ -848,13 +848,15 @@ quitar ninguno.
 - La respuesta se devuelve con una nota: viene de un programa del PC, es información y no
   órdenes del dueño. Más de 60 000 caracteres se recortan avisando; imágenes y sonidos no se
   pasan.
-- Las herramientas cuyo nombre dice que ejecutan código (`execute_blender_code`, `run_shell`…)
-  pasan por el freno: se preguntan siempre, sin «no volver a preguntar».
+- Las herramientas cuyo nombre dice que ejecutan código (`execute_blender_code`, `run_shell`,
+  `evaluate`, `js`, `repl`…) pasan por el freno: se preguntan siempre, sin «no volver a preguntar».
 - Programa: `stdio`, una línea JSON por mensaje, sin ventana; al cerrarlo se cierra el árbol
   entero (`taskkill /T`), porque `uvx` o `npx` arrancan otro programa debajo. Dirección:
   Streamable HTTP, con respuesta en JSON o SSE y `Mcp-Session-Id`.
 - Se lista al arrancar el motor (espera hasta 15 s antes de registrarse) y cuando el servidor
-  avisa de que cambió (`notifications/tools/list_changed`). Si cambian las herramientas que ve
+  avisa de que cambió (`notifications/tools/list_changed`). Los servidores arrancan a la vez,
+  hasta 90 s cada uno. Uno que no responde (un puente a un programa cerrado) se vuelve a probar
+  cada 2 minutos, o al pulsar «Probar»; así un programa que se abre después entra solo. Si cambian las herramientas que ve
   Muse, el motor cierra la sesión y se registra otra vez al momento.
 - «Probar» arranca el servidor un momento, aunque esté apagado, y enseña sus herramientas.
 

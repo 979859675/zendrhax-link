@@ -1048,6 +1048,7 @@ def run(app: bool = False) -> int:
         kept = {"permissions": permissions, "rules": rules, "pause": brake, "projects": listed, "mcp": mcp_list}
         # Antes de registrarse, se da un rato a los servidores MCP encendidos para que digan sus herramientas.
         hub.refresh_soon()
+        hub.keep_retrying()     # un programa que se abre después (Unity, Blender) entra solo
         await asyncio.to_thread(hub.wait_ready, 15)
         tasks = [asyncio.ensure_future(guard_settings(kept, activity, send)),
                  asyncio.ensure_future(watch_pc(service, watcher, may_notify, activity, send)),
