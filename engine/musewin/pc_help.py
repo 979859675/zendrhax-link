@@ -452,6 +452,9 @@ def _overview(state: State) -> str:
             + ", ".join(f"`{name}`" for name in state.commands) + ". Inside `system.run` this PC also has "
             "`muse-session` (terminals that stay open) and `muse-watch` (messages from this PC). There is no "
             "other command here: when the owner asks what you can use, give this list, not one from memory.", ""]
+        if "device.guide" in state.commands:
+            lines += ["`device.guide` is this PC's guide: what it is, how to use it and its limits. It does not reach "
+                      "you by itself: read it once at the start of each conversation, before you work here.", ""]
     lines += ["What you can do on this PC right now (the owner sets this in the app, under Permissions):", ""]
     for name, label in _KINDS:
         lines.append(f"- {label}: {_MODE.get(state.modes.get(name, modes.default_mode(name)), 'unknown')}")

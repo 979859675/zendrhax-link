@@ -179,15 +179,20 @@ class WindowsService(Service):
     def describe(self):
         """Lo que se registra con Muse; sus comandos se recuerdan para ``device.help``."""
         description = super().describe()
-        self._commands = tuple(sorted(description.commands))
+        self._commands = self._registered(description)
         return description
+
+    @staticmethod
+    def _registered(description) -> tuple[str, ...]:
+        # Lo que de verdad se manda a Muse: los del motor y los que añade el SDK (``device.guide``, si hay guía).
+        return tuple(sorted(description.register_params()["commands_v2"]))
 
     def commands(self) -> tuple[str, ...]:
         """Los comandos que Muse tiene en este PC: los registrados, o los que se registrarían."""
         known = getattr(self, "_commands", None)
         if known is None:
             try:
-                known = tuple(sorted(self.describe().commands))
+                known = self._registered(self.describe())
             except Exception:       # noqa: BLE001 - la ayuda contesta igual, sin la lista
                 log.exception("could not list the commands")
                 known = ()

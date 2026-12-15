@@ -483,15 +483,21 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual((entry["command"], entry["decision"], entry["ok"]), ("device.help", "auto", True))
 
     def test_help_lists_the_exact_commands_of_this_pc(self) -> None:
+        from musewin import pc_help
         service, executor = self.service(Asker(Decision.DENY), Path(tempfile.mkdtemp()) / "a.jsonl")
         text = service.run_command("device.help", {})["payload"]["text"]
-        names = sorted(executor.specs(guide=windows_guide()))
+        names = sorted([*executor.specs(guide=windows_guide()), "device.guide"])   # la guía la registra el SDK
         self.assertIn(f"exactly ({len(names)}, read from the app now): " + ", ".join(f"`{n}`" for n in names) + ".", text)
         self.assertIn("`file.create`", text)
-        self.assertNotIn("device.guide", text)
+        self.assertIn("`device.guide`", text)
+        self.assertIn("read it once at the start of each conversation", text)
+        self.assertNotIn("start of each conversation", pc_help.answer({}, pc_help.State(commands=("system.run",)))["payload"]["text"])
         self.assertIn("not one from memory", text)
         service.describe()                           # al registrarse se recuerda lo registrado
         self.assertEqual(service.commands(), tuple(names))
+        service.guide = None                         # sin guía, el SDK no registra device.guide
+        service._commands = None
+        self.assertNotIn("device.guide", service.commands())
 
     def test_muse_can_read_what_this_pc_really_did(self) -> None:
         from musewin import pc_help
