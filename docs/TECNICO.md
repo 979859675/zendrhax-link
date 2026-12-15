@@ -234,6 +234,15 @@ que eso, mirar el PC en lugar de contestar de memoria: ventanas, archivos,
 versiones y lo que alguien escribió cambian, y la memoria se queda vieja sin
 avisar. Su memoria es para cómo le gustan las cosas al dueño.
 
+Para contar lo que hizo, Muse tiene el tema `done` de `device.help`: las
+últimas 30 líneas del registro de actividad (hora, comando, resumen, quién lo
+permitió y si salió bien o falló), escritas por el PC y no por Muse. No salen
+las preguntas de ayuda ni lo que hizo el dueño desde la app (deshacer un
+cambio, ajustes cambiados por fuera), y no guarda contenidos: lo que decía
+una ventana o un archivo se vuelve a leer. Lo que Muse sacó de otro sitio (sus
+apps conectadas, la web, su memoria) no aparece, y el tema se lo recuerda.
+Como `device.help`, no pregunta al dueño y contesta también en pausa.
+
 El resumen (una frase) abre siempre `device.help`; el detalle está en el tema
 `working`. Es una instrucción al modelo, no una garantía. Una prueba impide
 que se cuele ahí un caso concreto.

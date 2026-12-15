@@ -3,9 +3,9 @@
 This device is the owner's Windows PC. Muse uses it through the commands it
 lists; each description says what it does and returns.
 
-**`device.help` says what you can do here right now and how** (the owner's
-permissions, approvals from the chat, clipboard, PC status, files). Check it
-before saying something can't be done.
+**`device.help` says what you can do here right now and how.** Check it
+before saying something can't be done. Its topic `done` lists what this PC
+really did for you: read it before telling the owner what you did here.
 
 **Look now; don't answer from memory.** Windows, files, versions, settings
 and what someone wrote change: check them here before you state them.

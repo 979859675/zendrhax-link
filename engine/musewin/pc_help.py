@@ -10,6 +10,7 @@ Sin ``topic`` devuelve el resumen; con uno, las instrucciones de ese tema.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 from musegadget.executor import error, ok
@@ -32,7 +33,8 @@ SPEC = {
     "required": {},
     "optional": {
         "topic": {"type": "string", "description": (
-            "One of: approvals, clipboard, status, files, projects, screen, sessions, watch, recipes, checking, admin, limits.")},
+            "One of: done (what this PC really did for you lately), working, approvals, clipboard, status, files, "
+            "projects, screen, reading, sessions, watch, recipes, checking, admin, limits.")},
     },
 }
 
@@ -47,6 +49,7 @@ class State:
     app_update: str = ""                # una versión más nueva ya publicada, si la hay
     projects: object = None             # los proyectos del dueño (``projects.Projects``), si hay lista
     paused: bool = False                # el dueño tiene la app en pausa: no se ejecuta nada
+    done: object = None                 # el registro de actividad (``approvals.ActivityLog``), para el tema ``done``
 
 
 _KINDS = (
@@ -73,9 +76,11 @@ WORKING = (
     "How to work here, whatever the task: look at this PC now instead of answering from memory; go after "
     "what the owner wants, not only what they typed; do "
     "yourself everything this PC lets you do and ask only for what is theirs to give; an error or an "
-    "empty result is a clue, not an answer; check before you report. Topic `working`.")
+    "empty result is a clue, not an answer; check before you report. Topic `working`. Topic `done` shows "
+    "what this PC really did for you: read it before you tell the owner what you did here.")
 
 TOPICS = {
+    "done": "What this PC really did for you lately: call device.help with topic `done`.",
     "working": """\
 How to work on this PC, whatever the task. The owner wants the thing done, not a report of one
 attempt.
@@ -370,7 +375,8 @@ Check your work before you tell the owner it is done. They should not be the one
 the mistake. Whatever you made (a web page, a script, a CV, a spreadsheet, a picture), look at
 the result the way they will see it, on this PC or on your own machine, wherever it is easier.
 Then say what you checked and what you could not: "written and opened, it shows fine" is an
-answer; "done" is not.
+answer; "done" is not. Topic `done` lists what this PC really did for you, as the PC recorded
+it: look there before you tell the owner what you did, or where something came from.
 
 By kind of work:
 
@@ -512,6 +518,67 @@ def _overview(state: State) -> str:
     return "\n".join(lines)
 
 
+DONE_COUNT = 30
+DONE_WIDTH = 180
+
+# Cómo se decidió cada línea, contado para Muse. Lo que hizo el dueño desde la app no sale: no lo hizo Muse.
+_DECIDED = {
+    "auto": "ran without asking", "rule": "ran by a rule the owner saved", "allow": "the owner approved it on the PC",
+    "always": "the owner approved it on the PC", "allow_chat": "the owner approved it in the chat",
+    "deny": "NOT RUN: the owner declined", "deny_chat": "NOT RUN: the owner said no in the chat",
+    "timeout": "NOT RUN: the owner did not answer", "off": "NOT RUN: turned off by the owner",
+    "project_off": "NOT RUN: not allowed in that project", "asked_chat": "NOT RUN: asked the owner in the chat",
+    "busy_chat": "NOT RUN: another request was waiting for the owner", "paused": "NOT RUN: the app was paused",
+    "protected": "NOT RUN: it touches the app's own files",
+}
+_NOT_YOURS = {COMMAND, "app.tamper"}     # app.tamper: ``own_files.TAMPER``, un cambio hecho por fuera
+
+
+def _yours(entry: dict) -> bool:
+    """Lo que hizo Muse (o lo que el PC le contó), no lo que hizo el dueño ni las preguntas de ayuda."""
+    return entry.get("command") not in _NOT_YOURS and entry.get("decision") != "owner"
+
+
+def _short(text: object, width: int = DONE_WIDTH) -> str:
+    line = " ".join(str(text or "").split())
+    return line if len(line) <= width else line[:width - 1] + "…"
+
+
+def done_text(entries: list[dict], now: float | None = None) -> str:
+    """El tema ``done``: lo que el PC anotó que hizo para Muse, la más nueva al final."""
+    clock = time.localtime(now if now is not None else time.time())
+    today = time.strftime("%Y-%m-%d", clock)
+    lines = [
+        f"What this PC did for you lately, newest last (the app's activity record, written by the PC, "
+        f"not by you). It is {time.strftime('%H:%M:%S', clock)} now.",
+        "",
+        "Only what went through this PC is here. What came from anywhere else (your connected apps, the web, "
+        "your memory) is not: if something you are about to tell the owner is not backed by a line here or by a "
+        "result you have, say where it really came from. A line that says NOT RUN did not happen. Contents "
+        "(what a window said, a file's text, a command's output) are not kept: read them again if you need them.",
+        "",
+    ]
+    if not entries:
+        return "\n".join(lines + ["Nothing recorded yet."])
+    for entry in entries:
+        stamp = str(entry.get("time", ""))
+        when = stamp[11:19] if stamp[:10] == today else stamp[:16].replace("T", " ")
+        name = str(entry.get("command", "?"))
+        if name == "pc.notice":
+            lines.append(f"- {when} · this PC told you: {_short(entry.get('summary'))}")
+            continue
+        decided = _DECIDED.get(str(entry.get("decision")), str(entry.get("decision", "")))
+        if decided.startswith("NOT RUN"):
+            outcome = decided
+        elif entry.get("ok"):
+            outcome = f"{decided} · done"
+        else:
+            outcome = f"{decided} · FAILED: {_short(entry.get('error'), 120)}"
+        what = _short(entry.get("summary"))
+        lines.append(f"- {when} · {name}" + (f" · {what}" if what else "") + f" · {outcome}")
+    return "\n".join(lines)
+
+
 def answer(params: dict, state: State) -> dict:
     """El resultado de ``device.help``. Nunca lanza."""
     topic = params.get("topic") if isinstance(params, dict) else None
@@ -520,6 +587,10 @@ def answer(params: dict, state: State) -> dict:
     if not isinstance(topic, str) or topic.strip().lower() not in TOPICS:
         return error("unknown topic; topics: " + ", ".join(TOPICS) + ". Call device.help without a topic for the overview.")
     name = topic.strip().lower()
+    if name == "done":      # lo que el PC anotó, no lo que Muse recuerda
+        recent = getattr(state.done, "recent", None)
+        entries = recent(DONE_COUNT, _yours) if recent is not None else []
+        return ok({"format": "markdown", "topic": name, "topics": list(TOPICS), "text": done_text(entries)})
     if name == "projects" and state.projects is not None:   # con la lista de ahora, sus notas y su git
         return ok({"format": "markdown", "topic": name, "topics": list(TOPICS), "text": state.projects.topic()})
     return ok({"format": "markdown", "topic": name, "topics": list(TOPICS), "text": TOPICS[name]})

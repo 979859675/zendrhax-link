@@ -482,6 +482,56 @@ class ServiceTest(unittest.TestCase):
         entry = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
         self.assertEqual((entry["command"], entry["decision"], entry["ok"]), ("device.help", "auto", True))
 
+    def test_muse_can_read_what_this_pc_really_did(self) -> None:
+        from musewin import pc_help
+        log = Path(tempfile.mkdtemp()) / "activity.jsonl"
+        service, _ = self.service(Asker(Decision.DENY), log)
+        record = service.activity.record
+        record("system.run", {"command": "Get-Date"}, Decision.ALLOW_CHAT, {"ok": True}, 3)
+        record("screen.read", {"window": "Chat", "full_text": True}, Decision.AUTO, {"ok": False, "error": "no window\ncalled Chat"}, 5)
+        record("system.run", {"command": "Remove-Item x"}, Decision.DENY, {"ok": False, "error": "declined"}, 1)
+        record("file.restore", {"path": "C:\\private\\a.txt"}, Decision.OWNER, {"ok": True}, 1)    # lo hizo el dueño
+        record("app.tamper", {"what": "permissions.json"}, Decision.PROTECTED, {"ok": True}, 1)
+        record("pc.notice", {"what": "window - Claude answered"}, Decision.AUTO, {"ok": True}, 0)
+        record("file.edit", {"path": "C:\\x\\" + "y" * 400}, Decision.AUTO, {"ok": True}, 2)
+        service.run_command("device.help", {})
+        result = service.run_command("device.help", {"topic": "done"})
+        self.assertTrue(result["ok"])
+        text = result["payload"]["text"]
+        lines = [line for line in text.splitlines() if line.startswith("- ")]
+        self.assertEqual(len(lines), 5, text)
+        self.assertRegex(lines[0], r"^- \d\d:\d\d:\d\d · system\.run · Get-Date · the owner approved it in the chat · done$")
+        self.assertTrue(lines[1].endswith("screen.read · read window: Chat (whole text) · ran without asking · FAILED: no window called Chat"))
+        self.assertTrue(lines[2].endswith("Remove-Item x · NOT RUN: the owner declined"))
+        self.assertTrue(lines[3].endswith("this PC told you: window - Claude answered"))
+        self.assertIn("…", lines[4])
+        self.assertLess(len(lines[4]), 260)
+        for absent in ("a.txt", "permissions.json", "device.help ·"):
+            self.assertNotIn(absent, text)
+        self.assertIn("NOT RUN did not happen", text)
+        self.assertIn("your connected apps", text)
+        self.assertIn("done", pc_help.SPEC["optional"]["topic"]["description"])
+        self.assertIn("topic `done`", windows_guide())
+        self.assertIn("Topic `done`", pc_help.answer({}, pc_help.State())["payload"]["text"])
+        # En pausa, sin permisos y sin registro también contesta: solo lee lo que el PC anotó.
+        self.assertIn("Nothing recorded yet.", pc_help.answer({"topic": "done"}, pc_help.State())["payload"]["text"])
+
+    def test_done_reads_the_last_lines_across_the_rotated_file(self) -> None:
+        from musewin import pc_help
+        folder = Path(tempfile.mkdtemp())
+        activity = ActivityLog(folder / "activity.jsonl")
+        line = lambda n: json.dumps({"time": "2020-01-02T03:04:05+0000", "command": "file.text", "summary": f"f{n}",
+                                     "decision": "auto", "ok": True}) + "\n"
+        (folder / "activity.jsonl.1").write_text("".join(line(n) for n in range(20)), encoding="utf-8")
+        (folder / "activity.jsonl").write_text("not json\n" + "".join(line(n) for n in range(20, 35)), encoding="utf-8")
+        got = activity.recent(pc_help.DONE_COUNT)
+        self.assertEqual([entry["summary"] for entry in got], [f"f{n}" for n in range(5, 35)])
+        self.assertIn("- 2020-01-02 03:04 · file.text · f34 · ran without asking · done", pc_help.done_text(got))
+        self.assertEqual(ActivityLog(folder / "none.jsonl").recent(5), [])
+        big = ActivityLog(folder / "big.jsonl")
+        (folder / "big.jsonl").write_text("".join(line(n) for n in range(8000)), encoding="utf-8")
+        self.assertEqual(big.recent(3)[-1]["summary"], "f7999")
+
     def test_help_has_recipes_that_were_tried(self) -> None:
         from musewin import pc_help
         answer = pc_help.answer({"topic": "recipes"}, pc_help.State())

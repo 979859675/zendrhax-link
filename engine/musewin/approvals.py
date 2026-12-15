@@ -553,6 +553,7 @@ def ask_with_dialog(request: Request) -> Decision:
 ACTIVITY_BYTES = 4 * 1024 * 1024
 ACTIVITY_ARCHIVES = 3
 ACTIVITY_DAYS = 30
+RECENT_BYTES = 256 * 1024     # lo que se lee del final de cada archivo para ``recent``
 
 
 def _texts(value: object, depth: int = 4) -> list[str]:
@@ -626,6 +627,34 @@ class ActivityLog:
                     except OSError:
                         pass
         return changed
+
+    def recent(self, count: int, keep: Callable[[dict], bool] | None = None) -> list[dict]:
+        """Las últimas ``count`` líneas que ``keep`` acepta, la más nueva al final. Nunca lanza."""
+        found: list[dict] = []
+        with self._lock:
+            for path in (self.path, Path(f"{self.path}.1")):
+                try:
+                    with path.open("rb") as f:
+                        f.seek(0, os.SEEK_END)
+                        size = f.tell()
+                        f.seek(max(0, size - RECENT_BYTES))
+                        lines = f.read().decode("utf-8", "replace").splitlines()
+                except OSError:
+                    continue
+                if size > RECENT_BYTES:
+                    lines = lines[1:]           # la primera puede estar cortada por la mitad
+                older = []
+                for line in lines:
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(entry, dict) and (keep is None or keep(entry)):
+                        older.append(entry)
+                found = older + found
+                if len(found) >= count:
+                    break
+        return found[-count:]
 
     def record(self, name: str, params: dict, decision: Decision,
                result: dict, duration_ms: int) -> None:

@@ -295,6 +295,7 @@ class WindowsService(Service):
             app_update=self.app_update.available if self.app_update is not None else "",
             projects=self.projects,
             paused=self.pause is not None and self.pause.active,
+            done=self.activity,
         )
 
     def _remind(self, name: str, params: dict, result: dict) -> None:
