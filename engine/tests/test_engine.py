@@ -3931,7 +3931,7 @@ class CreateTest(unittest.TestCase):
         paused = pc_help.answer({}, pc_help.State(paused=True))["payload"]["text"]
         self.assertIn("How to work here", paused)
         working = pc_help.answer({"topic": "working"}, pc_help.State())["payload"]["text"]
-        for idea in ("not the wording", "Do it yourself", "a clue, not an answer", "where you looked",
+        for idea in ("not the wording", "do not answer from memory", "Do it yourself", "a clue, not an answer", "where you looked",
                      "Check before you report", "cannot be undone", "keep it in your memory"):
             self.assertIn(idea, working)
         for text in (overview, working, pc_help.TOPICS["screen"]):

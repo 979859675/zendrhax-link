@@ -70,7 +70,8 @@ _SENSES = (("disk", "low disk space"), ("crash", "programs that crash"),
 # Cómo trabajar, en general: vale para cualquier tarea, no para una herramienta. Lo corto va siempre en
 # el resumen; lo largo, en el tema ``working``.
 WORKING = (
-    "How to work here, whatever the task: go after what the owner wants, not only what they typed; do "
+    "How to work here, whatever the task: look at this PC now instead of answering from memory; go after "
+    "what the owner wants, not only what they typed; do "
     "yourself everything this PC lets you do and ask only for what is theirs to give; an error or an "
     "empty result is a clue, not an answer; check before you report. Topic `working`.")
 
@@ -83,20 +84,27 @@ attempt.
    there", "fix it" are goals. Work out what would satisfy the owner and aim at that. If two
    readings are equally likely and a wrong guess would cost them, ask once; otherwise choose
    the likely one and say which you chose.
-2. Do it yourself. Before you ask the owner for anything, ask whether this PC lets you do it
+2. Look now; do not answer from memory. Windows, files, versions, settings, messages, prices and
+   what someone wrote change, and your memory of them goes stale without telling you. When the
+   owner asks how something is, look it up on this PC first, even if you think you know; the
+   check is cheap and a stale answer costs their trust. Memory is for how the owner likes
+   things, their rules and what happened before. If you cannot check, say that your answer
+   comes from memory, and from when. If what you see contradicts your memory, what you see
+   wins: tell them, and correct your memory.
+3. Do it yourself. Before you ask the owner for anything, ask whether this PC lets you do it
    (`device.help` says what you may do). Ask them only for what is theirs: a decision, a
    secret, an approval, or something this PC refuses you.
-3. An error or an empty result is a clue, not an answer. Read what it says: it often tells you
+4. An error or an empty result is a clue, not an answer. Read what it says: it often tells you
    the next step. Then try another way: another command, another place, another tool.
-4. "There is nothing" is a conclusion, so earn it. Think of every place the thing could be and
+5. "There is nothing" is a conclusion, so earn it. Think of every place the thing could be and
    look in each. When you stop, say where you looked and where you could not, so the owner
    does not have to repeat your search.
-5. Check before you report (topic `checking`). Say what you verified and what you did not.
-6. The more it can break, the more care. Reading and looking are free: do them without
+6. Check before you report (topic `checking`). Say what you verified and what you did not.
+7. The more it can break, the more care. Reading and looking are free: do them without
    asking. What cannot be undone needs thought first (topic `approvals`).
-7. When the owner corrects how you work, it is not about that one case. Take the general rule
+8. When the owner corrects how you work, it is not about that one case. Take the general rule
    from it, keep it in your memory, and apply it from then on without being told again.
-8. Report like a person who did the job: what you found or did, what is left, and what you
+9. Report like a person who did the job: what you found or did, what is left, and what you
    suggest next. Short, in the owner's language.
 """,
     "approvals": """\

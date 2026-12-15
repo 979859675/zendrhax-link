@@ -229,7 +229,10 @@ deja y pedir solo lo que es del dueño (una decisión, un secreto, una
 aprobación), tratar un error o un resultado vacío como una pista, no decir
 «no hay nada» sin haber mirado en todos los sitios y decir dónde miró,
 comprobar antes de avisar, más cuidado cuanto más se puede romper, y sacar de
-cada corrección del dueño la regla general y guardarla en su memoria.
+cada corrección del dueño la regla general y guardarla en su memoria. Y antes
+que eso, mirar el PC en lugar de contestar de memoria: ventanas, archivos,
+versiones y lo que alguien escribió cambian, y la memoria se queda vieja sin
+avisar. Su memoria es para cómo le gustan las cosas al dueño.
 
 El resumen (una frase) abre siempre `device.help`; el detalle está en el tema
 `working`. Es una instrucción al modelo, no una garantía. Una prueba impide
