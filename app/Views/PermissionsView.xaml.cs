@@ -598,7 +598,7 @@ public sealed partial class PermissionsView : UserControl
         {
             list.Children.Add(new TextBlock
             {
-                Text = Loc.T("No arrancó: {0}", problem) + "\n\n" +
+                Text = Loc.T("No arrancó: {0}", McpServer.Explain(problem)) + "\n\n" +
                        Loc.T("Si es un puente a un programa, como Blender o Unity, ábrelo primero y activa su complemento."),
                 TextWrapping = TextWrapping.Wrap,
             });

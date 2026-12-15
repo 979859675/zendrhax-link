@@ -38,7 +38,7 @@ internal sealed class McpAddDialog
         var search = new Button { Content = Loc.T("Buscar en este PC") };
         search.Click += (_, _) => Ask("mcp_find", () => _engine.FindMcp());
         _importPanel = new StackPanel { Spacing = 8 };
-        _importPanel.Children.Add(Caption(Loc.T("Busca los servidores que ya tienes apuntados en Claude Desktop, Cursor o VS Code. Solo se leen: esos programas no cambian.")));
+        _importPanel.Children.Add(Caption(Loc.T("Busca los servidores que ya tienes apuntados en Claude Desktop, Codex, Cursor o VS Code. Solo se leen: esos programas no cambian.")));
         _importPanel.Children.Add(search);
 
         _pasted = new TextBox
@@ -158,7 +158,7 @@ internal sealed class McpAddDialog
         _boxes.Clear();
         _found.Children.Clear();
         _foundNote.Text = found.Count == 0
-            ? (asked == "mcp_find" ? Loc.T("No hay servidores apuntados en Claude Desktop, Cursor ni VS Code.")
+            ? (asked == "mcp_find" ? Loc.T("No hay servidores apuntados en Claude Desktop, Codex, Cursor ni VS Code.")
                                    : Loc.T("No he encontrado ningún servidor en ese texto. Comprueba que sea el bloque JSON completo."))
             : Loc.T("Marca los que quieras añadir:");
         foreach (var server in found)

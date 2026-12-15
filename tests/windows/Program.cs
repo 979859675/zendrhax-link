@@ -221,8 +221,10 @@ engine.Handle("""{"event":"mcp","servers":[{"id":"blender","name":"Blender","kin
 Check(engine.McpServers.Count == 3 && mcpChanges == 1 && mcpProblems.SequenceEqual(["too_many"]), "llega la lista de servidores MCP, con lo que no se pudo añadir");
 Check(engine.McpServers[0].Command == "mcp.blender" && engine.McpServers[0].Keys.SequenceEqual(["TOKEN"])
     && engine.McpServers[0].Status == "Responde. Da 3 herramientas a Muse.", "un servidor que responde dice cuántas herramientas da");
-Check(engine.McpServers[1].Status == "No responde: the server does not respond", "uno que no responde dice por qué");
+Check(engine.McpServers[1].Status == "No responde: no hay nada escuchando en esa dirección.", "uno que no responde dice por qué");
 Check(engine.McpServers[2].Status.StartsWith("Apagado"), "uno apagado lo dice");
+Check(McpServer.Explain("the program does not exist: C:\\x\\blender-mcp.exe").StartsWith("no existe el programa C:\\x\\blender-mcp.exe")
+    && McpServer.Explain("algo raro") == "algo raro", "por qué no arranca, contado en claro; lo desconocido, tal cual");
 IReadOnlyList<McpFound>? mcpFound = null;
 var mcpAsked = "";
 engine.McpFoundArrived += (asked, found) => (mcpAsked, mcpFound) = (asked, found);

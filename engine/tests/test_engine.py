@@ -6794,15 +6794,24 @@ class McpTest(unittest.TestCase):
         self.assertEqual(m.command_name("blender", "getSceneInfo"), "mcp.blender.get_scene_info")
         self.assertEqual(m.command_name("unity", "manage-scene/v2"), "mcp.unity.manage_scene_v2")
         self.assertEqual(m.command_name("x", "3d_export"), "mcp.x.t_3d_export")
-        self.assertIsNone(m.command_name("x", "a" * 80 + "!" * 0) if len("mcp.x.") + 64 > 64 else None)
-        for name in ("mcp.blender.get_scene_info", "mcp.unity.manage_scene_v2", "mcp.x.t_3d_export"):
+        long_one = m.command_name("blender_mcp_official", "get_blendfile_summary_path_info_for_cli")
+        other = m.command_name("blender_mcp_official", "get_blendfile_summary_path_info_for_gui")
+        self.assertLessEqual(len(long_one), 64)
+        self.assertNotEqual(long_one, other)
+        self.assertTrue(long_one.startswith("mcp.blender_mcp_official.get_blendfile_summary"))
+        self.assertEqual(long_one, m.command_name("blender_mcp_official", "get_blendfile_summary_path_info_for_cli"))
+        for name in ("mcp.blender.get_scene_info", "mcp.unity.manage_scene_v2", "mcp.x.t_3d_export", long_one):
             self.assertTrue(commands._NAME_RE.fullmatch(name), name)
         self.assertEqual(m.slug("Blender MCP!"), "blender_mcp")
         self.assertEqual(m.server_of("mcp.blender.get_scene_info"), "blender")
         self.assertIsNone(m.server_of("system.run"))
         self.assertTrue(m.runs_code("execute_blender_code"))
         self.assertTrue(m.runs_code("runPython"))
+        self.assertTrue(m.runs_code("Unity_RunCommand"))
+        self.assertTrue(m.runs_code("run_shell"))
         self.assertFalse(m.runs_code("get_scene_info"))
+        self.assertFalse(m.runs_code("get_python_api_docs"))
+        self.assertFalse(m.runs_code("search_code_examples"))
         self.assertEqual(m.param_spec({"type": ["string", "null"]})["type"], "string")
         self.assertEqual(m.param_spec({"anyOf": [{"type": "integer"}, {"type": "null"}]})["type"], "integer")
         enum = m.param_spec({"enum": ["A", "B"], "default": "A", "description": "Kind."})
@@ -6833,8 +6842,16 @@ class McpTest(unittest.TestCase):
         (appdata / "Claude" / "claude_desktop_config.json").write_text(claude, encoding="utf-8-sig")
         (home / ".cursor").mkdir()
         (home / ".cursor" / "mcp.json").write_text("{broken", encoding="utf-8")
+        (home / ".codex").mkdir()
+        (home / ".codex" / "config.toml").write_text(
+            '[mcp_servers.blender_official]\ncommand = "uvx"\nargs = ["--from", "git+https://example.org/x.git#subdirectory=mcp", "blender-mcp"]\n'
+            'cwd = "C:\\\\x"\n[mcp_servers.blender_official.env]\nBLENDER_MCP_PORT = "9876"\n'
+            '[mcp_servers.old]\nenabled = false\ncommand = "x"\n', encoding="utf-8")
         known = m.known_configs(home, appdata)
-        self.assertEqual([(k["name"], k["origin"]) for k in known], [("blender", "Claude Desktop"), ("web", "Claude Desktop")])
+        self.assertEqual([(k["name"], k["origin"]) for k in known],
+                         [("blender", "Claude Desktop"), ("web", "Claude Desktop"), ("blender_official", "Codex")])
+        self.assertEqual(known[2]["args"][-1], "blender-mcp")
+        self.assertEqual(known[2]["env"], {"BLENDER_MCP_PORT": "9876"})
         self.assertEqual(m.program_argv("cmd", ["/c", "echo"])[1:], ["/c", "echo"])
         if shutil.which("npx"):
             self.assertIn("/c", m.program_argv("npx", ["-y", "x"]))     # un .cmd va por cmd.exe
@@ -6926,7 +6943,7 @@ class McpTest(unittest.TestCase):
             hub.refresh(timeout=10)
             states = {s["id"]: s for s in hub.status()}
             self.assertEqual(states["ghost"]["state"], "problem")
-            self.assertIn("could not start", states["ghost"]["problem"])
+            self.assertEqual(states["ghost"]["problem"], "the program does not exist: C:\\no\\such\\program.exe")
             self.assertEqual(states["quits"]["state"], "problem")
             self.assertIn("need Blender open", states["quits"]["problem"])
             self.assertEqual(hub.specs(), {})

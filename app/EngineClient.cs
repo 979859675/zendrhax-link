@@ -389,8 +389,36 @@ public sealed class McpServer
         "off" => Loc.T("Apagado: no se arranca y Muse no ve sus herramientas."),
         "starting" => Loc.T("Arrancando…"),
         "ready" => Tools == 1 ? Loc.T("Responde. Da 1 herramienta a Muse.") : Loc.T("Responde. Da {0} herramientas a Muse.", Tools),
-        _ => Loc.T("No responde: {0}", Problem.Length > 0 ? Problem : Loc.T("sin más detalle")),
+        _ => Loc.T("No responde: {0}", Explain(Problem)),
     };
+
+    /// <summary>Lo que dice el motor de por qué no arranca, contado para el dueño. Lo que no conoce va tal cual.</summary>
+    public static string Explain(string problem)
+    {
+        const string NoProgram = "the program does not exist: ", NoFolder = "the folder does not exist: ";
+        if (problem.Length == 0) return Loc.T("sin más detalle");
+        if (problem.StartsWith(NoProgram, StringComparison.Ordinal))
+        {
+            var program = problem[NoProgram.Length..].Trim();
+            return Loc.T("no existe el programa {0}. Si lo importaste de otro programa, puede que su configuración esté vieja: quítalo y añádelo otra vez.", program);
+        }
+        if (problem.StartsWith(NoFolder, StringComparison.Ordinal))
+        {
+            var folder = problem[NoFolder.Length..].Trim();
+            return Loc.T("no existe la carpeta {0}.", folder);
+        }
+        if (problem.StartsWith("the program could not start", StringComparison.Ordinal))
+            return Loc.T("el programa no se pudo arrancar.");
+        if (problem.StartsWith("the server did not answer within", StringComparison.Ordinal))
+            return Loc.T("no contestó a tiempo. Si es un puente a un programa, como Blender o Unity, ábrelo y activa su complemento.");
+        if (problem.StartsWith("the server closed", StringComparison.Ordinal))
+            return Loc.T("el servidor se cerró al arrancar.") + (problem.Length > 17 ? " " + problem[17..].Trim(' ', ':') : "");
+        if (problem.StartsWith("the server does not respond", StringComparison.Ordinal))
+            return Loc.T("no hay nada escuchando en esa dirección.");
+        if (problem.StartsWith("the server answered HTTP 401", StringComparison.Ordinal) || problem.StartsWith("the server answered HTTP 403", StringComparison.Ordinal))
+            return Loc.T("pide una clave que falta o no vale.");
+        return problem;
+    }
 }
 
 /// <summary>Un servidor encontrado al importar o al pegar una configuración, para marcarlo y añadirlo.</summary>
