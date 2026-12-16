@@ -12,5 +12,6 @@
     <Compile Include="../../app/Diagnosis.cs" Link="Diagnosis.cs" />
     <Compile Include="../../app/Profiles.cs" Link="Profiles.cs" />
     <Compile Include="../../app/ChatLinks.cs" Link="ChatLinks.cs" />
+    <Compile Include="../../app/AppCatalog.cs" Link="AppCatalog.cs" />
   </ItemGroup>
 </Project>

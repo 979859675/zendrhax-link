@@ -90,36 +90,49 @@ public sealed partial class PermissionsView : UserControl
 
     private bool BrakeOn => !_engine.Permissions.TryGetValue("system.brake", out var brake) || brake == "allow";
 
-    private void OnExclude(object sender, RoutedEventArgs args)
+    private IEnumerable<string> Excluded() => _engine.Permissions
+        .Where(pair => pair.Key.StartsWith("block.", StringComparison.Ordinal) && pair.Value == "deny")
+        .Select(pair => pair.Key[6..]);
+
+    private async void OnExclude(object sender, RoutedEventArgs args)
     {
-        var name = ExcludedExe.Text.Trim().ToLowerInvariant();
-        var valid = name.EndsWith(".exe", StringComparison.Ordinal) && name.Length > 4 &&
-            name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) < 0;
-        ExeProblem.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
-        if (!valid || !_engine.CanChangePermissions) return;
-        _engine.SetPermission("block." + name, "deny");
-        ExcludedExe.Text = "";
+        if (!_engine.CanChangePermissions) return;
+        var app = await new ExcludeAppDialog(XamlRoot, Excluded()).Show();
+        // El motor solo acepta un nombre de .exe; lo comprueba otra vez al guardarlo.
+        if (app is not null && _engine.CanChangePermissions) _engine.SetPermission("block." + app.Exe, "deny");
     }
 
     private void ShowExclusions()
     {
         Exclusions.Children.Clear();
-        foreach (var pair in _engine.Permissions.OrderBy(p => p.Key))
+        var excluded = Excluded().OrderBy(AppCatalog.NameOf, StringComparer.CurrentCultureIgnoreCase).ToList();
+        foreach (var exe in excluded)
         {
-            if (!pair.Key.StartsWith("block.", StringComparison.Ordinal) || pair.Value != "deny") continue;
-            var row = new Grid { ColumnSpacing = 12 };
+            var row = new Grid
+            {
+                ColumnSpacing = 12,
+                Padding = new Thickness(16, 12, 16, 12),
+                CornerRadius = new CornerRadius(6),
+                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.Children.Add(new TextBlock { Text = pair.Key[6..], VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap });
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock { Text = AppCatalog.NameOf(exe), TextWrapping = TextWrapping.Wrap });
+            if (AppCatalog.NameOf(exe) != exe)
+                text.Children.Add(new TextBlock { Text = exe, Opacity = .72,
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
+            row.Children.Add(text);
+            var key = "block." + exe;
             var remove = new Button { Content = Loc.T("Quitar exclusión") };
-            remove.Click += (_, _) => _engine.SetPermission(pair.Key, "allow");
+            remove.Click += (_, _) => _engine.SetPermission(key, "allow");
             Grid.SetColumn(remove, 1);
             row.Children.Add(remove);
             Exclusions.Children.Add(row);
         }
-        if (Exclusions.Children.Count == 0)
+        if (excluded.Count == 0)
             Exclusions.Children.Add(new TextBlock { Text = Loc.T("Ninguna aplicación excluida"), Opacity = .72 });
+        ExcludedTab.Text = excluded.Count > 0 ? Loc.T("Apps excluidas ({0})", excluded.Count) : Loc.T("Apps excluidas");
     }
 
     private void ShowAvailability()
@@ -276,6 +289,7 @@ public sealed partial class PermissionsView : UserControl
         ActionsPanel.Visibility = chosen == ActionsTab ? Visibility.Visible : Visibility.Collapsed;
         ChatPanel.Visibility = chosen == ChatTab ? Visibility.Visible : Visibility.Collapsed;
         McpPanel.Visibility = chosen == McpTab ? Visibility.Visible : Visibility.Collapsed;
+        ExcludedPanel.Visibility = chosen == ExcludedTab ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = chosen == SessionsTab ? Visibility.Visible : Visibility.Collapsed;
         RulesPanel.Visibility = chosen == RulesTab ? Visibility.Visible : Visibility.Collapsed;
     }

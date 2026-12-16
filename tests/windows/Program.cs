@@ -303,3 +303,14 @@ foreach (var corner in new[] { new Box(0, 0, 20, 20), new Box(1900, 0, 20, 20), 
 }
 Check(PointMark.Frame(-10, 1) == 0 && PointMark.Frame(2, 1) == 1 && PointMark.Frame(100, 1) == 0, "el recuadro está hueco y no tapa lo señalado");
 Check(PointMark.Distance(50, 50, 0, 0, 100, 100, 10) < 0 && PointMark.Distance(110, 50, 0, 0, 100, 100, 10) == 10, "la distancia al filo se mide bien");
+
+// Las apps que se pueden excluir: las abiertas y las del menú Inicio, con su .exe en minúsculas.
+var installed = MuseWindows.AppCatalog.Installed();
+Check(installed.Count > 0 && installed.All(a => a.Exe.EndsWith(".exe") && a.Exe == a.Exe.ToLowerInvariant()), "las instaladas salen del menú Inicio con su .exe");
+Check(installed.Select(a => a.Exe).Distinct().Count() == installed.Count, "sin repetidas");
+Check(!installed.Any(a => a.Name.Contains("uninstall", StringComparison.OrdinalIgnoreCase)), "sin desinstaladores");
+var open = MuseWindows.AppCatalog.Open();
+Check(open.All(a => a.Exe.EndsWith(".exe") && a.Exe != "zendrhaxlink.exe"), "las abiertas no incluyen la propia app");
+var notepad = MuseWindows.AppCatalog.FromFile(System.IO.Path.Combine(Environment.SystemDirectory, "notepad.exe"));
+Check(notepad.Exe == "notepad.exe" && MuseWindows.AppCatalog.NameOf("notepad.exe") == notepad.Name, "un .exe elegido a mano da su nombre");
+Check(MuseWindows.AppCatalog.NameOf("desconocido.exe") == "desconocido.exe", "uno desconocido se enseña por su .exe");

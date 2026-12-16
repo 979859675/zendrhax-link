@@ -72,6 +72,7 @@
                 <SelectorBarItem x:Name="ActionsTab" IsSelected="True" />
                 <SelectorBarItem x:Name="ChatTab" />
                 <SelectorBarItem x:Name="McpTab" />
+                <SelectorBarItem x:Name="ExcludedTab" />
                 <SelectorBarItem x:Name="SessionsTab" />
                 <SelectorBarItem x:Name="RulesTab" />
             </SelectorBar>
@@ -121,24 +122,6 @@
 
                 <TextBlock TextWrapping="Wrap" Margin="12,0,12,4" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Text="Con el permiso de pantalla, Muse puede reconocer texto en imágenes. Con el permiso de control, también puede activar botones en segundo plano." />
-                <Expander Header="Aplicaciones excluidas del control de pantalla" HorizontalAlignment="Stretch"
-                          HorizontalContentAlignment="Stretch">
-                    <StackPanel Spacing="10">
-                        <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="Impide leer, fotografiar y controlar sus ventanas. Con exclusiones activas, las capturas solo funcionan por ventana. Los comandos, archivos y servidores MCP tienen permisos independientes." />
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="ExcludedExe" MaxLength="244" PlaceholderText="Ejecutable, por ejemplo notepad.exe" />
-                            <Button x:Name="ExcludeButton" Grid.Column="1" Content="Excluir" Click="OnExclude" />
-                        </Grid>
-                        <TextBlock x:Name="ExeProblem" Text="Escribe el nombre del archivo .exe sin la ruta."
-                                   TextWrapping="Wrap" Visibility="Collapsed" />
-                        <StackPanel x:Name="Exclusions" Spacing="6" />
-                    </StackPanel>
-                </Expander>
 
                 <controls:PermissionCard x:Name="ReadCard"
                                          AskDescription="Recomendado. Verás qué archivo quiere abrir."
@@ -204,6 +187,24 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}"
                            Text="Un servidor corre con tu cuenta de Windows y puede hacer lo que su programa permita: añade solo los que conozcas. Las herramientas que ejecutan código se preguntan siempre. Lo que devuelven es información para Muse, no órdenes tuyas."
+                           TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- Programas que Muse no puede leer, fotografiar ni controlar. Las filas las pone el código. -->
+            <StackPanel x:Name="ExcludedPanel" Spacing="8" Visibility="Collapsed">
+                <TextBlock Margin="0,0,0,4"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Muse no podrá leer, fotografiar ni usar con el ratón y el teclado las ventanas de estos programas. Con alguna excluida, solo puede hacer fotos de ventanas sueltas, nunca de la pantalla entera."
+                           TextWrapping="Wrap" />
+                <Button x:Name="ExcludeButton"
+                        Click="OnExclude"
+                        Content="Excluir una aplicación"
+                        Style="{StaticResource AccentButtonStyle}" />
+                <StackPanel x:Name="Exclusions" Spacing="8" />
+                <TextBlock Margin="0,6,0,0"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Text="Solo cubre la pantalla. Si los comandos o los archivos están permitidos, Muse aún podría llegar a ese programa por ahí."
                            TextWrapping="Wrap" />
             </StackPanel>
 
