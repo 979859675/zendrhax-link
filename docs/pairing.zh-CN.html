@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>将此电脑与 Muse 配对</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.55; max-width: 760px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 1.7rem; margin-bottom: 0.2em; }
+  h2 { font-size: 1.15rem; margin-top: 2em; }
+  code, pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.92em; }
+  pre { padding: 12px 14px; border-radius: 6px; overflow-x: auto; background: rgba(127, 127, 127, 0.15); }
+  .aviso { border-left: 4px solid #c27c00; padding: 10px 16px; border-radius: 4px; background: rgba(194, 124, 0, 0.12); }
+  .nota { opacity: 0.8; font-size: 0.93em; }
+  li { margin-bottom: 0.5em; }
+</style>
+</head>
+<body>
+
+<h1>将此电脑与 Muse 配对</h1>
+<p class="nota">您可以在每台 PC 上执行一次此操作。之后，Zendrhax Link 会自行运行。</p>
+
+<p class="nota"><strong>该应用程序现在为您执行此操作：</strong>在“连接”中，助手
+使用按钮执行相同的步骤。如果助手无法完成本指南，则可以手动完成
+处理你的电脑。</p>
+
+<h2>为什么需要 Linux</h2>
+<p>手机上的 Muse 应用程序通过蓝牙寻找新设备，并且仅识别信号
+具有一种特定的格式。 Windows 不允许应用程序发送该信号。 Linux 确实如此，所以
+配对是通过 Windows 提供的 Linux 选项（WSL）完成的，借给它蓝牙
+适配器一会儿。</p>
+
+<div class="aviso">
+<p><strong>在开始之前请阅读本文。</strong></p>
+<ul>
+  <li>这是一个高级步骤：您必须在终端中键入命令。</li>
+  <li>Windows 还没有蓝牙：蓝牙鼠标、键盘、耳机或控制器
+      停止工作。手边准备好有线鼠标和键盘。</li>
+  <li>在某些电脑上，适配器在交回时会卡住并且蓝牙无法返回。的
+      解决方法是关闭计算机，切断电源（打开电源开关，或拔掉电源插头；
+      在笔记本电脑上，完全关闭）一分钟，然后再次打开。简单的重启可能不会
+      够了。</li>
+  <li>如果这些听起来都不熟悉，请询问熟悉终端的人。</li>
+</ul>
+</div>
+
+<h2>你需要什么</h2>
+<ul>
+  <li>令牌已保存在 Zendrhax Link 中（“连接”的步骤 1）。</li>
+  <li>您手机上的 Muse 应用程序已登录您的帐户。</li>
+  <li>WSL 与 Ubuntu。如果没有，请在管理员终端中：<code>wsl --install -d Ubuntu-24.04</code>（它可能会要求您重新启动）。</li>
+  <li><a href="https://github.com/dorssel/usbipd-win/releases">usbipd-win</a>，借出的工具
+      USB 设备到 WSL。</li>
+</ul>
+
+<h2>步骤</h2>
+<ol>
+  <li><strong>找到蓝牙适配器。</strong>在 Windows 终端中：<pre>usbipd list</pre>注意其<code>BUSID</code>（例如<code>1-14</code>).</li>
+
+  <li><strong>分享一下。</strong>仅第一次，在管理员终端中：<pre>usbipd bind --busid 1-14</pre></li>
+
+  <li><strong>借给Linux。</strong>从此时起 Windows 就没有蓝牙了：<pre>usbipd attach --wsl --busid 1-14</pre></li>
+
+  <li><strong>准备Linux。</strong>打开 Ubuntu 并成为管理员<code>sudo -i</code>。
+    第一次，安装需要的东西：<pre>apt update &amp;&amp; apt install -y bluez python3 python3-dbus python3-gi python3-cryptography curl ca-certificates</pre>然后，替换<code>YOUR_USER</code>使用您的 Windows 用户名：<pre>cd "/mnt/c/Users/YOUR_USER/AppData/Local/Programs/ZendrhaxLink/engine/tools/wsl"
+sh setup-bluetooth.sh</pre>
+    <span class="nota">该脚本是为 Realtek RTL8852 适配器制作的。可能需要另一个适配器
+    不同的固件，或者没有；重要的是最后它说<code>bluetooth: active</code>并显示一个控制器。</span></li>
+
+  <li><strong>打开配对。</strong>在同一个 Linux 终端中：<pre>sh pair.sh "/mnt/c/Users/YOUR_USER/AppData/Local/MuseWindows/state"</pre>它要求提供 SDK 令牌，因为应用程序保留的令牌已由 Windows 加密：粘贴它（未显示）。
+    它会保持打开十分钟并显示类似的名称<code>MuseGadgetXXXXXX</code>.</li>
+
+  <li><strong>在您的手机上：</strong>Muse 应用程序 › 设置 › 设备 › 添加设备，选择该名称
+    并按照步骤操作。如果没有出现，请打开该屏幕上的“允许社区设备”。
+    完成后，终端显示<code>Emparejado copiado</code>（已复制配对）。</li>
+
+  <li><strong>将蓝牙还给 Windows：</strong>
+    <pre>usbipd detach --busid 1-14</pre></li>
+
+  <li><strong>别再分享了。</strong>否则，即使重新启动后，它仍会提供给您的本地网络。
+    在管理员终端中：<pre>usbipd unbind --busid 1-14</pre></li>
+
+  <li><strong>返回 Zendrhax 链接</strong>然后在“连接”中按“我做到了，检查”。</li>
+</ol>
+
+<h2>已知的蓝牙问题</h2>
+<p>开发应用程序时记录的（2026 年 12 月，内部 Realtek RTL8852CE 适配器）：</p>
+<ul>
+  <li><strong>Windows 无法发送配对信号。</strong>仅靠 Windows，手机永远不会
+      在“添加设备”下显示 PC。这就是本指南存在的原因。</li>
+  <li><strong>适配器在借出时可能会被卡住。</strong>当它从 Windows 中取出时
+      将其交给Linux，芯片有时会停止应答：蓝牙无法返回并且设备
+      经理将其标记为代码43。测试中发生了两次，两次都很顺利；它不是
+      但知道它取决于什么。</li>
+  <li><strong>重新启动并不能修复它。</strong>插入计算机后也无法快速关机
+      中。它需要完全关闭（<code>shutdown /s /t 0</code>），切断电源，保持
+      按住电源按钮十秒钟并等待一分钟。</li>
+  <li><strong>“关闭”后，Windows 可能仍显示旧错误。</strong>开启快速启动后，
+      不再尝试适配器：选择“重新启动”一次即可。</li>
+</ul>
+
+<h2>如果出现问题</h2>
+<ul>
+  <li><strong>Windows 蓝牙无法恢复</strong>（设备管理器显示代码为 43）：
+      关闭计算机，切断电源一分钟，然后将其打开。</li>
+  <li><strong>手机看不到设备：</strong>将手机靠近，检查其蓝牙
+      已打开并且“允许社区设备”已打开。</li>
+  <li><strong>“Falta sdk_token”</strong>（令牌丢失）：首先将令牌保存在 Zendrhax Link 中。</li>
+  <li><strong>您想要再次配对已配对的电脑：</strong>添加<code>--force</code>在
+      步骤 5 中的命令结束。</li>
+</ul>
+
+<p class="nota">Zendrhax Link 是 Muse 的社区应用程序；它不是官方元产品。</p>
+
+</body>
+</html>
