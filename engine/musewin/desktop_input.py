@@ -21,6 +21,7 @@ Windows con ``ctypes``: no añade dependencias.
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import os
 import threading
 import time
@@ -46,7 +47,8 @@ SECURITY_PROMPTS = ("consent.exe", "credentialuibroker.exe", "logonui.exe")
 
 POINTER_STEPS = ("click", "double_click", "right_click", "move", "drag", "scroll")
 PRESS_STEPS = ("click", "double_click", "right_click", "drag")      # los que hacen algo donde apuntan
-ALL_STEPS = (*POINTER_STEPS, "type", "key", "wait")
+DIRECT = ("invoke", "toggle", "select", "expand", "collapse")
+ALL_STEPS = (*DIRECT, *POINTER_STEPS, "type", "key", "wait")
 
 _KEYS = {
     "enter": 0x0D, "return": 0x0D, "tab": 0x09, "esc": 0x1B, "escape": 0x1B, "space": 0x20,
@@ -96,6 +98,7 @@ class Mark(NamedTuple):
     width: int = 0
     height: int = 0
     only: bool = True       # no hay otro de su tipo con ese nombre en la ventana
+    marks: str = ""
 
 
 @dataclass(frozen=True)
@@ -109,6 +112,9 @@ class View:
     what: str
     taken: float
     elements: dict[int, Mark] | None = None     # solo si fue una lectura: número -> elemento
+    pid: int = 0
+    title: str = ""
+    image_digest: bytes = b""
 
 
 @dataclass(frozen=True)
@@ -146,6 +152,27 @@ class WindowInfo:
     elevated: bool = False          # corre como administrador (o no se deja mirar)
 
 
+# Un motor por PC conectado. Consultar las exclusiones actuales incluso en mitad de un lote.
+def blocked_apps() -> frozenset[str]:
+    return frozenset()
+
+
+BLOCKED = "The owner has blocked this app from screen access. Do not use another tool to access it."
+
+
+def blocked(info: WindowInfo) -> bool:
+    names = blocked_apps()
+    return bool(names) and (not info.process or info.process.lower() in names)
+
+
+def visible_titles() -> list[str]:
+    if not blocked_apps():
+        return screen.window_titles()
+    desktop = Desktop()
+    return [i.title for h in desktop.open_windows() if not blocked(i := desktop.info(h))
+            and not own(i)][:screen.MAX_LISTED_WINDOWS]
+
+
 def own(info: WindowInfo) -> bool:
     """La ventana es de la propia app: ahí decide el dueño, y Muse ni la toca ni la lee."""
     if info.process in OWN_APPS:
@@ -165,7 +192,8 @@ _busy = threading.Lock()
 def remember(shot: screen.Capture) -> None:
     """Muse acaba de recibir esta foto: sus próximas coordenadas se refieren a ella."""
     global _view
-    _view = View(dict(shot.area), shot.scale, shot.width, shot.height, shot.handle, shot.what, time.monotonic())
+    _view = View(dict(shot.area), shot.scale, shot.width, shot.height, shot.handle, shot.what, time.monotonic(),
+                 image_digest=hashlib.sha256(shot.png).digest())
 
 
 def remember_reading(reading) -> None:
@@ -178,11 +206,15 @@ def remember_reading(reading) -> None:
     elements = {
         element.number: Mark(element.left + element.width // 2 - area["x"], element.top + element.height // 2 - area["y"],
                              element.label, element.kind, element.name, element.value, element.identity,
-                             element.width, element.height, named[element.kind, element.name] == 1)
+                             element.width, element.height, named[element.kind, element.name] == 1, element.marks)
         for element in reading.elements
     }
     _view = View(dict(area), 1.0, area["width"], area["height"], reading.handle,
-                 f"the window {reading.title!r}", time.monotonic(), elements)
+                 f"the window {reading.title!r}", time.monotonic(), elements, reading.pid, reading.title)
+
+
+def current_view() -> View | None:
+    return _view
 
 
 def forget() -> None:
@@ -238,7 +270,11 @@ def parse(raw: object) -> list[Step]:
         do = item.get("do") if isinstance(item, dict) else None
         if do not in ALL_STEPS:
             raise InputError(f"step {index}: do must be one of {', '.join(ALL_STEPS)}")
-        if do in POINTER_STEPS:
+        if do in DIRECT:
+            if len(raw) != 1 or set(item) != {"do", "element"}:
+                raise InputError("use exactly one direct step with do and element, without coordinates")
+            steps.append(Step(do, element=_spot(item, index)[2]))
+        elif do in POINTER_STEPS:
             x, y, element = _spot(item, index)
             if do == "drag":
                 to_x, to_y, to_element = _spot(item, index, "to_")
@@ -302,14 +338,17 @@ def plan(params: dict, desktop: "Desktop | None" = None) -> list[dict]:
     except InputError:
         return []
     view = _view
-    lines: list[dict] = [{"do": "focus", "where": window}] if window else []
+    lines: list[dict] = [{"do": "focus", "where": window}] if window and steps[0].do not in DIRECT else []
     try:
         desktop = desktop or Desktop()
     except OSError:
         desktop = None
     for step in steps:
         line: dict = {"do": step.do}
-        if step.do in POINTER_STEPS:
+        if step.do in DIRECT:
+            mark = (view.elements or {}).get(step.element) if view else None
+            line["where"] = f"{mark.label} — {view.title}" if mark else ""
+        elif step.do in POINTER_STEPS:
             named = (view.elements or {}).get(step.element) if view is not None and step.element else None
             line["where"] = named.label if named else window or _where(view, step, desktop)
             if step.do == "scroll":
@@ -346,6 +385,8 @@ def _guard(info: WindowInfo, index: int) -> None:
     if own(info):
         raise InputError(f"{step}that is the Muse app's own window, where the owner decides what you "
                          "may do; you cannot click or type in it")
+    if blocked(info):
+        raise InputError(BLOCKED)
     if info.process in SECURITY_PROMPTS:
         raise InputError(f"{step}that is a Windows security prompt; only the owner can answer it")
     if info.elevated:
@@ -403,18 +444,20 @@ def _still_there(view: View, number: int | None, point: tuple[int, int], eye, in
         else "could not be checked just now"), max(0, index - 1))
 
 
-def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None) -> dict:
+def perform(steps: list[Step], window: str | None = None, desktop: "Desktop | None" = None, *, observe=None) -> dict:
     """Hace los pasos, de uno en uno. ``InputError`` si alguno no se pudo; ``Stopped`` si el dueño lo paró."""
     if not _busy.acquire(timeout=30):
         raise InputError("another screen.input is still running; wait for it")
     try:
         with screen._RealPixels():
-            return _perform(steps, window, desktop or Desktop())
+            return _perform(steps, window, desktop or Desktop(), observe)
     finally:
         _busy.release()
 
 
-def _perform(steps: list[Step], window: str | None, desktop: "Desktop") -> dict:
+def _perform(steps: list[Step], window: str | None, desktop: "Desktop", observe=None) -> dict:
+    if any(step.do in DIRECT for step in steps):
+        raise InputError("direct steps require the window reader")
     view = _view
     pointing = any(step.do in POINTER_STEPS for step in steps)
     if pointing:
@@ -425,15 +468,17 @@ def _perform(steps: list[Step], window: str | None, desktop: "Desktop") -> dict:
             raise Stale("what you last saw is over 5 minutes old and the screen may have changed; "
                         "use screen.read again")
     # Arranca ya, mientras la ventana viene al frente, para no hacer esperar al primer clic.
-    eye = desktop.eye() if any(step.do in PRESS_STEPS and (step.element or step.to_element) for step in steps) else None
+    verify = observe is not None and observe() and isinstance(desktop, Desktop) and any(s.do != "wait" for s in steps)
+    aim = any(step.do in PRESS_STEPS and (step.element or step.to_element) for step in steps)
+    eye = desktop.eye() if aim or verify else None
     try:
-        return _aimed(steps, window, view, pointing, desktop, eye)
+        return _aimed(steps, window, view, pointing, desktop, eye, observe if verify else None)
     finally:
         if eye is not None:
             eye.close()
 
 
-def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: bool, desktop: "Desktop", eye) -> dict:
+def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: bool, desktop: "Desktop", eye, observe=None) -> dict:
     target = 0
     if window:
         target = desktop.find(window)
@@ -453,9 +498,23 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
 
     total = len(steps)
     last = desktop.cursor()
+    checks = []
+
+    def state(info):
+        if (observe and observe() and info.pid and not blocked(info) and not own(info)
+                and not info.elevated and info.process not in SECURITY_PROMPTS):
+            return eye.focus(info.pid)
+        return None
+
     for index, step in enumerate(steps, 1):
         try:
             _owner_check(desktop, last, index, total)
+            before = desktop.foreground()
+            previous = state(before) if step.do != "wait" else None
+            if observe:
+                _owner_check(desktop, last, index, total)
+                if desktop.foreground().handle != before.handle:
+                    raise Stopped("focus changed before the action")
             if step.do in POINTER_STEPS:
                 point = _to_screen(view, origin, step.x, step.y, index, step.element)
                 end = (_to_screen(view, origin, step.to_x, step.to_y, index, step.to_element)
@@ -486,13 +545,28 @@ def _aimed(steps: list[Step], window: str | None, view: View | None, pointing: b
                     for code in reversed(codes):
                         desktop.key(code, False)
                 time.sleep(desktop.pause)
+            after = desktop.foreground()
+            if step.do == "wait":
+                checks.append("waited")
+            elif step.do in POINTER_STEPS and desktop.cursor() != last:
+                checks.append("pointer_moved")
+            elif after.handle != before.handle:
+                checks.append("focus_changed")
+            elif after.title != before.title:
+                checks.append("title_changed")
+            elif previous and (current := state(after)) and current != previous:
+                checks.append("focused_control_changed")
+            else:
+                checks.append("pointer_in_place" if step.do in POINTER_STEPS else "sent_unconfirmed")
+            if index < total and blocked(after) and step.do != "wait":
+                raise Stopped(f"focus entered a blocked app after step {index}")
         except (Stopped, Changed):
             raise
         except InputError as problem:
             done = f"; the {index - 1} step(s) before it were done" if index > 1 else ""
             raise InputError(f"{problem}{done}") from None
     front = desktop.foreground()
-    return {"done": total, "foreground": front.title}
+    return {"done": total, "checks": checks, "foreground": "" if blocked(front) else front.title}
 
 
 def _owner_check(desktop: "Desktop", last: tuple[int, int], index: int, total: int) -> None:
@@ -516,6 +590,10 @@ def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[in
     time.sleep(pause / 3)
     if check is not None:
         check()                 # con el ratón ya encima: hay menús que se abren solo con eso
+    if blocked_apps():
+        _guard(desktop.at(*point), 0)
+        if end:
+            _guard(desktop.at(*end), 0)
     if step.do in ("click", "double_click", "right_click"):
         button = "right" if step.do == "right_click" else "left"
         for _ in range(2 if step.do == "double_click" else 1):
@@ -545,6 +623,8 @@ def _type(desktop: "Desktop", text: str, index: int) -> None:
             if desktop.escape_held():
                 raise Stopped(f"the owner is holding Esc, so typing stopped after {start} characters")
         for char in text[start:start + 40]:
+            if blocked_apps():
+                _guard(desktop.foreground(), index)
             if char == "\n":
                 desktop.key(0x0D, True)
                 desktop.key(0x0D, False)

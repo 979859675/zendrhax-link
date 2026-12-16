@@ -45,6 +45,19 @@ public sealed record AskRequest(string Id, string Command, string Title, string 
 /// </summary>
 public sealed record AskStep(string Do, string Where, string Text, string Keys, int Amount);
 
+internal static class ApprovalAction
+{
+    public static string Label(string action) => action switch
+    {
+        "invoke" => Loc.T("Activar"),
+        "select" => Loc.T("Seleccionar"),
+        "toggle" => Loc.T("Cambiar el estado"),
+        "expand" => Loc.T("Desplegar"),
+        "collapse" => Loc.T("Contraer"),
+        _ => action,
+    };
+}
+
 public sealed class ActivityEntry
 {
     public string Time { get; init; } = "";
@@ -189,12 +202,16 @@ public sealed class ActivityEntry
             }
             if (Command == "screen.read")
             {
-                return Summary.StartsWith("read window: ", StringComparison.Ordinal)
-                    ? Loc.T("La ventana «{0}»", Summary[13..])
-                    : Loc.T("La ventana que tenías delante");
+                var ocr = Summary.EndsWith(" (OCR)", StringComparison.Ordinal);
+                var target = ocr ? Summary[..^6] : Summary;
+                return (target.StartsWith("read window: ", StringComparison.Ordinal)
+                    ? Loc.T("La ventana «{0}»", target[13..])
+                    : Loc.T("La ventana que tenías delante")) + (ocr ? " · OCR" : "");
             }
             if (Command == "screen.input")
             {
+                if (Summary.StartsWith("UIA ", StringComparison.Ordinal))
+                    return ApprovalAction.Label(Summary[4..]) + " · UI Automation";
                 // "3 steps" o "3 steps; window: Bloc de notas"
                 var count = Summary.Split(' ')[0];
                 var at = Summary.IndexOf("; window: ", StringComparison.Ordinal);

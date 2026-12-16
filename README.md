@@ -27,6 +27,8 @@ tools of your PC.
   each file before it changes it. In Activity you see what changed and undo
   it yourself with one click.
 - See the screen, as a picture or as text, and use the mouse and keyboard.
+- Read visible text with local Windows OCR. Muse receives the recognized text.
+- Operate supported controls in the background without moving the pointer.
 - Read a whole page or conversation, without pictures, and wait until the
   other side finishes answering.
 - Point at something on the screen: ask where a button is and it draws a
@@ -39,6 +41,16 @@ tools of your PC.
   before interrupting you.
 
 ## You stay in control
+
+Under **Permissions → What it can do**, you can exclude apps by executable name
+(such as `notepad.exe`). With any exclusions active, only allowed windows
+can be captured. Commands, files and MCP have separate permissions.
+
+For direct actions you can authorize up to ten operations of the same kind
+in the same window for three minutes. Activating a button covers only that
+same button; toggling, selecting, expanding or collapsing covers any control
+in the window. Only the PC's own permission window grants it, never the
+chat. Pausing Muse revokes the grant.
 
 - Each kind of action has three settings: off, ask me every time, or without
   asking.

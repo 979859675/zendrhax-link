@@ -19,6 +19,8 @@ public sealed partial class ApprovalWindow : Window
     private readonly DateTimeOffset _deadline;
     private DateTimeOffset _shown = DateTimeOffset.Now;
     private bool _answered;
+    private readonly bool _task;
+    private readonly bool _sameControl;     // «Activar»: el permiso de 3 minutos vale solo para ese control
     private int _height = 440;
 
     /// <summary>"allow", "always" o "deny".</summary>
@@ -31,7 +33,16 @@ public sealed partial class ApprovalWindow : Window
         Title = Loc.T("Muse pide permiso");
         Loc.Apply(Content);
         Explain(request);
-        RememberBox.Visibility = ShowIf(request.CanRemember);
+        _task = request.Command == "screen.input" && request.Action == "task";
+        _sameControl = _task && request.Steps.Any(step => step.Do == "invoke");
+        RememberBox.Visibility = ShowIf(request.CanRemember || _task);
+        if (_task)
+        {
+            RememberBox.Content = _sameControl
+                ? Loc.T("Permitir activar este mismo control durante 3 minutos")
+                : Loc.T("Permitir esta acción en esta ventana durante 3 minutos");
+            _height += 45;
+        }
         AllowButton.IsEnabled = false;
         _deadline = DateTimeOffset.Now.AddSeconds(request.TimeoutSeconds);
 
@@ -115,6 +126,8 @@ public sealed partial class ApprovalWindow : Window
             "system.admin" => (Loc.T("Muse quiere hacer un cambio como administrador"), "\uE7EF"),
             "screen.capture" => (Loc.T("Muse quiere ver tu pantalla"), "\uE7F4"),
             "screen.read" => (Loc.T("Muse quiere leer lo que hay en una ventana"), "\uE7F4"),
+            "screen.input" when request.Action is "direct" or "task" =>
+                (Loc.T("Muse quiere activar un control sin mover el ratón"), "\uE962"),
             "screen.input" => (Loc.T("Muse quiere usar el ratón y el teclado"), "\uE962"),
             "file.read" or "file.text" => (Loc.T("Muse quiere leer un archivo tuyo"), "\uE8E5"),
             "file.glob" => (Loc.T("Muse quiere ver qué archivos tienes"), "\uE721"),
@@ -182,7 +195,9 @@ public sealed partial class ApprovalWindow : Window
             FileNameText.Text = request.Text.Length > 0
                 ? Loc.T("La ventana «{0}»", request.Text)
                 : Loc.T("La ventana que tengas delante");
-            FileFolderText.Text = Loc.T("Muse recibirá sus botones, casillas y textos, por escrito. No aparece nada en el chat.");
+            FileFolderText.Text = request.Action == "ocr"
+                ? Loc.T("Windows leerá también el texto visible en una imagen de la ventana. Muse recibirá el texto reconocido.")
+                : Loc.T("Muse recibirá sus botones, casillas y textos, por escrito. No aparece nada en el chat.");
         }
         else if (isScreen)
         {
@@ -204,6 +219,12 @@ public sealed partial class ApprovalWindow : Window
         StepsPanel.Visibility = ShowIf(steps.Count > 0);
 
         var hints = request.Hints.Select(Loc.T).ToList();
+        if (isInput && request.Action == "task")
+        {
+            hints.Insert(0, _sameControl
+                ? Loc.T("El permiso temporal cubre hasta 10 veces este mismo control en esta ventana de {0}, nunca otro botón. Para revocarlo, pausa a Muse.", request.Where)
+                : Loc.T("El permiso temporal cubre hasta 10 acciones del mismo tipo en cualquier control de esta ventana de {0}. Muse identifica la tarea. Para revocarlo, pausa a Muse.", request.Where));
+        }
         if (request.Action == "overwrite")
         {
             hints.Add(Loc.T("El archivo ya existe y se reemplaza. Antes se guarda una copia de cómo está ahora (si no pasa de 100 MB)"));
@@ -243,6 +264,7 @@ public sealed partial class ApprovalWindow : Window
     private static string Describe(AskStep step) => step.Do switch
     {
         "focus" => Loc.T("Traer al frente la ventana «{0}»", step.Where),
+        "invoke" or "select" or "toggle" or "expand" or "collapse" => In(ApprovalAction.Label(step.Do), step),
         "click" => In(Loc.T("Hacer clic"), step),
         "double_click" => In(Loc.T("Hacer doble clic"), step),
         "right_click" => In(Loc.T("Hacer clic con el botón derecho"), step),
@@ -262,10 +284,10 @@ public sealed partial class ApprovalWindow : Window
     private static Visibility ShowIf(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
 
     private void OnRememberChanged(object sender, RoutedEventArgs e) =>
-        AllowButton.Content = RememberBox.IsChecked == true ? Loc.T("Permitir siempre") : Loc.T("Permitir una vez");
+        AllowButton.Content = RememberBox.IsChecked == true ? (_task ? Loc.T("Permitir por 3 minutos") : Loc.T("Permitir siempre")) : Loc.T("Permitir una vez");
 
     private void OnAllow(object sender, RoutedEventArgs e) =>
-        AnswerAndClose(RememberBox.Visibility == Visibility.Visible && RememberBox.IsChecked == true ? "always" : "allow");
+        AnswerAndClose(RememberBox.Visibility == Visibility.Visible && RememberBox.IsChecked == true ? (_task ? "task" : "always") : "allow");
 
     private void OnDeny(object sender, RoutedEventArgs e) => AnswerAndClose("deny");
 

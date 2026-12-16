@@ -90,6 +90,9 @@ SHOWS = {"screen.point": "screen.capture"}
 # Cada servidor MCP que añade el dueño (``mcp_servers``) tiene su interruptor, ``mcp.<servidor>``,
 # que vale para todas sus herramientas (``mcp.<servidor>.<herramienta>``). Empieza apagado.
 _MCP_KIND = re.compile(r"mcp\.[a-z][a-z0-9_]{0,19}")
+# Las exclusiones se guardan en el mismo archivo sellado. Los perfiles no las cambian.
+BLOCK_PREFIX = "block."
+_BLOCK_APP = re.compile(r'block\.[^\\/:*?"<>|\x00-\x1f]{1,240}\.exe')
 MCP_MODES = (ASK, ALLOW, DENY)
 
 
@@ -107,6 +110,8 @@ def modes_of(command: object) -> tuple:
         return ()
     if command in MODES:
         return MODES[command]
+    if _BLOCK_APP.fullmatch(command) and command == command.lower():
+        return (DENY, ALLOW)
     return MCP_MODES if _MCP_KIND.fullmatch(command) else ()
 
 
@@ -189,12 +194,15 @@ class Permissions:
             return False
         with self._lock:
             current = {**self._modes, command: mode}
+            if command.startswith(BLOCK_PREFIX) and mode == ALLOW:
+                current.pop(command, None)
             try:
                 self._save(current)
             except OSError:
                 # Una restricción sigue activa durante la sesión aunque falle el disco.
                 order = (DENY, ASK, ALLOW)
-                if order.index(mode) < order.index(self._modes.get(command, DENY)):
+                if ((command.startswith(BLOCK_PREFIX) and mode == DENY)
+                        or order.index(mode) < order.index(self._modes.get(command, DENY))):
                     self._modes[command] = mode
                     self._unsaved = True
                 return False

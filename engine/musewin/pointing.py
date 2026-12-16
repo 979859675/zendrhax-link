@@ -150,6 +150,8 @@ class Pointer:
                 raise InputError("the window you last saw is closed; use screen.read again")
             hidden = bool(view.handle) and desktop.minimized(view.handle)
             point = aim()
+            if view.handle and desktop_input.blocked(desktop.info(view.handle)):
+                raise InputError(desktop_input.BLOCKED)
             expected = desktop.info(view.handle).pid if view.handle else 0
             if hidden or (expected and desktop.at(*point).pid != expected):
                 if not may_raise:
@@ -162,6 +164,8 @@ class Pointer:
         except InputError as problem:
             raise type(problem)(str(problem).removeprefix("step 0: ")) from None
         under = desktop.at(*point)
+        if desktop_input.blocked(under):
+            raise InputError(desktop_input.BLOCKED)
         if desktop_input.own(under):
             raise InputError("that is the Muse app's own window: you cannot point at it. `device.help` says what it has")
         if under.process in desktop_input.SECURITY_PROMPTS:

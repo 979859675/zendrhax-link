@@ -66,6 +66,7 @@ public sealed partial class PermissionsView : UserControl
         {
             card.Show(McpMode(card.Command));
         }
+        ShowExclusions();
         ShowRisk();
         ShowAvailability();
     }
@@ -89,6 +90,38 @@ public sealed partial class PermissionsView : UserControl
 
     private bool BrakeOn => !_engine.Permissions.TryGetValue("system.brake", out var brake) || brake == "allow";
 
+    private void OnExclude(object sender, RoutedEventArgs args)
+    {
+        var name = ExcludedExe.Text.Trim().ToLowerInvariant();
+        var valid = name.EndsWith(".exe", StringComparison.Ordinal) && name.Length > 4 &&
+            name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) < 0;
+        ExeProblem.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
+        if (!valid || !_engine.CanChangePermissions) return;
+        _engine.SetPermission("block." + name, "deny");
+        ExcludedExe.Text = "";
+    }
+
+    private void ShowExclusions()
+    {
+        Exclusions.Children.Clear();
+        foreach (var pair in _engine.Permissions.OrderBy(p => p.Key))
+        {
+            if (!pair.Key.StartsWith("block.", StringComparison.Ordinal) || pair.Value != "deny") continue;
+            var row = new Grid { ColumnSpacing = 12 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(new TextBlock { Text = pair.Key[6..], VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap });
+            var remove = new Button { Content = Loc.T("Quitar exclusión") };
+            remove.Click += (_, _) => _engine.SetPermission(pair.Key, "allow");
+            Grid.SetColumn(remove, 1);
+            row.Children.Add(remove);
+            Exclusions.Children.Add(row);
+        }
+        if (Exclusions.Children.Count == 0)
+            Exclusions.Children.Add(new TextBlock { Text = Loc.T("Ninguna aplicación excluida"), Opacity = .72 });
+    }
+
     private void ShowAvailability()
     {
         // Los permisos los guarda el motor: sin él, los selectores no harían nada.
@@ -97,6 +130,9 @@ public sealed partial class PermissionsView : UserControl
         {
             card.SetEnabled(ready);
         }
+        ExcludeButton.IsEnabled = ready;
+        foreach (var row in Exclusions.Children.OfType<Grid>())
+            foreach (var button in row.Children.OfType<Button>()) button.IsEnabled = ready;
         AddMcpButton.IsEnabled = ready;
         OfflineBar.IsOpen = !ready && !_engine.SavingPermission;
         ProfileBox.IsEnabled = ready && _engine.Profiles.Count > 0;

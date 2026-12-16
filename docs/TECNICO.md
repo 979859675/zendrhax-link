@@ -349,6 +349,56 @@ pantalla puede haber cambiado) y no se hace nada; el propio rechazo trae la
 lectura de ahora, o manda la foto si la ventana no se deja leer, para que
 Muse repita los pasos sin tener que pedir antes la pantalla.
 
+### Control directo, OCR y exclusiones de pantalla
+
+El motor usa los [patrones de UI Automation](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/ui-automation-control-patterns-overview)
+y el [OCR de Windows](https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine).
+La implementación está en `screen_actions.py`, `desktop_input.py`, `executor_win.py`
+y los scripts de `data/`. El SDK existente se conserva sin cambios.
+
+- **Lectura opcional por imagen.** `screen.read` admite `{"window":"Informe","ocr":true}`.
+  Conserva los números de los controles y añade `ocr` con hasta 12 000 caracteres
+  reconocidos, o `ocr_error`. El texto puede ser privado y se devuelve a Muse.
+  La imagen se procesa en memoria, sin enviarse al chat. Se omite el OCR si
+  la lista de controles se recortó o hay campos marcados como contraseña.
+  Un programa puede dibujar texto sensible sin identificarlo. Depende de los
+  idiomas OCR instalados. No se combina con `full_text`.
+- **Acción directa.** Tras leer, `screen.input` admite por ejemplo
+  `{"steps":[{"do":"toggle","element":3}],"task":"Elegir columnas"}`.
+  Un solo paso por petición. Los verbos son `invoke`, `toggle`, `select`,
+  `expand` y `collapse`. Se comprueba ventana, proceso, identidad y estado
+  del control. Se usa la ventana original sin solicitar el foco ni mover el
+  cursor. La aplicación de destino puede cambiar el foco por su cuenta.
+  El campo `focus` indica si el motor observó que la ventana pasó al frente
+  (`target_came_forward`), otro cambio (`changed`) o ninguno (`unchanged`).
+  Si el control no lo admite o no responde, no se intenta un clic automático.
+  Las acciones físicas siguen disponibles.
+- **Resultado.** En una acción directa, `verification` indica si se observó
+  el estado esperado. Invocar un botón por sí solo no demuestra que se guardó
+  el documento. Los pasos físicos devuelven `checks` con señales de foco,
+  título, puntero y cambios del control cuando se pueden medir. Se conserva
+  la lectura final. El motor acepta una petición de pantalla a la vez para
+  no intercambiar números de dos lecturas durante la aprobación.
+- **Repeticiones.** Si la misma petición produce tres lecturas o imágenes
+  idénticas a las anteriores, se detiene un cuarto intento durante 45 segundos.
+  No cubre secuencias diferentes, ventanas que cambian constantemente ni casos
+  sin observación comparable. El historial usa huellas en memoria.
+- **Permiso temporal.** En modo Preguntar, para una acción directa con `task`,
+  la casilla del diálogo local permite hasta diez operaciones, incluida la primera,
+  durante tres minutos sin renovar el plazo. El alcance es la misma ventana, proceso,
+  título, descripción y tipo de operación; con `invoke` (un botón: Enviar, Eliminar...)
+  además el mismo control, y con las demás cualquier control de la ventana. Un paso
+  directo o el OCR se pueden aprobar una vez desde el chat; el permiso temporal no.
+  La descripción la proporciona Muse y no demuestra el propósito. La pausa,
+  una modificación de permisos o la desconexión invalidan el permiso.
+  No se guarda en disco ni se concede desde el chat.
+- **Exclusiones.** Se guardan como `block.<ejecutable>` en el archivo de permisos
+  sellado, al margen de los perfiles. Afectan a las herramientas de pantalla.
+  Con exclusiones se desactivan las capturas de monitor, incluidas las automáticas.
+  Se identifica el proceso dueño de la ventana. No se distingue entre pestañas
+  ni se oculta lo que otra aplicación permitida muestre. Los comandos de sistema,
+  archivos y servidores MCP conservan permisos independientes.
+
 ### Leer y buscar en archivos (`file.text`, `file.glob`, `file.grep`)
 
 `file.read` del SDK entrega bytes en base64, 64 KiB por llamada y desde una

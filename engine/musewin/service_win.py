@@ -219,7 +219,20 @@ class WindowsService(Service):
             if keeper is not None:
                 keeper.end()
 
+    # Los números de los controles pertenecen a una sola lectura, incluso durante el diálogo.
+    _screen_lock: object = field(default_factory=threading.Lock, repr=False)
+
     def _run_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
+        if not name.startswith("screen."):
+            return self._checked_command(name, params, timeout_ms)
+        if not self._screen_lock.acquire(blocking=False):
+            return error("Another screen request is pending. Wait for its result.")
+        try:
+            return self._checked_command(name, params, timeout_ms)
+        finally:
+            self._screen_lock.release()
+
+    def _checked_command(self, name: str, params: dict, timeout_ms: int | None = None) -> dict:
         """Se pregunta primero y se anota siempre. Nunca lanza."""
         started = time.monotonic()
         if name == pc_help.COMMAND:     # solo lee los ajustes de la app: no hay nada que preguntar
@@ -258,7 +271,8 @@ class WindowsService(Service):
         aimed = backups.resolved(params) if name == file_backup.RESTORE and backups is not None else params
         shut = own_files.refusal(name, aimed, text_files.where, outputs.holds if outputs is not None else None)
         waits = (name == "screen.input" and self.chat_approvals is not None and self.approver is not None
-                 and self.approver.modes().get("screen.input") == modes.ALLOW and self.chat_approvals.waiting())
+                 and (self.approver.modes().get("screen.input") == modes.ALLOW or params.get("task"))
+                 and self.chat_approvals.waiting())
         if shut or waits:
             log.info("%s not run: %s", name, "it is the app's own folder" if shut else "a chat answer is awaited")
             result = error(shut or _INPUT_WAITS)
@@ -392,6 +406,9 @@ class WindowsService(Service):
             relayer.cancel()
             self._again = None
             self.executor.send_image = None
+            if self.approver is not None:
+                self.approver.forget()
+            desktop_input.forget()
             self.live = None
             if self.chat_approvals is not None:
                 self.chat_approvals.recent = None
@@ -751,8 +768,11 @@ def run(app: bool = False) -> int:
     brake = pause.Pause(config.state_dir().parent / "paused.json")
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
-    executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny"
-    executor.may_send_screen = lambda: permissions.mode("screen.capture") == "allow"
+    desktop_input.blocked_apps = lambda: frozenset(
+        key[len(modes.BLOCK_PREFIX):] for key, value in permissions.as_dict().items()
+        if key.startswith(modes.BLOCK_PREFIX) and value == modes.DENY)
+    executor.may_read_screen = lambda: permissions.mode("screen.capture") != "deny" and not brake.active
+    executor.may_send_screen = lambda: permissions.mode("screen.capture") == "allow" and not brake.active
     executor.may_control = lambda: permissions.mode("screen.input") == "allow"
     if link is not None:
         executor.pointer = pointing.Pointer(link.send)      # la marca la dibuja la app
@@ -837,6 +857,7 @@ def run(app: bool = False) -> int:
             approver.forget()
             if chat is not None:
                 chat.forget(why)
+            desktop_input.forget()
 
         service = WindowsService(
             identity=identity,

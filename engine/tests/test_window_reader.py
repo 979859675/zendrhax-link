@@ -31,7 +31,14 @@ $f.Location = New-Object Drawing.Point 80, 80; $f.ClientSize = New-Object Drawin
 function Add($kind, $text, $x, $y) {
     $c = New-Object "System.Windows.Forms.$kind"; $c.Text = $text; $c.Left = $x; $c.Top = $y; $c.Width = 120; $f.Controls.Add($c); $c
 }
-[void](Add Button 'Guardar' 10 10)
+$save = Add Button 'Guardar' 10 10
+$result = Add Label 'Pendiente' 10 225
+$save.Add_Click({$result.Text = 'Guardado'})
+$tree = New-Object Windows.Forms.TreeView
+$tree.SetBounds(155,135,230,130)
+$node = $tree.Nodes.Add('Opciones')
+[void]$node.Nodes.Add('Formato')
+$f.Controls.Add($tree)
 (Add Button 'Apagado' 150 10).Enabled = $false
 (Add CheckBox 'Marcada' 10 50).Checked = $true
 [void](Add CheckBox 'Sin marcar' 150 50)
@@ -75,6 +82,90 @@ class WindowReaderTest(unittest.TestCase):
         found = [element for element in self.elements if (element.kind, element.name) == (kind, name)]
         self.assertEqual(len(found), 1, f"{kind} {name!r}: {self.output}")
         return found[0]
+
+    def test_direct_toggle_without_requesting_focus_or_pointer_input(self) -> None:
+        from musewin.executor_win import WindowsExecutor
+        executor = WindowsExecutor()
+        executor.may_read_screen = lambda: True
+        self.addCleanup(desktop_input.forget)
+        reading = screen_text.read(self.handle)
+        box = next(el for el in reading.elements if el.name == "Sin marcar")
+        desktop_input.remember_reading(reading)
+        request = {"steps": [{"do": "toggle", "element": box.number}]}
+        self.assertIsNone(executor.objection("screen.input", request))
+        # El proveedor Win32 puede activar su propia ventana al recibir Toggle.
+        # Exigimos que el motor no la active y que informe del cambio si lo observa.
+        desktop = desktop_input.Desktop()
+        observed = []
+        def foreground():
+            info = desktop_input.Desktop.foreground(desktop)
+            observed.append(info.handle)
+            return info
+        desktop.foreground = foreground
+        desktop.activate = lambda *_: self.fail("direct action requested focus")
+        desktop.move = lambda *_: self.fail("direct action moved the pointer")
+        desktop.button = lambda *_: self.fail("direct action clicked")
+        executor._desktop = lambda: desktop
+        result = executor.run("screen.input", request)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["payload"]["verification"], "verified", result)
+        self.assertGreaterEqual(len(observed), 2)
+        if observed[0] != self.handle:
+            self.assertEqual(result["payload"]["focus"] == "target_came_forward", observed[-1] == self.handle)
+        self.assertIn("c", next(el for el in screen_text.read(self.handle).elements if el.name == box.name).marks)
+
+    def test_invoke_and_select_with_real_controls(self) -> None:
+        from musewin.executor_win import WindowsExecutor
+        executor = WindowsExecutor()
+        executor.may_read_screen = lambda: True
+        self.addCleanup(desktop_input.forget)
+        for action, name in [("invoke", "Guardar"), ("select", "tres")]:
+            reading = screen_text.read(self.handle)
+            control = next(el for el in reading.elements if el.name == name)
+            desktop_input.remember_reading(reading)
+            result = executor.run("screen.input", {"steps": [{"do": action, "element": control.number}]})
+            self.assertTrue(result["ok"], result)
+            if action == "invoke":
+                self.assertIn("Guardado", result["payload"]["screen"])
+            else:
+                self.assertEqual("verified", result["payload"]["verification"], result)
+
+    def test_tree_expands_and_collapses(self) -> None:
+        from musewin.executor_win import WindowsExecutor
+        executor = WindowsExecutor()
+        executor.may_read_screen = lambda: True
+        self.addCleanup(desktop_input.forget)
+        for action in ("expand", "collapse"):
+            reading = screen_text.read(self.handle)
+            control = next(el for el in reading.elements if el.name == "Opciones")
+            desktop_input.remember_reading(reading)
+            result = executor.run("screen.input", {"steps": [{"do": action, "element": control.number}]})
+            self.assertTrue(result["ok"], result)
+            self.assertEqual("verified", result["payload"]["verification"], result)
+            self.assertEqual(action == "expand", "Formato" in result["payload"]["screen"])
+
+    def test_local_ocr_in_memory(self) -> None:
+        # Imagen sintética, sin abrir ni capturar ventanas del usuario.
+        command = screen_text._command()
+        command[-2:] = ["-Command", """
+Add-Type -AssemblyName System.Drawing
+$image = New-Object Drawing.Bitmap 600,140
+$g = [Drawing.Graphics]::FromImage($image)
+$g.Clear([Drawing.Color]::White)
+$font = New-Object Drawing.Font 'Arial',42
+$g.DrawString('HELLO 1234', $font, [Drawing.Brushes]::Black, 20, 20)
+$mem = New-Object IO.MemoryStream
+$image.Save($mem, [Drawing.Imaging.ImageFormat]::Png)
+[Console]::OpenStandardOutput().Write($mem.ToArray(), 0, $mem.Length)
+"""]
+        png = subprocess.check_output(command, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
+        script = screen_text._command()
+        script[-1] = str(screen_text.SCRIPT.with_name("ocr.ps1"))
+        proc = subprocess.run(script, input=png, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+        if proc.returncode == 3:
+            self.skipTest("Windows sin idiomas OCR instalados")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(b"1234", proc.stdout, proc.stdout)
 
     def test_a_classic_program_is_read(self) -> None:
         self.assertEqual(self.one("Button", "Guardar").marks.replace("f", ""), "")

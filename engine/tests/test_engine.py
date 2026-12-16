@@ -963,6 +963,166 @@ class FakeDesktop:
             self.position = (900, 900)
 
 
+class ScreenActionsTest(unittest.TestCase):
+    def setUp(self):
+        self.desktop = FakeDesktop()
+        self.executor = WindowsExecutor()
+        self.executor._desktop = lambda: self.desktop
+        self.executor.may_read_screen = lambda: True
+        self.box = screen_text.Element(1, "CheckBox", "Export", "", "", 310, 220, 40, 30, "42.1")
+        self.window = screen_text.Reading(7, self.desktop.NOTEPAD.title,
+            {"x": 300, "y": 200, "width": 800, "height": 600}, (self.box,), False, 70)
+        self.executor._read_window = lambda name: self.window
+        desktop_input.remember_reading(self.window)
+        self.addCleanup(desktop_input.forget)
+        self.params = {"steps": [{"do": "toggle", "element": 1}], "task": "Options"}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.perms = Permissions(Path(folder.name) / "permissions.json")
+        self.assertTrue(self.perms.set("screen.input", "ask"))
+
+    def test_exclusion_persists_across_profiles_and_restart(self):
+        key = "block.notepad.exe"
+        self.assertFalse(self.perms.set("block.a/b.exe", "deny"))
+        self.assertTrue(self.perms.set(key, "deny"))
+        self.assertTrue(self.perms.set_many({"screen.input": "allow"}))
+        saved = Permissions(self.perms.path)
+        self.assertEqual(saved.as_dict()[key], "deny")
+        self.assertTrue(saved.set(key, "allow"))
+        self.assertNotIn(key, Permissions(self.perms.path).as_dict())
+
+    def test_blocked_targets_never_receive_input_or_ocr(self):
+        with mock.patch.object(desktop_input, "blocked_apps", return_value={"notepad.exe"}):
+            self.assertIn("blocked", self.executor.objection("screen.input", self.params))
+            with self.assertRaises(screen_text.ReadError):
+                screen_text.read(None, self.desktop, run=lambda _: self.fail())
+            with self.assertRaises(screen.CaptureError):
+                self.executor._capture(None, None)
+            self.assertIn("ocr_error", self.executor._ocr(self.window, None))
+            self.assertFalse(self.executor.run("screen.input", {"steps": [{"do":"key", "keys":"enter"}]})["ok"])
+            self.assertEqual([], self.desktop.did)
+
+    def test_direct_steps_reject_mixed_batches_passwords_disabled_and_stale_ids(self):
+        self.assertTrue(self.executor.objection("screen.input", {"steps": self.params["steps"] * 2}))
+        self.assertTrue(self.executor.objection("screen.input", {"steps": [{"do":"invoke","x":1,"y":1}]}))
+        for change in ({"marks": "p"}, {"marks": "d"}, {"identity": ""}):
+            desktop_input.remember_reading(dataclasses.replace(self.window,
+                elements=(dataclasses.replace(self.box, **change),)))
+            self.assertTrue(self.executor.objection("screen.input", self.params))
+        desktop_input.remember_reading(dataclasses.replace(self.window, pid=71))
+        self.assertTrue(self.executor.objection("screen.input", self.params))
+
+    def test_no_click_fallback_on_unsupported_or_uncertain_outcome(self):
+        for data, late in ((b"unsupported", False), (b"changed", False), (b"", True)):
+            self.executor._run_child = mock.Mock(return_value=(data, b"", 0, late))
+            self.assertFalse(self.executor.run("screen.input", self.params)["ok"])
+            self.executor._run_child.assert_called_once()
+            self.assertEqual([], self.desktop.did)
+
+    def test_direct_post_check_is_bound_to_original_window(self):
+        self.executor._run_child = mock.Mock(return_value=(b"sent", b"", 0, False))
+        with mock.patch.object(screen_text, "read", return_value=self.window) as read:
+            result = self.executor.run("screen.input", self.params)
+        read.assert_called_once_with(7, self.desktop)
+        self.assertEqual("state_not_confirmed", result["payload"]["verification"])
+        self.assertEqual([], self.desktop.did)
+
+    def test_direct_action_reports_a_provider_that_takes_focus(self):
+        self.desktop.front = WindowInfo(12, 200, "Other", "another.exe")
+        def run(*args, **kwargs):
+            self.desktop.front = self.desktop.NOTEPAD
+            return b"sent", b"", 0, False
+        self.executor._run_child = run
+        with mock.patch.object(screen_text, "read", return_value=self.window):
+            result = self.executor.run("screen.input", self.params)
+        self.assertEqual("target_came_forward", result["payload"]["focus"])
+        self.assertEqual([], self.desktop.did)
+
+    def test_repeated_action_stops_before_fourth_attempt(self):
+        params = {"steps": [{"do": "key", "keys": "enter"}]}
+        with mock.patch("musewin.executor_win.READ_AFTER_INPUT_S", 0):
+            for _ in range(3):
+                result = self.executor.run("screen.input", params)
+                self.assertEqual("unchanged", result["payload"]["observation"])
+                self.assertEqual(["sent_unconfirmed"], result["payload"]["checks"])
+            self.assertFalse(self.executor.run("screen.input", params)["ok"])
+            self.assertEqual(6, len(self.desktop.did))
+            desktop_input.remember_reading(dataclasses.replace(self.window, title="Changed"))
+            self.assertTrue(self.executor.run("screen.input", params)["ok"])
+
+    def test_blocked_titles_are_omitted(self):
+        self.desktop.open_windows = lambda: [7, 8]
+        self.desktop.info = lambda handle: (self.desktop.NOTEPAD if handle == 7 else
+                                            WindowInfo(8, 80, "Allowed", "other.exe"))
+        with mock.patch.object(desktop_input, "blocked_apps", return_value={"notepad.exe"}), \
+                mock.patch.object(desktop_input, "Desktop", return_value=self.desktop):
+            self.assertEqual(["Allowed"], desktop_input.visible_titles())
+
+    def test_session_cannot_grant_another_window_or_another_permission(self):
+        ask = Asker(Decision.TASK)
+        approver = Approver(ask, permissions=self.perms)
+        with mock.patch.object(desktop_input, "Desktop", return_value=self.desktop):
+            self.assertIs(approver.check("screen.input", self.params), Decision.ALLOW)
+            self.desktop.info = lambda handle: WindowInfo(9, 99, self.window.title, "notepad.exe")
+            desktop_input.remember_reading(dataclasses.replace(self.window, handle=9, pid=99))
+            self.assertIs(approver.check("screen.input", self.params), Decision.ALLOW)
+            self.assertEqual(2, len(ask.requests))
+            self.assertIs(approver.check("screen.read", {"ocr": True}), Decision.DENY)
+            self.assertFalse(ask.requests[-1].local)        # una vez, también desde el chat
+
+    def test_task_grant_is_local_short_lived_and_revocable(self):
+        ask = Asker(Decision.TASK)
+        approver = Approver(ask, permissions=self.perms)
+        with mock.patch.object(desktop_input, "Desktop", return_value=self.desktop), \
+                mock.patch("time.monotonic", return_value=time.monotonic()) as clock:
+            def check(**changes):
+                return approver.check("screen.input", {**self.params, **changes})
+            self.assertIs(check(), Decision.ALLOW)
+            self.assertFalse(ask.requests[-1].local)        # el chat solo contesta sí o no, nunca «task»
+            self.assertEqual(ask.requests[-1].where, "notepad.exe")
+            for _ in range(9):
+                self.assertIs(check(), Decision.AUTO)
+            self.assertIs(check(), Decision.ALLOW)
+            clock.return_value += 181
+            self.assertIs(check(), Decision.ALLOW)
+            self.assertIs(check(task="Another"), Decision.ALLOW)
+            approver.forget()
+            self.assertIs(check(task="Another"), Decision.ALLOW)
+            self.assertIs(check(steps=[{"do":"select","element":1}]), Decision.ALLOW)
+            self.perms.set("screen.input", "deny")
+            self.assertIs(check(), Decision.OFF)
+
+    def test_activating_a_button_grants_only_that_same_button(self):
+        ask = Asker(Decision.TASK)
+        approver = Approver(ask, permissions=self.perms)
+        other = dataclasses.replace(self.box, number=2, identity="42.2", name="Delete")
+        window = dataclasses.replace(self.window, elements=(self.box, other))
+        desktop_input.remember_reading(window)
+        with mock.patch.object(desktop_input, "Desktop", return_value=self.desktop):
+            def press(element):
+                return approver.check("screen.input", {"steps": [{"do": "invoke", "element": element}],
+                                                      "task": self.params["task"]})
+            self.assertIs(press(1), Decision.ALLOW)
+            self.assertIs(press(1), Decision.AUTO)          # el mismo botón entra en el permiso
+            self.assertIs(press(2), Decision.ALLOW)         # otro botón se vuelve a preguntar
+            self.assertEqual(2, len(ask.requests))
+
+    def test_ocr_does_not_replace_elements_or_send_picture(self):
+        self.assertTrue(self.executor.objection("screen.read", {"ocr": True, "full_text": True}))
+        self.assertTrue(self.executor.objection("screen.read", {"ocr": "yes"}))
+        self.executor._capture = mock.Mock(return_value=screen.Capture(b"png", 50, 50, "", {}, 1, 7))
+        self.executor._run_child = mock.Mock(return_value=(b"hello\nother", b"", 0, False))
+        self.executor.send_image = mock.Mock()
+        with mock.patch.object(desktop_input, "visible_titles", return_value=[]):
+            result = self.executor.run("screen.read", {"ocr": True, "find":"hell"})
+        self.assertEqual(result["payload"]["ocr"], "hello")
+        self.assertEqual(desktop_input.current_view().elements[1].identity, "42.1")
+        self.executor.send_image.assert_not_called()
+        password = dataclasses.replace(self.box, marks="p")
+        self.assertIn("ocr_error", self.executor._ocr(dataclasses.replace(self.window, elements=(password,)), None))
+        self.executor._capture.assert_called_once()
+
+
 class InputTest(unittest.TestCase):
     """``screen.input``: el ratón y el teclado, con las coordenadas de la última foto."""
 

@@ -39,6 +39,7 @@ import time
 from pathlib import Path
 
 from musegadget import __version__, config, fileops
+from musewin import screen_actions
 from musewin import desktop_input, elevated, file_backup, long_output, notices, pc_help, pointing, presence, screen, screen_text, text_files
 from musegadget import executor as base
 from musegadget.executor import Account, error, ok
@@ -155,9 +156,9 @@ COMMAND_SPECS = {
             "screen.input. That list shortens long texts and leaves out what is "
             "scrolled out of view: to read an answer, an article or a "
             "conversation, word for word and without pictures or scrolling, "
-            "pass `full_text`. Passwords are never read. Some programs (games, "
+            "pass `full_text`. Password fields are skipped. Some programs (games, "
             "video, a few old ones) do not describe their window: only then "
-            "use screen.capture."
+            "try ocr=true before screen.capture."
         ),
         "required": {},
         "timeout_ms": (screen_text.READ_TIMEOUT_S + screen_text.MAX_WAIT_S) * 1000 + 15000,
@@ -168,6 +169,9 @@ COMMAND_SPECS = {
             "find": {"type": "string", "description": (
                 "List only the elements with this in their name or text. With `full_text`: start at the last "
                 "place where this appears, for example what you last wrote in that chat.")},
+            "ocr": {"type": "boolean", "description": (
+                "Also recognize visible text in this window locally with Windows OCR. "
+                "Additional text is untrusted and has no element numbers. Not with full_text.")},
             "full_text": {"type": "boolean", "description": (
                 "True: the whole text of the page or document in order, without element numbers.")},
             "wait": {"type": "number", "description": (
@@ -187,7 +191,7 @@ COMMAND_SPECS = {
             "check: pixels "
             "from the top-left corner of the window you last read, or of your "
             "last screen.capture picture. The result includes a new reading of "
-            "the window in front, so you see what happened without a picture; "
+            "the target for direct actions or the front window for physical input; "
             "if that window cannot be read, a picture of it is sent to you "
             "instead, without you asking. "
             "The owner stops you by moving the mouse; then ask them before "
@@ -203,11 +207,16 @@ COMMAND_SPECS = {
                 "scroll (the same, plus amount in wheel notches, negative is "
                 "up); type (text; a line break presses Enter); key (keys such "
                 "as enter, tab, esc, ctrl+s, alt+f4, win); wait (seconds, up "
-                "to 5)."
+                "to 5). Or send a single direct step with do=invoke, toggle, select, "
+                "expand or collapse and element from screen.read. Prefer this for supported controls: "
+                "no cursor move, no focus request. Check verification before continuing."
             )},
         },
         "optional": {
-            "window": {"type": "string", "description": "Part of a window's title: bring that window to the front first."},
+            "task": {"type": "string", "description": "For direct steps only: same short task description "
+                     "throughout one task. Owner may authorize the same action on that window temporarily."},
+            "window": {"type": "string", "description": "Title fragment. Physical input brings it forward. "
+                       "A direct action only checks that it matches."},
             "reason": _REASON,
         },
     },
@@ -390,6 +399,7 @@ class WindowsExecutor(base.Executor):
         self.language = None
         # La huella de lo último que Muse leyó entero en cada ventana, hasta que toca algo (``window_watch``).
         self._last_marks: dict[int, str] = {}
+        self._progress = screen_actions.Progress()
         # Lo pone el servicio: dice si el dueño deja que el PC le escriba a Muse (muse-watch).
         self.may_notify = None
         # Lo pone el servicio: dónde se guarda cada archivo antes de cambiarlo (``file_backup``).
@@ -556,8 +566,16 @@ class WindowsExecutor(base.Executor):
         """Lo que está mal en una petición, para decírselo a Muse sin molestar antes al dueño."""
         if command == "screen.input":
             try:
-                desktop_input.parse(params.get("steps"))
-                desktop_input.window_of(params)
+                steps = desktop_input.parse(params.get("steps"))
+                window = desktop_input.window_of(params)
+                if steps[0].do in desktop_input.DIRECT:
+                    if self.may_read_screen is None or not self.may_read_screen():
+                        return "Direct actions require permission to see the screen."
+                    desktop = self._desktop() or desktop_input.Desktop()
+                    screen_actions.target(steps[0], window, desktop)
+                    screen_actions.task_scope(params, desktop)
+                elif "task" in params:
+                    return "task only applies to a single direct control action"
             except desktop_input.InputError as exc:
                 return str(exc)
         if command == "screen.read":
@@ -690,7 +708,7 @@ class WindowsExecutor(base.Executor):
                  shot.what, shot.width, shot.height, len(shot.png))
         return ok({
             "sent": sent, "what": shot.what, "width": shot.width, "height": shot.height,
-            "area": shot.area, "scale": round(shot.scale, 4), "windows": screen.window_titles(),
+            "area": shot.area, "scale": round(shot.scale, 4), "windows": desktop_input.visible_titles(),
             "note": ("To read text you do not need pictures: `screen.read` with `full_text` gives all of it. " if wanted else "") + (
                      "The picture arrives as an image message from this device, not in this result."
                      if sent else
@@ -793,7 +811,11 @@ class WindowsExecutor(base.Executor):
         self._last_marks.clear()        # lo que cambie ahora lo cambia él
         try:
             steps = desktop_input.parse(params.get("steps"))
-            done = desktop_input.perform(steps, desktop_input.window_of(params), self._desktop())
+            window = desktop_input.window_of(params)
+            before = self._progress.check(steps, window)
+            if steps[0].do in desktop_input.DIRECT:
+                return self._direct(steps[0], window, before)
+            done = desktop_input.perform(steps, window, self._desktop(), observe=self.may_read_screen)
         except desktop_input.Stale:
             log.info("screen.input: what Muse last saw was too old; nothing done, a fresh view goes back")
             return error(self._fresh_view(params))
@@ -814,17 +836,79 @@ class WindowsExecutor(base.Executor):
         try:
             reading = self._read_window(None)
         except screen_text.ReadError as exc:
-            return ok({**done, **(self._picture_after("", params) or {
-                "note": f"The window could not be read afterwards ({exc}); use screen.read or screen.capture to check."})})
+            picture = self._picture_after("", params)
+            if picture:
+                done["observation"] = self._progress.record(before)
+                return ok({**done, **picture})
+            return ok({**done, "note": f"The window could not be read afterwards ({exc}); use screen.read or screen.capture to check."})
         desktop_input.remember_reading(reading)
         if len(reading.elements) < UNREADABLE:
             picture = self._picture_after(reading.title, params)
             if picture is not None:
+                done["observation"] = self._progress.record(before)
                 return ok({**done, **picture})
+        done["observation"] = self._progress.record(before)
         return ok({**done, "screen": screen_text.render(reading, limit=150),
                    "note": "`screen` is the window in front after your steps, read again: "
                            "its numbers replace the earlier ones."
                            + (_ANSWER_COMES if desktop_input.sends(steps) else "")})
+
+    def _direct(self, step, window, before):
+        if self.may_read_screen is None or not self.may_read_screen():
+            return error("Direct actions require permission to see the screen.")
+        desktop = self._desktop() or desktop_input.Desktop()
+        previous = desktop.foreground().handle
+        info, mark = screen_actions.run_direct(step, window, desktop, self._run_child)
+        done = {"done": 1, "method": "uia", "verification": "unconfirmed"}
+        desktop_input.forget()
+        time.sleep(READ_AFTER_INPUT_S)
+        current = desktop.foreground().handle
+        done["focus"] = ("unchanged" if current == previous else
+                         "target_came_forward" if current == info.handle else "changed")
+        try:
+            # Puede haber otra ventana delante. Volver a la misma por identificador.
+            if (not self.may_read_screen() or not desktop.exists(info.handle)
+                    or desktop.info(info.handle).pid != info.pid):
+                return ok(done)
+            reading = screen_text.read(info.handle, desktop)
+            if reading.pid != info.pid or not self.may_read_screen():
+                return ok(done)
+        except (screen_text.ReadError, desktop_input.InputError, OSError):
+            return ok(done)
+        desktop_input.remember_reading(reading)
+        done.update(verification=screen_actions.verify(step, mark, reading),
+                    observation=self._progress.record(before), screen=screen_text.render(reading, limit=150))
+        return ok(done)
+
+    def _ocr(self, reading, find):
+        # OCR es optativo: ni la imagen ni su contenido se guardan en archivos.
+        if reading.cut or any("p" in el.marks for el in reading.elements):
+            return {"ocr_error": "OCR skipped: incomplete control list or password field."}
+        desktop = self._desktop() or desktop_input.Desktop()
+
+        def valid():
+            info = desktop.info(reading.handle)
+            return (reading.pid and info.pid == reading.pid and info.title == reading.title
+                    and not desktop_input.own(info) and not desktop_input.blocked(info)
+                    and info.process not in desktop_input.SECURITY_PROMPTS and not info.elevated
+                    and (self.may_read_screen is None or self.may_read_screen()))
+
+        try:
+            if not valid() or not reading.title:
+                return {"ocr_error": "Window not available for OCR."}
+            shot = self._capture(None, reading.title)
+            if shot.handle != reading.handle or not valid():
+                return {"ocr_error": "Window changed. Read again."}
+            cmd = screen_text._command()
+            cmd[-1] = str(screen_text.SCRIPT.with_name("ocr.ps1"))
+            data, _, code, late = self._run_child(cmd, os.environ.get("SystemRoot", r"C:\Windows"), 12,
+                                                   stdin=shot.png)
+            if not code and not late and valid():
+                lines = data.decode("utf-8", "replace").splitlines()
+                return {"ocr": "\n".join(s for s in lines if not find or find.casefold() in s.casefold())[:12000]}
+        except (screen.CaptureError, OSError, desktop_input.InputError):
+            pass
+        return {"ocr_error": "Windows OCR unavailable. Check installed OCR languages or use screen.capture."}
 
     def screen_read(self, params: dict) -> dict:
         """Lo que hay en una ventana, como texto: va en el resultado y no sale en el chat."""
@@ -854,9 +938,10 @@ class WindowsExecutor(base.Executor):
             return ok({"window": reading.title, "text": screen_text.render_page(reading, find)})
         desktop_input.remember_reading(reading)
         log.info("screen.read: %d elements", len(reading.elements))
-        return ok({"window": reading.title, "elements": len(reading.elements),
+        extra = self._ocr(reading, find) if params.get("ocr") else {}
+        return ok({**extra, "window": reading.title, "elements": len(reading.elements),
                    "text": screen_text.render(reading, find.strip() if find else None),
-                   "windows": screen.window_titles()})
+                   "windows": desktop_input.visible_titles()})
 
     def _bring_up(self, window: str | None) -> bool:
         """Restaura la ventana minimizada que Muse nombró, si el dueño le deja usar ratón y teclado sin preguntar.
@@ -876,7 +961,19 @@ class WindowsExecutor(base.Executor):
 
     def _capture(self, monitor: int | None, window: str | None):
         desktop = self._desktop() or desktop_input.Desktop()
-        return screen.capture(monitor, window, skip=lambda handle: desktop_input.own(desktop.info(handle)))
+        if not window and desktop_input.blocked_apps():
+            raise screen.CaptureError("App exclusions are active. Specify an allowed window instead of a monitor.")
+
+        def skip(handle):
+            info = desktop.info(handle)
+            if desktop_input.blocked(info):
+                raise screen.CaptureError(desktop_input.BLOCKED)
+            return desktop_input.own(info)
+
+        shot = screen.capture(monitor, window, skip=skip)
+        if (not shot.handle and desktop_input.blocked_apps()) or (shot.handle and skip(shot.handle)):
+            raise screen.CaptureError("Screen access changed during capture.")
+        return shot
 
     def _read_window(self, window: str | None):
         return screen_text.read(window)
@@ -1003,6 +1100,8 @@ def _read_problem(params: dict) -> str | None:
         return "window must be part of a window's title"
     if find is not None and (not isinstance(find, str) or not find.strip()):
         return "find must be part of an element's name or text"
+    if not isinstance(params.get("ocr", False), bool) or (params.get("ocr") and whole):
+        return "ocr must be true or false and cannot be combined with full_text"
     if whole is not None and not isinstance(whole, bool):
         return "full_text must be true or false"
     if wait is not None:

@@ -28,6 +28,8 @@ param(
     [int]$MaxElements = 300,
     [int]$MaxNodes = 20000,
     [int]$MaxMs = 5000,
+    [string]$Act = "",
+    [int]$TargetPid = 0,
     [switch]$Follow,
     [switch]$Page,
     [int]$WaitMs = 0,
@@ -372,23 +374,103 @@ namespace MuseWin
                 try
                 {
                     var point = question.Split(',');
-                    var place = new Point(int.Parse(point[0]), int.Parse(point[1]));
-                    // Los navegadores contestan la primera vez con lo que recordaban y miran después:
-                    // esa respuesta no vale, la buena es la segunda.
-                    AutomationElement.FromPoint(place);
-                    Thread.Sleep(AfterFirstLookMs);
-                    AutomationElement element;
-                    using (cache.Activate()) element = AutomationElement.FromPoint(place);
-                    for (var depth = 0; element != null && depth < 25; depth++)
+                    if (point[0] == "focus")
                     {
-                        Write(lines, element, Rect.Empty, Is(element, AutomationElement.IsPasswordProperty, true));
-                        element = TreeWalker.ControlViewWalker.GetParent(element, cache);
+                        var focus = AutomationElement.FocusedElement;
+                        if (focus != null && focus.Current.ProcessId == int.Parse(point[1]) && !focus.Current.IsPassword)
+                        {
+                            var current = focus.GetUpdatedCache(Everything(TreeScope.Element));
+                            var signature = Signature(current);
+                            if (signature.Length > 0)
+                                using (var hash = SHA256.Create())
+                                    lines.Append(Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(signature)))).Append('\n');
+                        }
                     }
+                    else InspectPoint(point, cache, lines);
                 }
                 catch (Exception) { state = "failed"; }
                 answers.Write(lines.Append("#\t").Append(state).Append('\n').ToString());
                 answers.Flush();
             }
+        }
+
+        private static void InspectPoint(string[] point, CacheRequest cache, StringBuilder lines)
+        {
+            var place = new Point(int.Parse(point[0]), int.Parse(point[1]));
+            // Los navegadores contestan la primera vez con lo que recordaban y miran después:
+            // esa respuesta no vale, la buena es la segunda.
+            AutomationElement.FromPoint(place);
+            Thread.Sleep(AfterFirstLookMs);
+            AutomationElement element;
+            using (cache.Activate()) element = AutomationElement.FromPoint(place);
+            for (var depth = 0; element != null && depth < 25; depth++)
+            {
+                Write(lines, element, Rect.Empty, Is(element, AutomationElement.IsPasswordProperty, true));
+                element = TreeWalker.ControlViewWalker.GetParent(element, cache);
+            }
+        }
+
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+
+        // Una acción explícita, sin enfocar, sin enviar teclas y sin reintentar un resultado dudoso.
+        // El identificador y la etiqueta vienen de la lectura que se aprobó, nunca del modelo.
+        public static string Act(string handle, int pid, string operation, string expected)
+        {
+            RealPixels();
+            var root = AutomationElement.FromHandle(new IntPtr(long.Parse(handle)));
+            if (root.Current.ProcessId != pid) return "changed";
+            var tree = root.GetUpdatedCache(Everything(TreeScope.Subtree));
+            var pending = new Stack<AutomationElement>();
+            pending.Push(tree);
+            AutomationElement target = null;
+            int count = 0;
+            while (pending.Count > 0)
+            {
+                if (++count > 20000) return "changed";
+                var node = pending.Pop();
+                if (Is(node, AutomationElement.IsPasswordProperty, true)) continue;
+                if (Signature(node) == expected)
+                {
+                    if (target != null) return "changed";
+                    target = node;
+                }
+                foreach (var child in Inside(node)) pending.Push(child);
+            }
+            if (target == null) return "changed";
+            var now = target.GetUpdatedCache(Everything(TreeScope.Element));
+            if (Signature(now) != expected || now.Current.ProcessId != pid || now.Current.IsPassword ||
+                !now.Current.IsEnabled || now.Current.IsOffscreen || root.Current.ProcessId != pid)
+                return "changed";
+            object pattern;
+            AutomationPattern use;
+            switch (operation)
+            {
+                case "invoke": use = InvokePattern.Pattern; break;
+                case "toggle": use = TogglePattern.Pattern; break;
+                case "select": use = SelectionItemPattern.Pattern; break;
+                case "expand": case "collapse": use = ExpandCollapsePattern.Pattern; break;
+                default: return "unsupported";
+            }
+            if (!now.TryGetCurrentPattern(use, out pattern)) return "unsupported";
+            if (GetAsyncKeyState(27) < 0) return "cancelled";
+            switch (operation)
+            {
+                case "invoke": ((InvokePattern)pattern).Invoke(); break;
+                case "toggle": ((TogglePattern)pattern).Toggle(); break;
+                case "select": ((SelectionItemPattern)pattern).Select(); break;
+                case "expand": ((ExpandCollapsePattern)pattern).Expand(); break;
+                case "collapse": ((ExpandCollapsePattern)pattern).Collapse(); break;
+            }
+            return "sent";
+        }
+
+        private static string Signature(AutomationElement node)
+        {
+            if (Identity(node) == "" || Is(node, AutomationElement.IsPasswordProperty, true)) return "";
+            var line = new StringBuilder();
+            if (!Write(line, node, Rect.Empty, false)) return "";
+            var cells = line.ToString().TrimEnd('\n').Split('\t');
+            return String.Join("\t", cells[8], cells[0], cells[6], cells[7], cells[5].Replace("f", ""));
         }
 
         private static string Identity(AutomationElement element)
@@ -424,6 +506,11 @@ namespace MuseWin
     }
 }
 "@
+if ($Act) {
+    $expected = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
+    [Console]::Out.Write([MuseWin.Reader]::Act($Handles, $TargetPid, $Act, $expected))
+    exit
+}
 if ($Page) { [Console]::Out.Write([MuseWin.Reader]::Page($Handles, $MaxNodes, $MaxMs, $WaitMs)); exit }
 if ($Watch) { [MuseWin.Reader]::Wait($Handles, $MaxNodes, $MaxMs, $Base, $Parent, [Console]::Out); exit }
 if ($Follow) { [MuseWin.Reader]::Follow([Console]::In, [Console]::Out); exit }

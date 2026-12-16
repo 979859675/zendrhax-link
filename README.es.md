@@ -27,6 +27,8 @@ herramientas de tu PC.
   de cada archivo antes de cambiarlo. En Actividad ves qué cambió y lo
   deshaces tú con un clic.
 - Ver la pantalla, como foto o como texto, y usar el ratón y el teclado.
+- Reconocer texto visible con el OCR local de Windows. Muse recibe el texto.
+- Activar controles compatibles en segundo plano sin mover el puntero.
 - Leer entera una página o una conversación, sin fotos, y esperar a que
   terminen de contestarle.
 - Señalarte algo en la pantalla: si le preguntas dónde está un botón, lo
@@ -39,6 +41,16 @@ herramientas de tu PC.
   de interrumpirte.
 
 ## Tú mandas
+
+En **Permisos → Qué puede hacer** puedes excluir aplicaciones por nombre de ejecutable
+(por ejemplo, `notepad.exe`). Con alguna exclusión activa solo se pueden capturar
+ventanas permitidas. Los permisos de comandos, archivos y MCP son independientes.
+
+Para acciones directas, puedes autorizar hasta diez operaciones del mismo tipo
+en la misma ventana durante tres minutos. Activar un botón cubre solo ese
+mismo botón; marcar, elegir, desplegar o contraer cubre cualquier control de
+la ventana. Solo lo concede la ventana de permiso del PC, nunca el chat.
+Pausar a Muse revoca el permiso.
 
 - Cada tipo de acción tiene tres posiciones: desactivado, preguntar cada vez
   o sin preguntar.

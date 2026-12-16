@@ -65,7 +65,7 @@ from musewin.approvals import ASK_TIMEOUT_S, Decision, Request
 
 log = logging.getLogger(__name__)
 
-_ANSWERS = {"allow": Decision.ALLOW, "always": Decision.ALLOW_ALWAYS, "deny": Decision.DENY}
+_ANSWERS = {"allow": Decision.ALLOW, "always": Decision.ALLOW_ALWAYS, "task": Decision.TASK, "deny": Decision.DENY}
 
 
 class AppLink:

@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from musewin import screen_actions
 from musewin import brake, desktop_input, own_files, permissions as modes, project_access, redact, text_files
 from musewin.permissions import Permissions
 
@@ -44,6 +45,7 @@ MAX_SHOWN_LINES = 24
 
 class Decision(enum.Enum):
     ALLOW = "allow"
+    TASK = "task"             # solo desde el diálogo del PC, se valida antes de permitir
     ALLOW_ALWAYS = "always"     # permitido, y a partir de ahora sin preguntar
     RULE = "rule"               # permitido por una regla guardada antes
     AUTO = "auto"               # permitido sin preguntar, por la configuración
@@ -204,13 +206,16 @@ def presentation(name: str, params: dict) -> dict:
     if name == "screen.read":
         reason = params.get("reason")
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
-        return {"text": _read_target(params), "reason": reason, "action": "read",
-                "hints": (_READ_HINT, _READ_ALL_HINT) if params.get("full_text") is True else (_READ_HINT,)}
+        return {"text": _read_target(params), "reason": reason, "action": "ocr" if params.get("ocr") else "read",
+                "hints": (_SCREEN_HINT,) if params.get("ocr") else (
+                    (_READ_HINT, _READ_ALL_HINT) if params.get("full_text") is True else (_READ_HINT,))}
     if name == "screen.input":
         reason = params.get("reason")
         reason = " ".join(reason.split())[:MAX_REASON_CHARS] if isinstance(reason, str) else ""
+        steps = tuple(desktop_input.plan(params))
+        direct = any(step["do"] in desktop_input.DIRECT for step in steps)
         return {"text": json.dumps(params.get("steps"), ensure_ascii=False, indent=1), "reason": reason,
-                "steps": tuple(desktop_input.plan(params)), "hints": _INPUT_HINTS}
+                "steps": steps, "hints": () if direct else _INPUT_HINTS}
     if name.startswith("mcp."):         # where: el servidor; action: la herramienta, con su nombre de verdad
         server, tool = _mcp(name)
         reason = params.get("reason")
@@ -262,7 +267,7 @@ def describe(name: str, params: dict) -> tuple[str, str]:
         return "Muse quiere leer lo que hay en una ventana:", f"Leerá el texto de {what}."
     if name == "screen.input":
         return ("Muse quiere usar el ratón y el teclado en tu PC:",
-                json.dumps({key: params[key] for key in ("window", "steps") if key in params},
+                json.dumps({key: params[key] for key in ("window", "steps", "task") if key in params},
                            ensure_ascii=False, indent=1))
     if name in ("file.read", "file.text"):
         return "Muse quiere leer este archivo de tu PC:", str(params.get("path", ""))
@@ -335,7 +340,7 @@ def summary(name: str, params: dict) -> str:
         return {"window": f"window: {target}", "all": "all screens"}.get(kind, f"screen {target or 1}")
     if name == "screen.read":
         target = _read_target(params)
-        whole = " (whole text)" if params.get("full_text") is True else ""
+        whole = " (OCR)" if params.get("ocr") else " (whole text)" if params.get("full_text") is True else ""
         return (f"read window: {target[:200]}" if target else "read front window") + whole
     if name == "screen.point":
         text = params.get("text")
@@ -346,6 +351,8 @@ def summary(name: str, params: dict) -> str:
     if name == "screen.input":
         steps, window = params.get("steps"), params.get("window")
         count = len(steps) if isinstance(steps, list) else 0
+        if count == 1 and isinstance(steps[0], dict) and steps[0].get("do") in desktop_input.DIRECT:
+            return f"UIA {steps[0]['do']}"
         return f"{count} steps" + (f"; window: {window.strip()[:200]}" if isinstance(window, str) and window.strip() else "")
     return ""
 
@@ -471,6 +478,8 @@ class Approver:
         self._scope = scope             # lo que cambia si la petición es en un proyecto del dueño
         self._asking = threading.Lock()     # una pregunta en pantalla cada vez
         self._lock = threading.Lock()
+        self._task = None
+        self._generation = 0
         self._continuations: dict[tuple[str, str], float] = {}
 
     def modes(self) -> dict:
@@ -524,9 +533,39 @@ class Approver:
             shown["hints"] = (_GRAVE_HINTS.get(grave, _GRAVE_HINTS[brake.DELETE]), *shown["hints"])
         if guarded:
             shown["hints"] = (_OWN_HINT, *shown["hints"])
+        direct = name == "screen.input" and any(s["do"] in desktop_input.DIRECT for s in shown["steps"])
+        scope = None
+        if direct:
+            if sees == modes.DENY:
+                return Decision.OFF
+            shown["action"] = "direct"
+            if not asked_always and params.get("task"):
+                scope = screen_actions.task_scope(params, desktop_input.Desktop())
+        if name == "screen.input":
+            with self._lock:
+                generation = self._generation
+                if self._task is not None:
+                    previous, until, left = self._task
+                    if scope and scope == previous and time.monotonic() < until and left > 0:
+                        self._task = (previous, until, left - 1)
+                        return Decision.AUTO
+                    self._task = None
+            if scope:
+                info, task = scope[0], scope[1]
+                shown.update(action="task", where=info.process, reason=task)
         with self._asking:
+            # Un paso directo o el OCR se pueden aprobar desde el chat, una vez; el permiso de 3 minutos
+            # solo lo da la ventana del PC (el chat nunca contesta «task»).
             decision = self._ask(Request(name, title, detail, rule, local=guarded, exact=exact_of(name, params),
                                          **shown))
+        if decision is Decision.TASK:
+            if not scope:
+                return Decision.DENY
+            with self._lock:
+                if generation != self._generation:
+                    return Decision.DENY
+                self._task = (scope, time.monotonic() + screen_actions.TASK_SECONDS, screen_actions.TASK_STEPS - 1)
+            decision = Decision.ALLOW
         if decision is Decision.ALLOW_ALWAYS:
             if rule is None:
                 decision = Decision.ALLOW
@@ -546,6 +585,8 @@ class Approver:
         """Los permisos cambiaron: seguir leyendo un archivo ya aceptado vuelve a preguntarse."""
         with self._lock:
             self._continuations.clear()
+            self._generation += 1
+            self._task = None
 
     def _continues(self, key: tuple[str, str]) -> bool:
         with self._lock:

@@ -20,7 +20,7 @@ import threading
 from typing import Callable
 
 from musewin import screen, screen_text
-from musewin.desktop_input import Desktop, own
+from musewin.desktop_input import Desktop, own, blocked, blocked_apps
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +31,7 @@ class _Lookout:
     def __init__(self, handles: list[int], base: str) -> None:
         self.base = base
         self.end = ""
+        self.handles = tuple(handles)
         self._process = subprocess.Popen(
             screen_text._command("-Watch", "-Handles", ",".join(str(handle) for handle in handles),
                                  "-Parent", str(os.getpid()), *(("-Base", base) if base else ())),
@@ -74,6 +75,11 @@ class Windows:
             self._stop(watch_id)
             return ""
         lookout = self._running.get(watch_id)
+        if lookout is not None and blocked_apps():
+            desktop = self._desktop()
+            if any(blocked(desktop.info(h)) for h in lookout.handles):
+                self._stop(watch_id)
+                return "gone"
         if lookout is not None and lookout.broken:
             log.warning("the reader of a watched window ended by itself; starting another")
             self._stop(watch_id)
@@ -82,9 +88,9 @@ class Windows:
             desktop = self._desktop()
             with screen._RealPixels():
                 handle = desktop.find(title)
-                if not handle or own(desktop.info(handle)):
+                if not handle or own(desktop.info(handle)) or blocked(desktop.info(handle)):
                     return "gone"
-                handles = [handle, *desktop.family(handle)]
+                handles = [handle, *(h for h in desktop.family(handle) if not blocked(desktop.info(h)))]
             self._running[watch_id] = self._start(handles, state.get("base") or self._last_read(handle))
             return ""
         if lookout.base:

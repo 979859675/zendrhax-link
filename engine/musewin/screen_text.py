@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from musewin import screen
+from musewin import desktop_input, screen
 from musewin.desktop_input import Desktop, own
 
 SCRIPT = Path(__file__).with_name("data") / "read_window.ps1"
@@ -78,6 +78,7 @@ class Reading:
     area: dict              # la ventana: x, y, width, height en píxeles reales
     elements: tuple[Element, ...]
     cut: bool               # había más de lo que se leyó
+    pid: int = 0
 
 
 @dataclass(frozen=True)
@@ -237,8 +238,7 @@ class Eye:
                 return "\n".join(lines), line[2:]
             lines.append(line)
 
-    def under(self, x: int, y: int) -> list[Element] | None:
-        """Lo que hay en ese píxel, de dentro afuera. None si no se pudo mirar."""
+    def _query(self, question: str, timeout: float) -> tuple[str, str] | None:
         if self._process is None:
             return None
         if not self._ready:
@@ -246,12 +246,21 @@ class Eye:
                 return None
             self._ready = True
         try:
-            self._process.stdin.write(f"{x},{y}\n".encode("ascii"))
+            self._process.stdin.write((question + "\n").encode("ascii"))
             self._process.stdin.flush()
         except (OSError, ValueError):
             self.close()
             return None
-        answer = self._answer(EYE_ANSWER_S)
+        return self._answer(timeout)
+
+    def focus(self, pid: int) -> str | None:
+        """Huella local del control con foco. No devuelve su texto."""
+        answer = self._query(f"focus,{pid}", 0.6)
+        return answer[0] if answer and answer[1] == "seen" and answer[0] else None
+
+    def under(self, x: int, y: int) -> list[Element] | None:
+        """Lo que hay en ese píxel, de dentro afuera. None si no se pudo mirar."""
+        answer = self._query(f"{x},{y}", EYE_ANSWER_S)
         return parse(answer[0])[0] if answer is not None and answer[1] == "seen" else None
 
     def close(self) -> None:
@@ -299,11 +308,11 @@ def _in_front(desktop: Desktop) -> int:
     return 0
 
 
-def _aim(window: str | None, desktop: Desktop) -> tuple[int, str, dict, list[int]]:
+def _aim(window: str | int | None, desktop: Desktop) -> tuple[int, str, dict, list[int]]:
     """Qué ventana se va a leer: su número, su título, dónde está, y ella con sus menús abiertos."""
     with screen._RealPixels():
         if window:
-            handle = desktop.find(window)
+            handle = window if isinstance(window, int) else desktop.find(window)
             if not handle:
                 raise ReadError(f"no open window has {window!r} in its title")
             if own(desktop.info(handle)):
@@ -313,17 +322,24 @@ def _aim(window: str | None, desktop: Desktop) -> tuple[int, str, dict, list[int
             handle = _in_front(desktop)
             if not handle:
                 raise ReadError("no window is in front right now; name one with `window`")
+        if desktop_input.blocked(desktop.info(handle)):
+            raise ReadError(desktop_input.BLOCKED)
         if desktop.minimized(handle):
             raise Minimized(f"that window is minimized. {screen.Minimized.HOW}")
         title = desktop.info(handle).title
         left, top, right, bottom = desktop.rect(handle)
-        handles = [handle, *desktop.family(handle)]      # sus menús y desplegables son ventanas aparte
+        # Después de una acción directa solo se comprueba la ventana de destino.
+        handles = [handle]
+        if not isinstance(window, int):
+            handles.extend(h for h in desktop.family(handle) if not desktop_input.blocked(desktop.info(h)))
     return handle, title, {"x": left, "y": top, "width": right - left, "height": bottom - top}, handles
 
 
 def page(window: str | None, wait: float, desktop: Desktop | None, run) -> Page:
     """El texto entero de una ventana. ``run`` lanza el lector: (orden, segundos) -> salida, código, si agotó el tiempo."""
-    handle, title, _, handles = _aim(window, desktop or Desktop())
+    desktop = desktop or Desktop()
+    handle, title, _, handles = _aim(window, desktop)
+    pid = desktop.info(handle).pid
     output, code, late = run(
         _command("-Page", "-Handles", ",".join(str(handle) for handle in handles), "-WaitMs", str(int(wait * 1000))),
         READ_TIMEOUT_S + wait)
@@ -333,12 +349,17 @@ def page(window: str | None, wait: float, desktop: Desktop | None, run) -> Page:
     fields = end.split("\t")
     if code != 0 or len(fields) != 4 or fields[0] != "#":
         raise ReadError("the window reader failed")
+    info = desktop.info(handle)
+    if desktop_input.blocked(info) or (info.pid and info.pid != pid):
+        raise ReadError("window changed or blocked during reading")
     return Page(title, text, fields[1] == "cut", fields[2], handle, fields[3])
 
 
-def read(window: str | None = None, desktop: Desktop | None = None, run=_run_script) -> Reading:
+def read(window: str | int | None = None, desktop: Desktop | None = None, run=_run_script) -> Reading:
     """Lee la ventana cuyo título contiene ``window``, o la que el dueño tiene delante."""
-    handle, title, area, handles = _aim(window, desktop or Desktop())
+    desktop = desktop or Desktop()
+    handle, title, area, handles = _aim(window, desktop)
+    pid = desktop.info(handle).pid
     elements, cut = parse(run(handles))
     if len(elements) < FEW:
         # Los programas hechos con un navegador no cuentan nada hasta que alguien pregunta: se pregunta otra vez.
@@ -346,5 +367,8 @@ def read(window: str | None = None, desktop: Desktop | None = None, run=_run_scr
         again, again_cut = parse(run(handles))
         if len(again) > len(elements):
             elements, cut = again, again_cut
-    return Reading(handle, title, area, tuple(elements), cut)
+    info = desktop.info(handle)
+    if pid != info.pid or desktop_input.blocked(info):
+        raise ReadError("window changed or blocked during reading")
+    return Reading(handle, title, area, tuple(elements), cut, pid)
 
