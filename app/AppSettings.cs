@@ -42,7 +42,7 @@ public static class AppSettings
                 _theme = theme.GetString()!;
             }
             if (saved.TryGetProperty("language", out var language) &&
-                language.GetString() is Loc.Spanish or Loc.English)
+                language.GetString() is Loc.Spanish or Loc.English or Loc.Chinese)
             {
                 _language = language.GetString()!;
             }

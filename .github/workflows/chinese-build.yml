@@ -1,0 +1,40 @@
+name: Windows installer (partial Chinese)
+
+on:
+  push:
+    branches: ["arena/fa814c5f-zendrhax-link"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install engine dependencies
+        shell: pwsh
+        run: |
+          python -m venv engine/.venv
+          engine/.venv/Scripts/python.exe -m pip install -r engine/requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build installer
+        shell: pwsh
+        run: ./installer/build.ps1
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zendrhax-Link-Windows-partial-zh-CN
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14

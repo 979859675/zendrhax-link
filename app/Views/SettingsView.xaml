@@ -74,6 +74,7 @@
                     <ComboBoxItem Content="Automático (el de Windows)" Tag="auto" />
                     <ComboBoxItem Content="Español" Tag="es" />
                     <ComboBoxItem Content="English" Tag="en" />
+                    <ComboBoxItem Content="简体中文（部分翻译）" Tag="zh-CN" />
                 </ComboBox>
             </controls:SettingCard>
 

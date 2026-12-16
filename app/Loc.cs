@@ -14,12 +14,13 @@ namespace MuseWindows;
 /// </summary>
 public static class Loc
 {
-    public const string Auto = "auto", Spanish = "es", English = "en";
+    public const string Auto = "auto", Spanish = "es", English = "en", Chinese = "zh-CN";
 
     /// <summary>"es" o "en": el idioma en uso desde que arrancó la app.</summary>
     public static string Language { get; private set; } = Spanish;
 
     public static bool IsEnglish => Language == English;
+    public static bool IsChinese => Language == Chinese;
 
     /// <summary>Para fechas y horas: el orden y los nombres del idioma en uso.</summary>
     public static CultureInfo Culture { get; private set; } = CultureInfo.GetCultureInfo("es-MX");
@@ -29,15 +30,17 @@ public static class Loc
     {
         Language = setting switch
         {
-            Spanish or English => setting,
-            _ => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == Spanish ? Spanish : English,
+            Spanish or English or Chinese => setting,
+            _ => CultureInfo.CurrentUICulture.Name.Equals("zh-CN", StringComparison.OrdinalIgnoreCase) || CultureInfo.CurrentUICulture.Name.Equals("zh-SG", StringComparison.OrdinalIgnoreCase) ? Chinese :
+                CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == Spanish ? Spanish : English,
         };
-        Culture = CultureInfo.GetCultureInfo(IsEnglish ? "en-US" : "es-MX");
+        Culture = CultureInfo.GetCultureInfo(IsChinese ? "zh-CN" : IsEnglish ? "en-US" : "es-MX");
     }
 
     /// <summary>El texto en el idioma en uso.</summary>
     public static string T(string spanish) =>
-        IsEnglish && Strings.English.TryGetValue(spanish, out var english) ? english : spanish;
+        IsChinese && ChineseStrings.Values.TryGetValue(spanish, out var chinese) ? chinese :
+        (IsEnglish || IsChinese) && Strings.English.TryGetValue(spanish, out var english) ? english : spanish;
 
     /// <summary>Un texto con huecos ({0}, {1}…) en el idioma en uso.</summary>
     public static string T(string spanish, params object[] values) => string.Format(Culture, T(spanish), values);
@@ -62,7 +65,7 @@ public static class Loc
     /// </summary>
     public static void Apply(object? root)
     {
-        if (!IsEnglish || root is null)
+        if (Language == Spanish || root is null)
         {
             return;
         }
