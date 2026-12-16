@@ -35,7 +35,7 @@ import time
 import tempfile
 from pathlib import Path
 
-from musewin import own_files, vaults
+from musewin import exclusions, own_files, vaults
 
 # Lo pone el servicio: las carpetas de los proyectos que el dueño cerró a Muse (``project_access``).
 closed = lambda: ()     # noqa: E731
@@ -208,13 +208,19 @@ def _matcher(pattern: str):
                       re.IGNORECASE).match
 
 
+def _excluded() -> frozenset[str]:
+    from musewin import desktop_input     # aquí: desktop_input carga mucho más
+    return desktop_input.blocked_apps()
+
+
 def _walk(folder: str, pattern: str, deadline: float):
     """Los archivos bajo ``folder``, sin las carpetas pesadas. Da (ruta relativa con /, ruta completa)."""
     wanted = pattern.lower()
     depth = None if "**" in pattern else pattern.count("/")
     home = os.path.normcase(str(Path.home()))
     # La carpeta de la propia app, los proyectos cerrados y los gestores de contraseñas: ni se entra.
-    shut = {*own_files.shut(), *closed(), *(vaults.shut() if vaults.on() else ())}
+    shut = {*own_files.shut(), *closed(), *(vaults.shut() if vaults.on() else ()),
+            *exclusions.shut(_excluded())}     # y las de las apps que el dueño excluyó
     for current, folders, files in os.walk(folder, topdown=True, onerror=None):
         if time.monotonic() > deadline:
             yield None, None

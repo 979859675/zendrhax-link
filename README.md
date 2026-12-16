@@ -44,8 +44,10 @@ tools of your PC.
 
 Under **Permissions → Excluded apps**, you pick apps Muse can't read, capture
 or control: from the ones open now, the installed ones, or by choosing their
-`.exe`. With any exclusions active, only allowed windows can be captured.
-Commands, files and MCP have separate permissions.
+`.exe`. It covers everything: their windows, their files and folders, and
+commands or MCP calls that name them. With any exclusions active, only allowed
+windows can be captured. In files and commands they are recognized by the
+program's name and folders: it is a brake, not a guarantee.
 
 Password managers and authenticators (1Password, Bitwarden, KeePass, LastPass,
 Authy and others), any browser's password pages (Edge, Chrome, Firefox and

@@ -393,11 +393,15 @@ y los scripts de `data/`. El SDK existente se conserva sin cambios.
   una modificación de permisos o la desconexión invalidan el permiso.
   No se guarda en disco ni se concede desde el chat.
 - **Exclusiones.** Se guardan como `block.<ejecutable>` en el archivo de permisos
-  sellado, al margen de los perfiles. Afectan a las herramientas de pantalla.
+  sellado, al margen de los perfiles. Afectan a las herramientas de pantalla y,
+  con `exclusions.py`, a todo lo demás: `file.*` rechaza el .exe y las carpetas del
+  programa (en %APPDATA%, %LOCALAPPDATA%, Programs, Packages y Program Files, por
+  nombre; las búsquedas no entran), y `system.run`, `system.admin` y MCP que lo
+  nombren no se ejecutan (`Decision.PROTECTED`). Un nombre de menos de 5 letras solo
+  cuenta con su «.exe».
   Con exclusiones se desactivan las capturas de monitor, incluidas las automáticas.
   Se identifica el proceso dueño de la ventana. No se distingue entre pestañas
-  ni se oculta lo que otra aplicación permitida muestre. Los comandos de sistema,
-  archivos y servidores MCP conservan permisos independientes.
+  ni se oculta lo que otra aplicación permitida muestre.
 - **Gestores de contraseñas (`vaults.py`).** Interruptor `system.vaults`, encendido
   de fábrica («allow» es bloqueo puesto, como `system.brake`). Sus ventanas cuentan
   como excluidas (y con una abierta no hay capturas de monitor). En los navegadores

@@ -51,7 +51,7 @@ from musewin import (desktop_input, elevated, first_setup, pointing, screen, scr
                      senses, text_files, watches, window_watch)
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin import app_update, awake, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
-from musewin import brake, own_files, project_access, screen_use, vaults  # noqa: E402
+from musewin import brake, exclusions, own_files, project_access, screen_use, vaults  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -7701,6 +7701,42 @@ class VaultsTest(unittest.TestCase):
             names = [Path(item["path"] if isinstance(item, dict) else item).name for item in found.get("files", [])]
             self.assertNotIn("a.kdbx", " ".join(map(str, found.values())))
             self.assertIn("b.txt", " ".join(map(str, found.values())))
+
+
+class ExclusionsTest(unittest.TestCase):
+    """Una app que el dueño excluye queda fuera también de archivos, comandos y MCP."""
+
+    NAMES = frozenset({"whatsapp.exe", "code.exe"})
+
+    def setUp(self):
+        exclusions._cache.clear()
+        self.addCleanup(exclusions._cache.clear)
+
+    def test_commands_and_mcp_that_name_it_do_not_run(self):
+        for command in ("Start-Process whatsapp", "Get-Process WhatsApp", "Stop-Process -Name WhatsApp",
+                        "& 'C:\\Apps\\code.exe' .", "taskkill /im code.exe"):
+            self.assertEqual(exclusions.refusal("system.run", {"command": command}, self.NAMES),
+                             exclusions.REFUSAL, command)
+        self.assertIsNone(exclusions.refusal("system.run", {"command": "git status"}, self.NAMES))
+        # «code» es corto y común: solo cuenta con su .exe.
+        self.assertIsNone(exclusions.refusal("system.run", {"command": "Write-Output 'source code'"}, self.NAMES))
+        self.assertEqual(exclusions.refusal("mcp.x.y", {"args": "launch whatsapp"}, self.NAMES), exclusions.REFUSAL)
+        self.assertIsNone(exclusions.refusal("system.run", {"command": "Start-Process whatsapp"}, frozenset()))
+
+    def test_its_program_and_folders_are_refused_and_skipped(self):
+        with tempfile.TemporaryDirectory() as root:
+            mine, other = Path(root, "WhatsApp Desktop"), Path(root, "Other")
+            mine.mkdir()
+            other.mkdir()
+            with mock.patch.dict(os.environ, {"APPDATA": root, "LOCALAPPDATA": root, "ProgramFiles": root}):
+                self.assertEqual(exclusions.refusal("file.read", {"path": str(mine / "msgstore.db")}, self.NAMES),
+                                 exclusions.REFUSAL)
+                self.assertEqual(exclusions.refusal("file.write", {"path": str(other / "WhatsApp.exe")},
+                                                    self.NAMES), exclusions.REFUSAL)
+                self.assertIsNone(exclusions.refusal("file.read", {"path": str(other / "notes.txt")}, self.NAMES))
+                self.assertIn(os.path.normcase(str(mine)), exclusions.shut(self.NAMES))
+                self.assertEqual(exclusions.refusal("system.run", {"command": f"dir '{mine}'"}, self.NAMES),
+                                 exclusions.REFUSAL)
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects
-from musewin import approvals, screen_text, vaults
+from musewin import approvals, exclusions, screen_text, vaults
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -273,12 +273,15 @@ class WindowsService(Service):
         # Y lo de los gestores de contraseñas, mientras el bloqueo de fábrica esté puesto (``vaults``).
         if not shut and vaults.on():
             shut = vaults.refusal(name, aimed, text_files.where)
+        # Y lo de las apps que el dueño excluyó: tampoco por archivos, comandos ni MCP (``exclusions``).
+        if not shut:
+            shut = exclusions.refusal(name, aimed, desktop_input.blocked_apps(), text_files.where)
         waits = (name == "screen.input" and self.chat_approvals is not None and self.approver is not None
                  and (self.approver.modes().get("screen.input") == modes.ALLOW or params.get("task"))
                  and self.chat_approvals.waiting())
         if shut or waits:
-            log.info("%s not run: %s", name, ("a password manager" if shut == vaults.REFUSAL else "it is the app's "
-                     "own folder") if shut else "a chat answer is awaited")
+            log.info("%s not run: %s", name, ("a password manager" if shut == vaults.REFUSAL else "an excluded app"
+                     if shut == exclusions.REFUSAL else "it is the app's own folder") if shut else "a chat answer is awaited")
             result = error(shut or _INPUT_WAITS)
             if self.activity is not None:
                 self.activity.record(name, params, Decision.PROTECTED if shut else Decision.ASKED_CHAT, result,

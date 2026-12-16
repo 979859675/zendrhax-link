@@ -56,7 +56,7 @@ internal sealed class ExcludeAppDialog
         body.Children.Add(_list);
         body.Children.Add(_note);
         body.Children.Add(_filePanel);
-        body.Children.Add(Caption(Loc.T("Se excluye el programa entero, por su ejecutable: todas sus ventanas. Muse no podrá leerlas, fotografiarlas ni usarlas con el ratón y el teclado.")));
+        body.Children.Add(Caption(Loc.T("Se excluye el programa entero, por su ejecutable: todas sus ventanas, su programa y sus carpetas. Muse no podrá verlo, usarlo, abrirlo ni leer sus archivos.")));
 
         _dialog = new ContentDialog
         {

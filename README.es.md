@@ -44,8 +44,10 @@ herramientas de tu PC.
 
 En **Permisos → Apps excluidas** eliges las aplicaciones que Muse no puede leer,
 fotografiar ni controlar: de las abiertas ahora, las instaladas o eligiendo su
-`.exe`. Con alguna exclusión activa solo se pueden capturar ventanas permitidas.
-Los permisos de comandos, archivos y MCP son independientes.
+`.exe`. Cubre todo: sus ventanas, sus archivos y carpetas, y los comandos o
+llamadas MCP que los nombren. Con alguna exclusión activa solo se pueden capturar
+ventanas permitidas. En archivos y comandos se reconocen por el nombre del
+programa y sus carpetas: frena, no es una garantía.
 
 Los gestores de contraseñas y autenticadores (1Password, Bitwarden, KeePass,
 LastPass, Authy y otros), las páginas de contraseñas de cualquier navegador
