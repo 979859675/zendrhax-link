@@ -7671,6 +7671,28 @@ class VaultsTest(unittest.TestCase):
         self.assertEqual(vaults.refusal("mcp.blender.run", {"code": "open('x.kdbx')"}), vaults.REFUSAL)
         self.assertIsNone(vaults.refusal("mcp.blender.run", {"code": "print(1)"}))
 
+    def test_browser_password_pages_are_blocked_in_every_browser(self):
+        for address in ("edge://wallet/passwords", "chrome://password-manager/passwords", "about:logins",
+                        "brave://password-manager", "vault.bitwarden.com/#/vault", "my.1password.com/home",
+                        "www.lastpass.com/vault/", "passwords.google.com/", "https://pass.proton.me/u/0"):
+            self.assertTrue(vaults.page(address), address)
+        for address in ("mail.google.com/mail/u/0", "chatgpt.com/c/x", "bitwarden.com/pricing",
+                        "lastpass.com/pricing", "edge://settings/profiles", ""):
+            self.assertFalse(vaults.page(address), address)
+        self.addCleanup(setattr, desktop_input, "vault_page", desktop_input.vault_page)
+        desktop_input.vault_page = lambda info: info.title.startswith("Passwords")
+        for browser in ("msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"):
+            self.assertTrue(desktop_input.blocked(WindowInfo(1, 2, "Passwords - Browser", browser)), browser)
+            self.assertFalse(desktop_input.blocked(WindowInfo(1, 2, "Inbox - Browser", browser)), browser)
+        self.assertFalse(desktop_input.blocked(WindowInfo(1, 2, "Passwords - Notes", "notepad.exe")))
+        vaults.on = lambda: False
+        self.assertFalse(desktop_input.blocked(WindowInfo(1, 2, "Passwords - Browser", "msedge.exe")))
+
+    def test_commands_that_open_a_password_page_do_not_run(self):
+        for command in ("Start-Process msedge edge://wallet/passwords", "start chrome chrome://password-manager",
+                        "Start-Process 'https://vault.bitwarden.com'"):
+            self.assertEqual(vaults.refusal("system.run", {"command": command}), vaults.REFUSAL, command)
+
     def test_searches_do_not_list_vault_files(self):
         with tempfile.TemporaryDirectory() as root:
             Path(root, "a.kdbx").write_text("x", encoding="utf-8")

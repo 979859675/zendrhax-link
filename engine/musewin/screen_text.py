@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from musewin import desktop_input, screen
+from musewin import desktop_input, screen, vaults
 from musewin.desktop_input import Desktop, own
 
 SCRIPT = Path(__file__).with_name("data") / "read_window.ps1"
@@ -194,6 +194,37 @@ def _command(*arguments: str) -> list[str]:
 
 def _environment() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if not key.upper().startswith("MUSEGADGET_")}
+
+
+_PAGES: dict[tuple[int, str], tuple[float, bool]] = {}
+_PAGES_LOCK = threading.Lock()
+PAGE_TTL_S = 20.0
+
+
+def vault_page(info) -> bool:
+    """Si la ventana de un navegador tiene delante un gestor de contraseñas (``vaults.PAGES``).
+
+    Se lee la dirección de la pestaña, sin dársela a Muse. Se recuerda 20 segundos por ventana y título: al
+    cambiar de pestaña cambia el título. Si la dirección no se deja leer, decide el título.
+    """
+    key = (int(getattr(info, "handle", 0) or 0), getattr(info, "title", "") or "")
+    now = time.monotonic()
+    with _PAGES_LOCK:
+        known = _PAGES.get(key)
+        if known is not None and now - known[0] < PAGE_TTL_S:
+            return known[1]
+    try:
+        done = subprocess.run(_command("-Address", "-Handles", str(key[0])), capture_output=True, timeout=8,
+                              env=_environment(), stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        answer = done.stdout.decode("utf-8", "replace").strip()
+    except (OSError, subprocess.TimeoutExpired):
+        answer = "?"
+    found = vaults.page(answer[1:]) if answer.startswith("=") else vaults.titled(key[1])
+    with _PAGES_LOCK:
+        if len(_PAGES) > 200:
+            _PAGES.clear()
+        _PAGES[key] = (now, found)
+    return found
 
 
 class Eye:

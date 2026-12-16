@@ -49,6 +49,53 @@ _FOLDERS = ("1Password", "Bitwarden", "Dashlane", "Enpass", "KeePass", "KeePassX
 _PACKAGE_PARTS = ("1password", "bitwarden", "dashlane", "enpass", "keepass", "keeper", "lastpass", "nordpass",
                   "protonpass", "authy", "yubico", "okta")
 
+# Los navegadores: sus gestores de contraseñas son una página. Se mira la dirección de la pestaña.
+BROWSERS = frozenset({"msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "opera_gx.exe",
+                      "vivaldi.exe", "arc.exe", "chromium.exe", "librewolf.exe", "waterfox.exe", "floorp.exe",
+                      "zen.exe", "iexplore.exe", "yandex.exe", "whale.exe"})
+# Las páginas: las internas de cada navegador (empiezan por su esquema) y las webs de los gestores. Una
+# sin esquema vale para esa web y sus subdominios; con «/», solo para esa parte de la web.
+PAGES = ("edge://wallet", "edge://settings/passwords", "edge://settings/autofill", "edge://password-manager",
+         "chrome://password-manager", "chrome://settings/passwords", "chrome://settings/autofill",
+         "brave://password-manager", "brave://settings/passwords", "brave://settings/autofill",
+         "opera://settings/passwords", "opera://settings/autofill", "opera://password-manager",
+         "vivaldi://passwords", "vivaldi://settings/passwords", "about:logins", "about:preferences#privacy",
+         "passwords.google.com", "vault.bitwarden.com", "vault.bitwarden.eu", "1password.com", "1password.eu",
+         "1password.ca", "lastpass.com/vault", "app.keeper.io", "keepersecurity.com/vault", "app.nordpass.com",
+         "pass.proton.me", "app.dashlane.com", "icloud.com/passwords")
+# Si no se puede leer la dirección: títulos que dicen que es esa página.
+TITLES = ("contraseñas", "passwords", "password manager", "gestor de contraseñas", "administrador de contraseñas",
+          "wallet", "cartera", "logins", "inicios de sesión", "bitwarden", "1password", "lastpass", "nordpass",
+          "proton pass", "dashlane", "keeper")
+
+
+def page(address: str) -> bool:
+    """Si la dirección de una pestaña es un gestor de contraseñas."""
+    text = (address or "").strip().lower()
+    if not text:
+        return False
+    if "://" not in text and not text.startswith("about:"):
+        text = "https://" + text        # Chrome y Edge esconden el «https://»
+    for mark in PAGES:
+        if "://" in mark or mark.startswith("about:"):
+            if text.startswith(mark):
+                return True
+            continue
+        rest = text.split("://", 1)[1] if "://" in text else text
+        host, _, path = rest.partition("/")
+        host = host.split("@")[-1].split(":")[0].removeprefix("www.")
+        want_host, _, want_path = mark.partition("/")
+        if host == want_host or host.endswith("." + want_host):
+            if not want_path or path.startswith(want_path):
+                return True
+    return False
+
+
+def titled(title: str) -> bool:
+    low = (title or "").lower()
+    return any(word in low for word in TITLES)
+
+
 # Archivos de bóveda, estén donde estén.
 _EXTENSIONS = (".kdbx", ".kdb", ".1pif", ".1pux", ".opvault", ".agilekeychain", ".psafe3")
 # Donde los navegadores guardan las contraseñas (Chrome, Edge, Brave, Opera, Vivaldi; Firefox).
@@ -138,7 +185,9 @@ def shut() -> tuple[str, ...]:
 def _marks() -> set[str]:
     marks = {name.removesuffix(".exe") for name in APPS if name != "authenticator.exe"} | set(_PARTS)
     marks |= {name.casefold() for name in _FOLDERS} | set(_FILES) | set(_EXTENSIONS) | set(_WORDS)
-    marks |= {"user data\\local state", "user data/local state"}
+    marks |= {"user data\\local state", "user data/local state", "password-manager", "://wallet",
+              "settings/passwords", "settings/autofill", "about:logins", "passwords.google.com",
+              "vault.bitwarden", "pass.proton.me", "app.nordpass.com", "app.keeper.io", "app.dashlane.com"}
     return marks
 
 

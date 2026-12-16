@@ -32,7 +32,7 @@ from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects
-from musewin import approvals, vaults
+from musewin import approvals, screen_text, vaults
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -773,6 +773,7 @@ def run(app: bool = False) -> int:
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
     vaults.on = lambda: permissions.mode(vaults.SWITCH) != modes.DENY
+    desktop_input.vault_page = screen_text.vault_page       # las páginas de contraseñas de los navegadores
     desktop_input.blocked_apps = lambda: frozenset(
         key[len(modes.BLOCK_PREFIX):] for key, value in permissions.as_dict().items()
         if key.startswith(modes.BLOCK_PREFIX) and value == modes.DENY)

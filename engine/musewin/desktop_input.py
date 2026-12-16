@@ -157,13 +157,21 @@ def blocked_apps() -> frozenset[str]:
     return frozenset()
 
 
-BLOCKED = "The owner has blocked this app from screen access. Do not use another tool to access it."
+BLOCKED = ("That window is blocked from screen access: an app the owner excluded, a password manager, or a browser "
+           "showing its saved passwords. Do not use another tool to access it.")
+
+
+def vault_page(info: WindowInfo) -> bool:
+    """Si un navegador tiene abierto un gestor de contraseñas. El servicio pone el que lee la pestaña."""
+    return False
 
 
 def blocked(info: WindowInfo) -> bool:
     names = blocked_apps()
-    if vaults.on() and vaults.is_app(info.process):
-        return True
+    if vaults.on():
+        process = (info.process or "").lower()
+        if vaults.is_app(process) or (process in vaults.BROWSERS and vault_page(info)):
+            return True
     return bool(names) and (not info.process or info.process.lower() in names)
 
 
@@ -187,7 +195,11 @@ def whole_screen_blocked(desktop: "Desktop | None" = None) -> bool:
         return False
     desktop = desktop or Desktop()
     try:
-        return any(vaults.is_app(desktop.info(handle).process) for handle in desktop.open_windows())
+        for handle in desktop.open_windows():
+            info = desktop.info(handle)
+            if vaults.is_app(info.process) or ((info.process or "").lower() in vaults.BROWSERS and vault_page(info)):
+                return True
+        return False
     except Exception:
         return True     # si no se puede mirar, no se arriesga
 

@@ -400,7 +400,12 @@ y los scripts de `data/`. El SDK existente se conserva sin cambios.
   archivos y servidores MCP conservan permisos independientes.
 - **Gestores de contraseñas (`vaults.py`).** Interruptor `system.vaults`, encendido
   de fábrica («allow» es bloqueo puesto, como `system.brake`). Sus ventanas cuentan
-  como excluidas (y con una abierta no hay capturas de monitor). `file.*` rechaza
+  como excluidas (y con una abierta no hay capturas de monitor). En los navegadores
+  (`vaults.BROWSERS`) se lee la dirección de la pestaña con UI Automation
+  (`read_window.ps1 -Address`, barra `OmniboxViewViews` o `urlbar-input`), sin
+  dársela a Muse; si es una de `vaults.PAGES` (edge://wallet, chrome://password-manager,
+  about:logins, las webs de los gestores...) la ventana cuenta como excluida. Se
+  recuerda 20 s por ventana y título; si no se lee la dirección, decide el título. `file.*` rechaza
   sus carpetas de datos, los archivos de bóveda (.kdbx, .1pux...) y los de
   contraseñas de los navegadores; las búsquedas no entran ni los listan.
   `system.run`, `system.admin` y las herramientas MCP que los nombren, o que

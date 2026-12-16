@@ -48,7 +48,8 @@ fotografiar ni controlar: de las abiertas ahora, las instaladas o eligiendo su
 Los permisos de comandos, archivos y MCP son independientes.
 
 Los gestores de contraseñas y autenticadores (1Password, Bitwarden, KeePass,
-LastPass, Authy y otros), los archivos donde los navegadores guardan las
+LastPass, Authy y otros), las páginas de contraseñas de cualquier navegador
+(Edge, Chrome, Firefox y los demás, por la dirección de la pestaña), los archivos donde los navegadores guardan las
 contraseñas y el Administrador de credenciales de Windows están **bloqueados de
 fábrica** para todo: pantalla, archivos, comandos y MCP. Se puede quitar en la
 misma pestaña. En los comandos solo se lee su texto: frena, no es una garantía.

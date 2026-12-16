@@ -195,7 +195,7 @@
                 <controls:PermissionCard x:Name="VaultsCard"
                                          CanAsk="False"
                                          Command="system.vaults"
-                                         Description="Bloqueado de fábrica. Muse no puede ver ni tocar 1Password, Bitwarden, KeePass, LastPass, NordPass, Proton Pass, Authy y otros gestores y autenticadores, ni sus archivos, ni donde Chrome, Edge o Firefox guardan tus contraseñas, ni el Administrador de credenciales de Windows. Vale para la pantalla, los archivos, los comandos y los servidores MCP. En los comandos solo se lee su texto: frena, no es una garantía."
+                                         Description="Bloqueado de fábrica. Muse no puede ver ni tocar 1Password, Bitwarden, KeePass, LastPass, NordPass, Proton Pass, Authy y otros gestores y autenticadores, ni sus archivos, ni las páginas de contraseñas de cualquier navegador ni donde lo guardan, ni el Administrador de credenciales de Windows. Vale para la pantalla, los archivos, los comandos y los servidores MCP. En los comandos solo se lee su texto: frena, no es una garantía."
                                          Glyph="&#xE72E;"
                                          Header="Bloquear los gestores de contraseñas" />
                 <TextBlock Margin="0,0,0,4"

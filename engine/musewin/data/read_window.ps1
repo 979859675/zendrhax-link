@@ -34,6 +34,7 @@ param(
     [switch]$Page,
     [int]$WaitMs = 0,
     [switch]$Watch,
+    [switch]$Address,
     [string]$Base = "",
     [int]$Parent = 0
 )
@@ -360,6 +361,24 @@ namespace MuseWin
         }
 
         // Lo que hay ahora mismo en cada punto que se le pregunta, de dentro afuera.
+        // La dirección de la pestaña de un navegador (Chrome, Edge, Brave, Opera, Vivaldi; Firefox), para saber si es
+        // un gestor de contraseñas. Solo la usa el motor: a Muse no le llega. «?» si no hay barra o no se deja leer.
+        public static string PageAddress(string handle)
+        {
+            try
+            {
+                var root = AutomationElement.FromHandle(new IntPtr(long.Parse(handle.Split(',')[0])));
+                var bar = root.FindFirst(TreeScope.Descendants, new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+                    new OrCondition(new PropertyCondition(AutomationElement.ClassNameProperty, "OmniboxViewViews"),
+                                    new PropertyCondition(AutomationElement.AutomationIdProperty, "urlbar-input"))));
+                object pattern;
+                if (bar == null || !bar.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) return "?";
+                return "=" + ((ValuePattern)pattern).Current.Value;
+            }
+            catch (Exception) { return "?"; }
+        }
+
         public static void Follow(TextReader questions, TextWriter answers)
         {
             RealPixels();
@@ -513,5 +532,6 @@ if ($Act) {
 }
 if ($Page) { [Console]::Out.Write([MuseWin.Reader]::Page($Handles, $MaxNodes, $MaxMs, $WaitMs)); exit }
 if ($Watch) { [MuseWin.Reader]::Wait($Handles, $MaxNodes, $MaxMs, $Base, $Parent, [Console]::Out); exit }
+if ($Address) { [Console]::Out.Write([MuseWin.Reader]::PageAddress($Handles)); exit }
 if ($Follow) { [MuseWin.Reader]::Follow([Console]::In, [Console]::Out); exit }
 [Console]::Out.Write([MuseWin.Reader]::Read($Handles, $MaxElements, $MaxNodes, $MaxMs))

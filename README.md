@@ -48,7 +48,8 @@ or control: from the ones open now, the installed ones, or by choosing their
 Commands, files and MCP have separate permissions.
 
 Password managers and authenticators (1Password, Bitwarden, KeePass, LastPass,
-Authy and others), the files where browsers keep passwords and Windows
+Authy and others), any browser's password pages (Edge, Chrome, Firefox and
+the rest, read by the tab's address), the files where browsers keep passwords and Windows
 Credential Manager are **blocked by default** for everything: screen, files,
 commands and MCP. You can lift it in the same tab. For commands only their
 text is checked: it is a brake, not a guarantee.
