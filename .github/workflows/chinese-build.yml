@@ -1,4 +1,4 @@
-name: Windows installer (partial Chinese)
+name: Windows installer (Simplified Chinese)
 
 on:
   push:
@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   installer:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
@@ -22,6 +22,25 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - name: Generate Simplified Chinese translations
+        shell: pwsh
+        run: |
+          python -X utf8 tools/translate_zh.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 tools/check_strings.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Commit generated translations to this branch
+        shell: pwsh
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app/ChineseStrings.cs docs/pairing.zh-CN.html
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m 'Complete Simplified Chinese machine translation'
+            git push origin HEAD:arena/fa814c5f-zendrhax-link
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Install engine dependencies
         shell: pwsh
         run: |
@@ -34,7 +53,7 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: Zendrhax-Link-Windows-partial-zh-CN
+          name: Zendrhax-Link-Windows-zh-CN
           path: dist/*.exe
           if-no-files-found: error
           retention-days: 14

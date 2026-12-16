@@ -56,10 +56,17 @@ OutputDir={#Output}
 OutputBaseFilename=ZendrhaxLink-Setup-{#AppVersion}
 
 [Languages]
+Name: "zh"; MessagesFile: "ChineseSimplified.isl"
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
+zh.CloseApp=请从系统托盘退出 Zendrhax Link，等待蓝牙归还后再继续。
+zh.TaskDesktop=创建桌面快捷方式
+zh.TaskStartup=Windows 启动时打开 Zendrhax Link，使此电脑始终可用
+zh.OpenNow=立即打开 Zendrhax Link
+zh.NoWebView=Zendrhax Link 需要 Microsoft Edge WebView2 才能显示聊天，但此电脑尚未安装。%n%n你可以继续安装。安装完成后，请从微软网站安装 WebView2（搜索“WebView2 Runtime”），然后重新打开 Muse。
+zh.DeleteData=是否同时删除此电脑上的 Zendrhax Link 数据？%n%n这会删除此电脑与 Muse 的关联、权限、历史记录和 muse.ai 会话。此操作无法撤销。%n%n如果打算重新安装 Muse，请选择“否”。
 es.CloseApp=Cierra Zendrhax Link desde el icono de la bandeja y espera a que termine de devolver el Bluetooth antes de continuar.
 en.CloseApp=Quit Zendrhax Link from the system tray and wait for Bluetooth to be returned before continuing.
 es.TaskDesktop=Crear un acceso directo en el escritorio

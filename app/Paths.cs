@@ -33,9 +33,10 @@ public static class Paths
             return null;
         }
         var docs = Path.GetFullPath(Path.Combine(engine, "..", "docs"));
+        var chinese = Path.Combine(docs, "pairing.zh-CN.html");
         var english = Path.Combine(docs, "pairing.html");
         var spanish = Path.Combine(docs, "vincular.html");
-        return (Loc.IsEnglish || Loc.IsChinese) && File.Exists(english) ? english : File.Exists(spanish) ? spanish : null;
+        return Loc.IsChinese && File.Exists(chinese) ? chinese : (Loc.IsEnglish || Loc.IsChinese) && File.Exists(english) ? english : File.Exists(spanish) ? spanish : null;
     }
 
     public static void EnsureDataFolder() => Directory.CreateDirectory(Data);

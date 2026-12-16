@@ -122,7 +122,7 @@ Copy-Tree (Join-Path $root "$sdk\linux\src") (Join-Path $stage "$sdk\linux\src")
 Get-ChildItem (Join-Path $root $sdk) -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|README)' } |
     Copy-Item -Destination (Join-Path $stage $sdk)
 # La licencia de la app, su aviso y los avisos de terceros van con ella.
-Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'NOTICE'), (Join-Path $root 'THIRD-PARTY-NOTICES.md') -Destination $stage
+Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'NOTICE'), (Join-Path $root 'THIRD-PARTY-NOTICES.md'), (Join-Path $root 'installer\ChineseSimplified-LICENSE.txt') -Destination $stage
 
 # --- 4. Nada privado dentro del paquete -------------------------------------
 $private = Get-ChildItem $stage -Recurse -File | Where-Object {
