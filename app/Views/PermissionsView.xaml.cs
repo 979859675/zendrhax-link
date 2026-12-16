@@ -22,7 +22,7 @@ public sealed partial class PermissionsView : UserControl
     public void Initialize(EngineClient engine)
     {
         _engine = engine;
-        _cards = [RunCard, BrakeCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
+        _cards = [RunCard, BrakeCard, VaultsCard, AdminCard, ScreenCard, InputCard, ReadCard, WriteCard, HealthCard, ChatCard, ChatAdminCard, PauseTerminalsCard];
         foreach (var card in _cards)
         {
             card.ModeRequested += OnModeRequested;
@@ -317,6 +317,7 @@ public sealed partial class PermissionsView : UserControl
             "ask" when card.AlwaysAsks => await ConfirmAdministrator(),
             "ask" when card.Command == "screen.input" && Saved(card) == "deny" => await ConfirmInput(),
             "deny" when card.Command == "system.brake" => await ConfirmBrakeOff(),
+            "deny" when card.Command == "system.vaults" => await ConfirmVaultsOff(),
             "allow" when card.Command == "chat.approve" => await ConfirmChat(),
             "allow" when card.Command == "chat.approve.admin" => await ConfirmChatAdministrator(),
             "allow" when card.Command == "pause.terminals" && _engine.Paused && _engine.Sessions.Count > 0
@@ -350,6 +351,28 @@ public sealed partial class PermissionsView : UserControl
             },
             PrimaryButtonText = Loc.T("Apagarlo"),
             CloseButtonText = Loc.T("Dejarlo encendido"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowThemed() == ContentDialogResult.Primary;
+    }
+
+    /// <summary>Quitar el bloqueo de fábrica deja a Muse llegar a las contraseñas: se dice antes.</summary>
+    private async Task<bool> ConfirmVaultsOff()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Loc.T("¿Dejar que Muse llegue a tus gestores de contraseñas?"),
+            Content = new TextBlock
+            {
+                Text = Loc.T(
+                    "Muse podría ver sus ventanas, leer sus archivos y los de las contraseñas de tu navegador, y " +
+                    "usarlos en comandos, según el resto de permisos.\n\n" +
+                    "Una contraseña que llega al chat ya no se puede borrar de ahí."),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Loc.T("Quitar el bloqueo"),
+            CloseButtonText = Loc.T("Dejarlo bloqueado"),
             DefaultButton = ContentDialogButton.Close,
         };
         return await dialog.ShowThemed() == ContentDialogResult.Primary;

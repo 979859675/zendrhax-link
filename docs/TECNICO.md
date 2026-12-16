@@ -398,6 +398,14 @@ y los scripts de `data/`. El SDK existente se conserva sin cambios.
   Se identifica el proceso dueño de la ventana. No se distingue entre pestañas
   ni se oculta lo que otra aplicación permitida muestre. Los comandos de sistema,
   archivos y servidores MCP conservan permisos independientes.
+- **Gestores de contraseñas (`vaults.py`).** Interruptor `system.vaults`, encendido
+  de fábrica («allow» es bloqueo puesto, como `system.brake`). Sus ventanas cuentan
+  como excluidas (y con una abierta no hay capturas de monitor). `file.*` rechaza
+  sus carpetas de datos, los archivos de bóveda (.kdbx, .1pux...) y los de
+  contraseñas de los navegadores; las búsquedas no entran ni los listan.
+  `system.run`, `system.admin` y las herramientas MCP que los nombren, o que
+  nombren el Administrador de credenciales o DPAPI, no se ejecutan ni se
+  preguntan (`Decision.PROTECTED`). Solo se lee el texto: es un freno.
 
 ### Leer y buscar en archivos (`file.text`, `file.glob`, `file.grep`)
 

@@ -961,8 +961,9 @@ class WindowsExecutor(base.Executor):
 
     def _capture(self, monitor: int | None, window: str | None):
         desktop = self._desktop() or desktop_input.Desktop()
-        if not window and desktop_input.blocked_apps():
-            raise screen.CaptureError("App exclusions are active. Specify an allowed window instead of a monitor.")
+        if not window and desktop_input.whole_screen_blocked(desktop):
+            raise screen.CaptureError("App exclusions are active, or a password manager is open. Specify an "
+                                      "allowed window instead of a monitor.")
 
         def skip(handle):
             info = desktop.info(handle)
@@ -971,7 +972,7 @@ class WindowsExecutor(base.Executor):
             return desktop_input.own(info)
 
         shot = screen.capture(monitor, window, skip=skip)
-        if (not shot.handle and desktop_input.blocked_apps()) or (shot.handle and skip(shot.handle)):
+        if (not shot.handle and desktop_input.whole_screen_blocked(desktop)) or (shot.handle and skip(shot.handle)):
             raise screen.CaptureError("Screen access changed during capture.")
         return shot
 

@@ -32,7 +32,7 @@ from musegadget.muse_turn import Reply, _update_reply
 from musegadget.service import Service
 
 from musewin import app_update, awake, caution, file_backup, first_setup, long_output, mcp_servers, pc_help, presence, projects
-from musewin import approvals
+from musewin import approvals, vaults
 from musewin.app_link import AppLink
 from musewin.approvals import ActivityLog, Approver, Decision, Rules, ask_with_dialog
 from musewin.chat_approval import ChatApprovals
@@ -270,11 +270,15 @@ class WindowsService(Service):
         # Lo que es de la propia app no se lee ni se cambia, diga lo que diga el permiso (``own_files``).
         aimed = backups.resolved(params) if name == file_backup.RESTORE and backups is not None else params
         shut = own_files.refusal(name, aimed, text_files.where, outputs.holds if outputs is not None else None)
+        # Y lo de los gestores de contraseñas, mientras el bloqueo de fábrica esté puesto (``vaults``).
+        if not shut and vaults.on():
+            shut = vaults.refusal(name, aimed, text_files.where)
         waits = (name == "screen.input" and self.chat_approvals is not None and self.approver is not None
                  and (self.approver.modes().get("screen.input") == modes.ALLOW or params.get("task"))
                  and self.chat_approvals.waiting())
         if shut or waits:
-            log.info("%s not run: %s", name, "it is the app's own folder" if shut else "a chat answer is awaited")
+            log.info("%s not run: %s", name, ("a password manager" if shut == vaults.REFUSAL else "it is the app's "
+                     "own folder") if shut else "a chat answer is awaited")
             result = error(shut or _INPUT_WAITS)
             if self.activity is not None:
                 self.activity.record(name, params, Decision.PROTECTED if shut else Decision.ASKED_CHAT, result,
@@ -768,6 +772,7 @@ def run(app: bool = False) -> int:
     brake = pause.Pause(config.state_dir().parent / "paused.json")
 
     # Tras cada acción con el ratón o el teclado se lee cómo quedó la ventana, si el dueño deja ver la pantalla.
+    vaults.on = lambda: permissions.mode(vaults.SWITCH) != modes.DENY
     desktop_input.blocked_apps = lambda: frozenset(
         key[len(modes.BLOCK_PREFIX):] for key, value in permissions.as_dict().items()
         if key.startswith(modes.BLOCK_PREFIX) and value == modes.DENY)

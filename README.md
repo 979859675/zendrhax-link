@@ -42,9 +42,16 @@ tools of your PC.
 
 ## You stay in control
 
-Under **Permissions → What it can do**, you can exclude apps by executable name
-(such as `notepad.exe`). With any exclusions active, only allowed windows
-can be captured. Commands, files and MCP have separate permissions.
+Under **Permissions → Excluded apps**, you pick apps Muse can't read, capture
+or control: from the ones open now, the installed ones, or by choosing their
+`.exe`. With any exclusions active, only allowed windows can be captured.
+Commands, files and MCP have separate permissions.
+
+Password managers and authenticators (1Password, Bitwarden, KeePass, LastPass,
+Authy and others), the files where browsers keep passwords and Windows
+Credential Manager are **blocked by default** for everything: screen, files,
+commands and MCP. You can lift it in the same tab. For commands only their
+text is checked: it is a brake, not a guarantee.
 
 For direct actions you can authorize up to ten operations of the same kind
 in the same window for three minutes. Activating a button covers only that

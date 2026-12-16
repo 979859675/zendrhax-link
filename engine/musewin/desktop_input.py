@@ -29,7 +29,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from musewin import screen
+from musewin import screen, vaults
 
 MAX_STEPS = 20
 MAX_TEXT_CHARS = 2000
@@ -162,11 +162,38 @@ BLOCKED = "The owner has blocked this app from screen access. Do not use another
 
 def blocked(info: WindowInfo) -> bool:
     names = blocked_apps()
+    if vaults.on() and vaults.is_app(info.process):
+        return True
     return bool(names) and (not info.process or info.process.lower() in names)
 
 
+def blocked_name(process: str) -> bool:
+    """Lo mismo, con solo el nombre del programa."""
+    name = (process or "").lower()
+    return name in blocked_apps() or (vaults.on() and vaults.is_app(name))
+
+
+def guarding() -> bool:
+    """Si hay algo que vigilar al mover el ratón o escribir: exclusiones del dueño o el bloqueo de fábrica."""
+    return bool(blocked_apps()) or vaults.on()
+
+
+def whole_screen_blocked(desktop: "Desktop | None" = None) -> bool:
+    """Una foto de la pantalla entera enseñaría una ventana bloqueada: con exclusiones, o con un gestor
+    de contraseñas abierto."""
+    if blocked_apps():
+        return True
+    if not vaults.on():
+        return False
+    desktop = desktop or Desktop()
+    try:
+        return any(vaults.is_app(desktop.info(handle).process) for handle in desktop.open_windows())
+    except Exception:
+        return True     # si no se puede mirar, no se arriesga
+
+
 def visible_titles() -> list[str]:
-    if not blocked_apps():
+    if not guarding():
         return screen.window_titles()
     desktop = Desktop()
     return [i.title for h in desktop.open_windows() if not blocked(i := desktop.info(h))
@@ -590,7 +617,7 @@ def _point(desktop: "Desktop", step: Step, point: tuple[int, int], end: tuple[in
     time.sleep(pause / 3)
     if check is not None:
         check()                 # con el ratón ya encima: hay menús que se abren solo con eso
-    if blocked_apps():
+    if guarding():
         _guard(desktop.at(*point), 0)
         if end:
             _guard(desktop.at(*end), 0)
@@ -623,7 +650,7 @@ def _type(desktop: "Desktop", text: str, index: int) -> None:
             if desktop.escape_held():
                 raise Stopped(f"the owner is holding Esc, so typing stopped after {start} characters")
         for char in text[start:start + 40]:
-            if blocked_apps():
+            if guarding():
                 _guard(desktop.foreground(), index)
             if char == "\n":
                 desktop.key(0x0D, True)

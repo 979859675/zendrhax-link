@@ -35,7 +35,7 @@ import time
 import tempfile
 from pathlib import Path
 
-from musewin import own_files
+from musewin import own_files, vaults
 
 # Lo pone el servicio: las carpetas de los proyectos que el dueño cerró a Muse (``project_access``).
 closed = lambda: ()     # noqa: E731
@@ -213,7 +213,8 @@ def _walk(folder: str, pattern: str, deadline: float):
     wanted = pattern.lower()
     depth = None if "**" in pattern else pattern.count("/")
     home = os.path.normcase(str(Path.home()))
-    shut = {*own_files.shut(), *closed()}     # la carpeta de la propia app y los proyectos cerrados: ni se entra
+    # La carpeta de la propia app, los proyectos cerrados y los gestores de contraseñas: ni se entra.
+    shut = {*own_files.shut(), *closed(), *(vaults.shut() if vaults.on() else ())}
     for current, folders, files in os.walk(folder, topdown=True, onerror=None):
         if time.monotonic() > deadline:
             yield None, None
@@ -226,6 +227,9 @@ def _walk(folder: str, pattern: str, deadline: float):
             # .gradle, .nuget, .vscode...: lo que los programas dejan en la carpeta del dueño.
             folders[:] = [name for name in folders if not name.startswith(".") or name.lower() in wanted]
         for name in files:
+            if vaults.on() and (vaults.secret_name(name) or (name.lower() == "local state"
+                                                            and os.path.basename(current).lower() == "user data")):
+                continue    # bóvedas y las contraseñas de los navegadores: ni se listan ni se buscan dentro
             relative = name if inside == "." else f"{inside}{os.sep}{name}".replace(os.sep, "/")
             yield relative, os.path.join(current, name)
 

@@ -42,9 +42,16 @@ herramientas de tu PC.
 
 ## Tú mandas
 
-En **Permisos → Qué puede hacer** puedes excluir aplicaciones por nombre de ejecutable
-(por ejemplo, `notepad.exe`). Con alguna exclusión activa solo se pueden capturar
-ventanas permitidas. Los permisos de comandos, archivos y MCP son independientes.
+En **Permisos → Apps excluidas** eliges las aplicaciones que Muse no puede leer,
+fotografiar ni controlar: de las abiertas ahora, las instaladas o eligiendo su
+`.exe`. Con alguna exclusión activa solo se pueden capturar ventanas permitidas.
+Los permisos de comandos, archivos y MCP son independientes.
+
+Los gestores de contraseñas y autenticadores (1Password, Bitwarden, KeePass,
+LastPass, Authy y otros), los archivos donde los navegadores guardan las
+contraseñas y el Administrador de credenciales de Windows están **bloqueados de
+fábrica** para todo: pantalla, archivos, comandos y MCP. Se puede quitar en la
+misma pestaña. En los comandos solo se lee su texto: frena, no es una garantía.
 
 Para acciones directas, puedes autorizar hasta diez operaciones del mismo tipo
 en la misma ventana durante tres minutos. Activar un botón cubre solo ese

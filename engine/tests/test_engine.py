@@ -51,7 +51,7 @@ from musewin import (desktop_input, elevated, first_setup, pointing, screen, scr
                      senses, text_files, watches, window_watch)
 from musewin.desktop_input import WindowInfo  # noqa: E402
 from musewin import app_update, awake, chat_approval, file_backup, long_output, presence, projects  # noqa: E402
-from musewin import brake, own_files, project_access, screen_use  # noqa: E402
+from musewin import brake, own_files, project_access, screen_use, vaults  # noqa: E402
 from musewin.chat_approval import ChatApprovals  # noqa: E402
 from musewin.permissions import Permissions  # noqa: E402
 from musewin import service_win  # noqa: E402
@@ -213,7 +213,7 @@ class PermissionsTest(unittest.TestCase):
     def test_by_default_everything_is_asked_and_status_is_allowed(self) -> None:
         self.assertEqual(Permissions(self.path).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "ask", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
 
     def test_a_kind_turned_off_is_refused_without_asking(self) -> None:
@@ -251,7 +251,7 @@ class PermissionsTest(unittest.TestCase):
         old.write_text('{"system.run": "siempre", "file.write": "allow", "raro": "allow"}', encoding="utf-8")
         self.assertEqual(Permissions(old).as_dict(), {
             "system.run": "ask", "system.admin": "deny", "screen.capture": "ask", "screen.input": "deny", "file.read": "ask", "file.write": "allow", "device.health": "allow", "device.presence": "allow", "presence.app": "deny", "pc.awake": "allow", "pc.notice": "allow", "chat.approve": "deny",
-            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
+            "chat.approve.admin": "deny", "pause.terminals": "deny", "system.brake": "allow", "system.vaults": "allow", "sense.disk": "deny", "sense.crash": "deny", "sense.downloads": "deny", "sense.restart": "deny",
             "sense.act": "deny"})
         self.assertEqual(Permissions(self.path).mode("comando.nuevo"), "ask")
 
@@ -7609,6 +7609,76 @@ class ProfilesTest(unittest.TestCase):
             self.assertIn(f'Tag="{name}"', page)
         for command in self.profiles.COMMANDS:
             self.assertIn(f'"{command}"', app)
+
+
+class VaultsTest(unittest.TestCase):
+    """Los gestores de contraseñas quedan fuera de todo, de fábrica, mientras el interruptor esté puesto."""
+
+    def setUp(self):
+        self.addCleanup(setattr, vaults, "on", vaults.on)
+        self.addCleanup(setattr, desktop_input, "blocked_apps", desktop_input.blocked_apps)
+        desktop_input.blocked_apps = lambda: frozenset()
+        vaults.on = lambda: True
+
+    def test_the_switch_starts_on_and_muse_cannot_change_it(self):
+        from musewin import permissions as modes
+        self.assertEqual(modes.DEFAULTS[vaults.SWITCH], modes.ALLOW)
+        self.assertEqual(modes.MODES[vaults.SWITCH], (modes.ALLOW, modes.DENY))
+
+    def test_their_windows_count_as_excluded(self):
+        for process in ("KeePassXC.exe", "Bitwarden.exe", "1Password.exe", "Authy Desktop.exe"):
+            self.assertTrue(desktop_input.blocked(WindowInfo(1, 2, "x", process.lower())), process)
+        self.assertFalse(desktop_input.blocked(WindowInfo(1, 2, "x", "notepad.exe")))
+        self.assertTrue(desktop_input.blocked_name("keepass.exe"))
+        vaults.on = lambda: False
+        self.assertFalse(desktop_input.blocked(WindowInfo(1, 2, "x", "keepassxc.exe")))
+
+    def test_a_typed_step_stops_on_a_password_manager(self):
+        desktop = FakeDesktop()
+        desktop.front = desktop.under = WindowInfo(9, 90, "Vault", "keepassxc.exe")
+        with self.assertRaises(desktop_input.InputError):
+            desktop_input._guard(desktop.front, 1)
+
+    def test_files_of_vaults_and_browser_passwords_are_refused(self):
+        refused = [r"C:\\x\\mis.kdbx", r"C:\\x\\export.1pux",
+                   r"C:\\U\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data",
+                   r"C:\\U\\AppData\\Local\\Google\\Chrome\\User Data\\Local State",
+                   r"C:\\U\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\a\\logins.json"]
+        for path in refused:
+            for command in ("file.read", "file.text", "file.write"):
+                self.assertEqual(vaults.refusal(command, {"path": path}), vaults.REFUSAL, path)
+        self.assertIsNone(vaults.refusal("file.read", {"path": r"C:\\x\\notas.txt"}))
+        self.assertEqual(vaults.refusal("file.glob", {"pattern": "**/*.kdbx"}), vaults.REFUSAL)
+
+    def test_their_data_folders_are_refused_and_skipped(self):
+        with tempfile.TemporaryDirectory() as root:
+            data = Path(root, "Bitwarden")
+            data.mkdir()
+            (data / "data.json").write_text("{}", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"APPDATA": root, "LOCALAPPDATA": root}):
+                self.assertEqual(vaults.refusal("file.text", {"path": str(data / "data.json")}), vaults.REFUSAL)
+                self.assertIn(os.path.normcase(str(data)), vaults.shut())
+                vaults.on = lambda: False
+                self.assertNotIn(os.path.normcase(str(data)), vaults.shut() if vaults.on() else ())
+
+    def test_commands_and_mcp_that_name_them_do_not_run(self):
+        for command in ("Get-Process KeePassXC", "Copy-Item \"$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Login Data\" x",
+                        "cmdkey /list", "vaultcmd /listcreds:\"Windows Credentials\"",
+                        "[Security.Cryptography.ProtectedData]::Unprotect($b, $null, 'CurrentUser')",
+                        "Start-Process bitwarden"):
+            self.assertEqual(vaults.refusal("system.run", {"command": command}), vaults.REFUSAL, command)
+        self.assertIsNone(vaults.refusal("system.run", {"command": "git status"}))
+        self.assertEqual(vaults.refusal("mcp.blender.run", {"code": "open('x.kdbx')"}), vaults.REFUSAL)
+        self.assertIsNone(vaults.refusal("mcp.blender.run", {"code": "print(1)"}))
+
+    def test_searches_do_not_list_vault_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "a.kdbx").write_text("x", encoding="utf-8")
+            Path(root, "b.txt").write_text("x", encoding="utf-8")
+            found = text_files.glob({"pattern": "*", "path": root})
+            names = [Path(item["path"] if isinstance(item, dict) else item).name for item in found.get("files", [])]
+            self.assertNotIn("a.kdbx", " ".join(map(str, found.values())))
+            self.assertIn("b.txt", " ".join(map(str, found.values())))
 
 
 if __name__ == "__main__":

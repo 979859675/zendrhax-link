@@ -206,7 +206,7 @@ def answer(reader: Reader, detail: bool) -> dict:
     payload["summary"] = summary + "."
     if detail and state != "locked":
         from musewin import desktop_input
-        if front and front[0] and front[0].lower() not in desktop_input.blocked_apps():
+        if front and front[0] and not desktop_input.blocked_name(front[0]):
             payload["program_in_front"] = front[0]
     payload["what_they_are_doing"] = (
         "The owner lets you see the name of the program in front, never its window title. It is here so "
